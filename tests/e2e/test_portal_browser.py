@@ -21,8 +21,11 @@ PHONE = {"width": 390, "height": 844}
 PASSWORD = "garage-pass-1"
 # How long a page may take to show what the pool sends, its live events included.
 SHOWN_MS = 10_000
-# A pool without [group] answers its group resource 404, which the overview reads to hide the group's card.
+# A pool without [group] answers its group resources 404: the overview reads it to show its own figures, and the
+# blocks and stats pages to read the pool's own.
 NO_GROUP = (404, "/api/v1/group")
+NO_GROUP_BLOCKS = (404, "/api/v1/group/blocks")
+NO_GROUP_STATS = (404, "/api/v1/group/stats")
 
 
 @pytest.fixture(scope="session")
@@ -188,7 +191,8 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
 
     page = browsing.open("/")
     ready(page)
-    expect(page.locator("#statistics")).to_contain_text("1 connected", timeout=SHOWN_MS)
+    expect(page.locator("#round")).to_contain_text("1 connected", timeout=SHOWN_MS)
+    expect(page.locator("#round")).to_contain_text("ago, block", timeout=SHOWN_MS)
     expect(page.locator("main")).to_contain_text(f"127.0.0.1:{pool.solo_v1_port}")
     expect(page.locator("#outage")).to_be_hidden()
 
@@ -206,4 +210,4 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     expect(page.locator("#balance-result")).to_be_visible(timeout=SHOWN_MS)
     for url in browsing.urls:
         assert token not in url, url
-    browsing.check(NO_GROUP)
+    browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)

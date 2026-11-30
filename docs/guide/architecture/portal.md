@@ -246,9 +246,19 @@ and its blocks found. It reads only a member's own figures, never its group's, s
 A good answer counts for three refreshes, so one missed poll changes nothing. Each fetch has a 5-second
 timeout, follows no redirect, reads at most 64 KiB, and is refused if it reports another network.
 
+A member that answers is read for the group's stats and blocks too. Its `GET /api/v1/stats` is read every
+refresh, under the same 64 KiB cap, and counts as its figures do. Its `GET /api/v1/blocks` is read at most
+256 KiB at a time, and only when its chain tip or blocks found move, since a block's row changes only then;
+the last good list stays while the member does not answer, since a found block stays found. A failed stats
+or blocks read keeps the last good one and never refuses the member's figures; its failure and recovery are
+each logged once.
+
 [portal/group.rs](../../../src/portal/group.rs) builds `GroupTotals` from this instance's own overview
 plus each member counted now. Without `show_members` it names no member; with it, it lists each instance
-by its configured label and optional portal link, never by the member's name or API URL.
+by its configured label and optional portal link, never by the member's name or API URL. `GroupBlocks` and
+`GroupStats` merge this instance's lists with each member's last read. This instance's lists are read
+through the same shapes as a member's, so the two merge alike. Each row says whether it is this instance's,
+so a page links only its own rows to its own pages, and with `show_members` names its instance by label.
 
 ## Health
 

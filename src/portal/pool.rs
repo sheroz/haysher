@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
-use super::{Portal, VERSION, api::Portion, device};
+use super::{Portal, VERSION, api::Portion, device, stats::RoundView};
 use crate::{
     config::{self, Portion as Configured},
     mining::pool::PoolId,
@@ -50,6 +50,8 @@ pub struct Overview {
     pub blocks_found: u64,
     /// The best share any worker reached this round, since this instance's last block; None before one.
     pub round_best_share: Option<f64>,
+    /// Where the round starts, as the stats resource gives it.
+    pub round: RoundView,
 }
 
 /// The chain the current template builds on, as the pool, fleet, and worker resources give it.
@@ -290,6 +292,7 @@ impl Portal {
             }),
             blocks_found,
             round_best_share: self.telemetry.round().best(),
+            round: self.round_start(),
         })
     }
 }

@@ -190,3 +190,5 @@ td .hash { font-size: 0.75rem; }
 }
 .muted { color: var(--muted); }
 .plot { min-height: 1rem; }
+/* The stats page's rounds, one a region: the region's label as wide as it needs, the start in the rest. */
+dd.group table.rounds { table-layout: auto; }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.2.2] 2026-11-30
+
+* feat: web portal design improvements; in a group, the blocks page lists every instance's blocks and the stats page every instance's stats. The overview's Round card replaces its Statistics and group cards.
+
 ## [0.2.1] 2026-11-16
 
 The public release. What it ships, by area:

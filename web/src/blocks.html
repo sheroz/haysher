@@ -10,12 +10,16 @@
 <main>
 <!--#include outage.html -->
 
-<!-- The blocks the pool found (API reference section 2.8). js/pages/blocks.js fills the table from the
-     pool's blocks resource, and again when the chain tip moves; js/bind.js lists what each data-* attribute
-     does. -->
+<!-- The blocks the pool found, or in a group every instance's (API reference sections 2.13 and 2.8), each
+     with the region that found it while the group names its instances. js/pages/blocks.js fills the table from
+     the group's blocks resource, or the pool's without a group, and again when the chain tip moves; js/bind.js
+     lists what each data-* attribute does. -->
 
 <h1>Blocks</h1>
-<p>The blocks the pool found, newest first. A block is mature once 100 more blocks bury it.</p>
+<div id="blocks-intro">
+  <p data-if="!group">The blocks the pool found, newest first. A block is mature once 100 more blocks bury it.</p>
+  <p data-if="group" hidden>The blocks the group's pools found, newest first. A block is mature once 100 more blocks bury it.</p>
+</div>
 <noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
 
 <div class="wide" id="blocks">
@@ -26,7 +30,7 @@
     <table>
       <thead>
         <tr>
-          <th>Height</th><th>Status</th><th>Pool</th><th>Finder</th><th>Miner</th>
+          <th>Height</th><th data-if="regions" hidden>Region</th><th>Status</th><th>Pool</th><th>Finder</th><th>Miner</th>
           <th>To finder, BTC</th><th>To pool, BTC</th><th>Allocated, BTC</th><th>Maturity</th><th>Hash</th>
         </tr>
       </thead>
@@ -34,10 +38,12 @@
         <template>
           <tr>
             <td data-bind="height"></td>
+            <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
             <td data-bind="status" data-format="blockStatus"></td>
-            <td><span data-bind="pool" data-format="pool"></span><span data-if="transport"> · <span data-bind="transport"></span></span></td>
-            <!-- The finder by its handle: the pool sends no worker's name with a block. -->
-            <td><a class="hash" data-if="finder" data-href="/worker.html#{finder}" data-bind="finder"></a><span data-if="!finder">–</span></td>
+            <td><span data-bind="pool_label"></span><span data-if="transport"> · <span data-bind="transport"></span></span></td>
+            <!-- The finder by its handle: the pool sends no worker's name with a block. It links to its worker's page
+                 on the instance that found the block, where that instance has a portal to link to. -->
+            <td><a class="hash" data-if="finder_link" data-link="finder_link" data-bind="finder"></a><span class="hash" data-if="!finder_link" data-bind="finder"></span></td>
             <td data-bind="miner"></td>
             <td data-bind="finder_sats" data-format="btc"></td>
             <td data-bind="pool_sats" data-format="btc"></td>

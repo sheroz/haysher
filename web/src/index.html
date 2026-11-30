@@ -12,9 +12,9 @@
 <blockquote class="motto">…hope is a good thing, maybe the best of things, and no good thing ever dies.</blockquote>
 <!--#include intro.html -->
 
-<!-- The overview: the username lookup, the pool's statistics, refreshed every 30 s, each pool's setup, the
-     payout terms, and the miner settings, all from GET /api/v1/pool (API reference section 2.1), and the
-     group's totals from GET /api/v1/group (section 2.11) when the pool is in one.
+<!-- The overview: the round, refreshed every 30 s, the username lookup, each pool's setup, the payout terms,
+     and the miner settings, all from GET /api/v1/pool (API reference section 2.1), and the group's totals from
+     GET /api/v1/group (section 2.11) when the pool is in one.
      js/pages/overview.js shows one data-state at a time and fills the data-bind fields; js/bind.js lists what
      each data-* attribute does. Text and layout are free to change. -->
 
@@ -27,6 +27,66 @@
 </div>
 
 <div data-state="ready" hidden>
+  <!-- The round: this instance's figures from GET /api/v1/pool and, when the pool is in a group, the group's
+       from GET /api/v1/group, both read every 30 s and bound together. In a group, the hashrate row is the
+       group's totals in place of each pool's own, the best share the best of its instances', and blocks found
+       their sum; the round's start and the time online stay this instance's. The instances table names no
+       member unless the operator turns on show_members, which lists each instance by its label, never by a
+       member's name or URL. -->
+  <section class="card" id="round">
+    <h2>Round</h2>
+    <dl>
+      <div data-if="!group" data-each="pools">
+        <template>
+          <dt data-bind="name"></dt>
+          <dd><span data-bind="hash_rate" data-format="hashRate"></span>, <span data-bind="devices"></span> connected</dd>
+        </template>
+      </div>
+      <div data-if="group">
+        <dt data-bind="totals_label"></dt>
+        <dd><span data-bind="group.hash_rate" data-format="hashRate"></span>, <span data-bind="group.devices"></span> connected</dd>
+      </div>
+      <dt>Block height</dt>
+      <dd data-bind="chain.tip_height"></dd>
+      <dt>Best share</dt>
+      <dd data-if="!group" data-bind="round_best_share" data-format="difficulty"></dd>
+      <dd data-if="group" data-bind="group.round_best_share" data-format="difficulty"></dd>
+      <dt>Network difficulty</dt>
+      <dd data-bind="chain.network_difficulty" data-format="difficulty"></dd>
+      <dt>Blocks found</dt>
+      <dd data-if="!group"><a href="/blocks.html" data-bind="blocks_found"></a></dd>
+      <dd data-if="group"><a href="/blocks.html" data-bind="group.blocks_found"></a></dd>
+      <dt>Round started</dt>
+      <dd data-if="round.started_at"><time data-bind="round.started_at" data-format="local" data-title="round.started_at|utc" data-datetime="round.started_at|iso"></time>, <span data-bind="round.started_at" data-format="elapsed"></span> ago<span data-if="round.since_block">, block <span data-bind="round.since_block"></span></span></dd>
+      <dd data-if="!round.started_at">no shares yet</dd>
+      <dt>Online for</dt>
+      <dd><span data-bind="uptime_secs" data-format="span" data-title="started_at|utc"></span></dd>
+      <div data-if="group">
+        <dt>Instances</dt>
+        <dd><span data-bind="group.reporting"></span> of <span data-bind="group.instances"></span> reporting</dd>
+      </div>
+    </dl>
+    <div class="scroll" data-if="group.members">
+      <table>
+        <thead>
+          <tr><th>Region</th><th>Hashrate</th><th>Connected</th><th>Blocks found</th></tr>
+        </thead>
+        <tbody data-each="group.members">
+          <template>
+            <tr>
+              <td><a data-if="link" data-link="link" data-bind="label"></a><span data-if="!link" data-bind="label"></span><span data-if="this"> <span class="muted">(this one)</span></span></td>
+              <td data-if="reporting" data-bind="hash_rate" data-format="hashRate" data-empty=""></td>
+              <td data-if="reporting" data-bind="devices" data-empty=""></td>
+              <td data-if="reporting" data-bind="blocks_found" data-empty=""></td>
+              <td colspan="3" class="muted" data-if="!reporting">not reporting</td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <p><a href="/stats.html">More stats →</a></p>
+  </section>
+
   <!-- The lookup: a full username opens its address's fleet, the private one with its fleet password. Both go to
        the pool by POST, never in a URL. -->
   <section class="card">
@@ -47,65 +107,6 @@
       <p class="error" data-if="unreachable" hidden>The pool cannot be reached right now. Try again in a minute.</p>
     </div>
     <p class="muted">The username of any one worker opens a fleet page of every worker mining to its address, and with its fleet password, of every worker that sets it.</p>
-  </section>
-
-  <!-- Filled again every 30 s. -->
-  <section class="card" id="statistics">
-    <h2>Statistics</h2>
-    <dl>
-      <div data-each="pools">
-        <template>
-          <dt data-bind="name"></dt>
-          <dd><span data-bind="hash_rate" data-format="hashRate"></span>, <span data-bind="devices"></span> connected</dd>
-        </template>
-      </div>
-      <dt>Block height</dt>
-      <dd data-bind="chain.tip_height"></dd>
-      <dt>Best share</dt>
-      <dd data-bind="round_best_share" data-format="difficulty"></dd>
-      <dt>Network difficulty</dt>
-      <dd data-bind="chain.network_difficulty" data-format="difficulty"></dd>
-      <dt>Blocks found</dt>
-      <dd><a href="/blocks.html" data-bind="blocks_found"></a></dd>
-      <dt>Uptime</dt>
-      <dd><span data-bind="uptime_secs" data-format="span"></span>, since <time data-bind="started_at" data-format="local" data-title="started_at|utc" data-datetime="started_at|iso"></time></dd>
-    </dl>
-    <p><a href="/stats.html">More stats →</a></p>
-  </section>
-
-  <!-- The group's totals, filled again with the statistics, and shown only when the pool is in a group. They
-       name no member unless the operator turns on show_members, which lists each instance by its label, never
-       by a member's name or URL. -->
-  <section class="card" id="group" data-if="name" hidden>
-    <h2 data-bind="name"></h2>
-    <dl>
-      <dt>Hashrate</dt>
-      <dd data-bind="hash_rate" data-format="hashRate"></dd>
-      <dt>Connected</dt>
-      <dd data-bind="devices"></dd>
-      <dt>Blocks found</dt>
-      <dd data-bind="blocks_found"></dd>
-      <dt>Instances</dt>
-      <dd><span data-bind="reporting"></span> of <span data-bind="instances"></span> reporting</dd>
-    </dl>
-    <div class="scroll" data-if="members">
-      <table>
-        <thead>
-          <tr><th>Region</th><th>Hashrate</th><th>Connected</th><th>Blocks found</th></tr>
-        </thead>
-        <tbody data-each="members">
-          <template>
-            <tr>
-              <td><a data-if="link" data-link="link" data-bind="label"></a><span data-if="!link" data-bind="label"></span><span data-if="this"> <span class="muted">(this one)</span></span></td>
-              <td data-if="reporting" data-bind="hash_rate" data-format="hashRate" data-empty=""></td>
-              <td data-if="reporting" data-bind="devices" data-empty=""></td>
-              <td data-if="reporting" data-bind="blocks_found" data-empty=""></td>
-              <td colspan="3" class="muted" data-if="!reporting">not reporting</td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
   </section>
 
   <!-- One card per pool. Its payout rule is the one paragraph group its "rule" names: solo, pooled, personal

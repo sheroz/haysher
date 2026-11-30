@@ -238,7 +238,8 @@ refreshes.
     }
   },
   "blocks_found": 4,
-  "round_best_share": 3.4e9
+  "round_best_share": 3.4e9,
+  "round": { "started_at": 1792300000, "since_block": 972019 }
 }
 ```
 
@@ -248,6 +249,7 @@ refreshes.
   Until then they keep `authority_key`: a miner pinned to the new key is refused before that day.
 * `round_best_share` is the best share any worker reached this round, since this instance's last block, as
   `GET /api/v1/stats` lists the round; `null` before one.
+* `round` is where the round starts, as `GET /api/v1/stats` gives it (section 2.12).
 * `pools` lists the configured pools in config order. `kind` is `solo`, `pooled`, `hybrid`, or `personal`, as
   the pool's `finder` and `personal` make it, for wording only: they decide what a block pays. A Stratum URL
   is `null` for a protocol the pool does not serve.
@@ -618,7 +620,8 @@ whose last good answer is fresh. Poll it every 30 s, as the overview refreshes.
   "reporting": 2,
   "hash_rate": 4.2e12,
   "devices": 14,
-  "blocks_found": 5
+  "blocks_found": 5,
+  "round_best_share": 8.7e8
 }
 ```
 
@@ -626,8 +629,12 @@ whose last good answer is fresh. Poll it every 30 s, as the overview refreshes.
   instance always among them.
 * `hash_rate` and `devices` are the sums of each counted instance's pools, as `GET /api/v1/pool` gives them,
   and `blocks_found` the sum of theirs.
+* `round_best_share` is the largest of the counted instances' `round_best_share`, `null` while none has one.
+  Each instance's round starts at its own last block, so it is the best of rounds that started at different
+  times.
 * A member is read from its `GET /api/v1/pool`, never its `GET /api/v1/group`, so no figure counts twice. A
   member counts for three refreshes after its last good answer: a pool resource on this instance's network.
+  One that answers is read for its stats and blocks too (sections 2.14 and 2.13).
 * Without `[group] show_members` it names no member, and carries no member's URL or figures.
 * With it, `members` lists each instance: this one first, `"this": true`, then each member in
   config order, by its `label`, with its portal's origin as `link` when one is set. `reporting` says whether
@@ -708,6 +715,103 @@ the model of the portal's stats page, `/stats.html`, which reads it every 30 s. 
   count every fleet, whatever is shown.
 * `fleets` and `workers` are the fleets and workers connected now, which the hashrates and miner types
   cover.
+
+### 2.13 `GET /api/v1/group/blocks`
+
+The group's blocks: this instance's and each member's of `[group]`, newest first, up to `?limit=` (1–200,
+default 200), as section 2.8. Poll it every 30 s, as the portal's blocks page does.
+
+```json
+{
+  "blocks": [
+    {
+      "height": 967926,
+      "hash": "00000000000000000001a2b3...",
+      "pool": "solo",
+      "pool_name": "Solo",
+      "transport": "V2-native",
+      "finder": "a7b3c2d4e5f6g7h2",
+      "miner": "bitaxe",
+      "status": "confirmed_immature",
+      "finder_sats": 312500000,
+      "pool_sats": null,
+      "allocated_sats": null,
+      "blocks_to_maturity": 42,
+      "instance": { "label": "Asia", "link": "https://asia.example.com", "this": false }
+    }
+  ]
+}
+```
+
+* Each row is a block as section 2.8 gives it, plus `pool_name`, the name its pool has on the instance that
+  found it, and `instance`, which instance that is. `this` says whether it is this one; `label` and `link`
+  are given as section 2.11 gives them, and only with `[group] show_members`: without it they are `null`, so
+  no member is named.
+* Rows are ordered by height, ties this instance first, then the members in config order.
+* A member's blocks are read from its `GET /api/v1/blocks` when it first answers and again whenever its chain
+  tip or blocks found move, since a block's row changes only then. Its last good list stays while it does not
+  answer, as of that read: a found block stays found. So while a member is down, this list can hold more
+  blocks than `GET /api/v1/group`'s `blocks_found`, which counts only the instances reporting.
+* `finder` is a worker handle on the instance that found the block: a member's worker page is at its
+  `link`, never on this instance.
+* It returns `404 not_found` without `[group]`.
+
+### 2.14 `GET /api/v1/group/stats`
+
+The group's stats: section 2.12's, this instance's and each counted member's together. Poll it every 30 s, as
+the portal's stats page does.
+
+```json
+{
+  "rounds": [
+    { "started_at": 1792300000, "since_block": 972019,
+      "instance": { "label": "East", "link": null, "this": true } },
+    { "started_at": 1792100000, "since_block": null,
+      "instance": { "label": "Asia", "link": "https://asia.example.com", "this": false } }
+  ],
+  "best_shares": {
+    "round": [
+      { "short_address": "bc1qw5…f3t4", "best": 2.1e11, "miner": "bitaxe", "pool": "solo", "pool_name": "Solo",
+        "at": 1792351200, "instance": { "label": "Asia", "link": "https://asia.example.com", "this": false } }
+    ],
+    "last_24h": []
+  },
+  "hash_rates": [
+    { "short_address": "bc1qw5…f3t4", "hash_rate": 4.2e12, "estimating": false, "workers": 3,
+      "instance": { "label": "Asia", "link": "https://asia.example.com", "this": false } }
+  ],
+  "miners": [
+    { "kind": "type", "miner": "bitaxe", "workers": 12, "hash_rate": 1.4e13, "best": 2.1e11 }
+  ],
+  "countries": [
+    { "kind": "country", "country": "TR", "name": "Türkiye", "workers": 5, "hash_rate": 6.0e12 }
+  ],
+  "country_min_workers": 1,
+  "country_sources": ["dbip"],
+  "limits": { "best_shares_round": 10, "best_shares_24h": 10, "hash_rates": 10, "miner_types": 10, "countries": 10 },
+  "fleets": 4,
+  "workers": 15
+}
+```
+
+* A member's stats are read from its `GET /api/v1/stats` every refresh, and count as its figures do in section
+  2.11: for three refreshes after its last good answer.
+* `rounds` takes the place of `round`: where each counted instance's round starts, this one first, then the
+  members in config order. Each instance's round starts at its own last block.
+* `best_shares`, `hash_rates`: every counted instance's rows, ranked together and cut to this instance's
+  `limits`. Each instance lists its own top rows, so the group's top rows are among them. A fleet that mines on
+  two instances has a row on each. Rows carry `instance` as section 2.13's do, and best-share rows
+  `pool_name`.
+* `miners` and `countries` are summed across instances: a miner type by its name regardless of case, spelt as
+  the first instance listing it spells it, and a country by its code, then `other`, `elsewhere`, and `unknown`
+  each as one row. A type is in an instance's list only among its top `limits.miner_types`, the rest in its
+  `other`, so a type near that cut can show low here with the rest in `other`; the rows still sum to
+  `workers`. A country an instance folds into `elsewhere` stays there.
+* `countries` is present while a counted instance reads a country database, and `country_sources` lists the
+  `country_source` of each that does, for the credits their licences ask for. `country_min_workers` is this
+  instance's, present only with its own `[geo]`.
+* `fleets` and `workers` are summed: a fleet on two instances counts on each.
+* It returns `404 not_found` without `[group]`.
 
 ## 3. Client Responsibilities
 

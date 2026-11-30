@@ -30,8 +30,8 @@ GitHub Pages, an S3 bucket, or anything else.
 
 ## Pages
 
-* `/`: the username lookup, pool statistics refreshed every 30 s, the group's
-  totals when the pool is in a group, each pool's Stratum URLs and payout rule,
+* `/`: the round, refreshed every 30 s, with the group's totals when the pool
+  is in a group, the username lookup, each pool's Stratum URLs and payout rule,
   the payout terms, and the V2 authority key, with the next key and its day
   while a rotation is announced.
 * `/fleet.html#<handle>`: every device mining to one address, with a summary per
@@ -43,8 +43,9 @@ GitHub Pages, an S3 bucket, or anything else.
   connects again, and follows "My fleet" where this browser saved one.
 * `/stats.html`: the round, the top hashrates and best shares by shortened
   address, miner types, and, with a country database, countries, refreshed
-  every 30 s.
-* `/blocks.html`: the pool's blocks, refreshed when the chain tip moves.
+  every 30 s; in a group, every instance's together, each row with its region.
+* `/blocks.html`: the pool's blocks, or in a group every instance's, each with
+  its region, refreshed when the chain tip moves.
 * `/balance.html`: a miner's balances, opened with the token the operator gave
   them.
 
