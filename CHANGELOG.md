@@ -4,6 +4,7 @@
 
 ## [0.2.3] 2026-12-01
 
+* fix: the overview's Round card drops its "More stats" link.
 * feat: the regions table moves from the overview to the stats page's new Regions card, with each region's
   round start; the group resource gives each member's `round`.
 * feat: the stats page is titled Statistics.

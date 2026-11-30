@@ -190,5 +190,3 @@ td .hash { font-size: 0.75rem; }
 }
 .muted { color: var(--muted); }
 .plot { min-height: 1rem; }
-/* A card's link onward, such as the round card's "More stats", on the right, apart from the links in its list. */
-.more { text-align: right; }
