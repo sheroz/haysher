@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-
 ## [0.2.2] 2026-11-30
 
 * fix: the overview's "More stats" link sits on the right, apart from the region links.
