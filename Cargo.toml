@@ -19,7 +19,7 @@ resolver = "3"
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", features = ["raw_value"] }
+serde_json = { version = "1.0", features = ["float_roundtrip", "raw_value"] }
 regex = "1"
 rust-embed = "8.12"
 thiserror = "2.0"

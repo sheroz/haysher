@@ -695,6 +695,15 @@ mod tests {
         assert_eq!(answered.pool_names["pooled"], "Pooled");
     }
 
+    #[tokio::test]
+    async fn a_members_best_share_reads_back_exactly() {
+        // A value the default float parser reads one step off: the group's best share must be the member's own.
+        let mut body = resource("regtest");
+        body["round_best_share"] = json!(4.2045536402158507e-10);
+        let figures = fetched(answering(body)).await.unwrap();
+        assert_eq!(figures.round_best_share, Some(4.2045536402158507e-10));
+    }
+
     #[test]
     fn the_sum_keeps_the_larger_best_share() {
         let best = |round_best_share| Figures {
