@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+
 ## [0.2.2] 2026-11-30
 
+* fix: the overview's "More stats" link sits on the right, apart from the region links.
 * fix: the group's best share now matches the member's exactly.
 * feat: web portal design improvements; in a group, the blocks page lists every instance's blocks and the
   stats page every instance's stats. The overview's Round card replaces its Statistics and group cards.

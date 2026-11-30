@@ -192,3 +192,5 @@ td .hash { font-size: 0.75rem; }
 .plot { min-height: 1rem; }
 /* The stats page's rounds, one a region: the region's label as wide as it needs, the start in the rest. */
 dd.group table.rounds { table-layout: auto; }
+/* A card's link onward, such as the round card's "More stats", on the right, apart from the links in its list. */
+.more { text-align: right; }
