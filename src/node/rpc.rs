@@ -21,7 +21,13 @@ pub struct RpcClient {
 impl RpcClient {
     pub fn new(node: &config::Node) -> Self {
         RpcClient {
-            http: reqwest::Client::new(),
+            // Every call opens a connection of its own. A pooled one, reused after a call, can stall on a slow
+            // or lossy link to a distant node until the call times out, while a fresh one answers at once;
+            // node calls are few enough that a connection each costs little.
+            http: reqwest::Client::builder()
+                .pool_max_idle_per_host(0)
+                .build()
+                .expect("the HTTP client builds"),
             url: node.rpc_url.clone(),
             auth: node.auth.clone(),
             timeout: node.rpc_timeout,
@@ -434,5 +440,78 @@ mod tests {
             .getblockchaininfo()
             .await;
         assert_eq!(hung.unwrap_err(), NodeError::Timeout(timeout));
+    }
+
+    #[tokio::test]
+    async fn every_call_opens_its_own_connection() {
+        use std::{
+            io::{BufRead, BufReader, Read, Write},
+            sync::{
+                Arc,
+                atomic::{AtomicUsize, Ordering},
+            },
+        };
+
+        // A node that keeps each connection open for more calls, as bitcoind does, and counts connections.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counted = connections.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let stream = stream.unwrap();
+                counted.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut writer = stream;
+                    loop {
+                        let mut length = 0;
+                        loop {
+                            let mut line = String::new();
+                            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            if let Some(value) =
+                                line.to_ascii_lowercase().strip_prefix("content-length:")
+                            {
+                                length = value.trim().parse().unwrap();
+                            }
+                            if line == "\r\n" {
+                                break;
+                            }
+                        }
+                        let mut body = vec![0; length];
+                        reader.read_exact(&mut body).unwrap();
+                        let answer = r#"{"result":5,"error":null,"id":0}"#;
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{answer}",
+                            answer.len()
+                        );
+                        writer.write_all(response.as_bytes()).unwrap();
+                    }
+                });
+            }
+        });
+
+        let node = client(
+            url,
+            RpcAuth::UserPassword {
+                user: "u".into(),
+                password: "p".into(),
+            },
+            Duration::from_secs(2),
+        );
+        for _ in 0..3 {
+            let count: u64 = node
+                .call("getblockcount", json!([]), node.timeout())
+                .await
+                .unwrap();
+            assert_eq!(count, 5);
+        }
+        assert_eq!(
+            connections.load(Ordering::SeqCst),
+            3,
+            "no connection is reused"
+        );
     }
 }
