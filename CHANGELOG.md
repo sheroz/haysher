@@ -2,10 +2,9 @@
 
 ## Unreleased
 
-
 ## [0.2.2] 2026-11-30
 
-* fix: hyper pinned to 1.12.0: 1.13 introduced a distant node kept timing out after a restart.
+* fix: hyper rolled back to 1.12.0; 1.13 introduced a distant node kept timing out after a restart.
 * fix: the overview's "More stats" link sits on the right, apart from the region links.
 * fix: the group's best share now matches the member's exactly.
 * feat: web portal design improvements; in a group, the blocks page lists every instance's blocks and the
