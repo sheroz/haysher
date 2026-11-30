@@ -203,6 +203,10 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     page = browsing.open("/blocks.html")
     expect(page.locator("#blocks tbody tr").first).to_be_visible(timeout=SHOWN_MS)
     expect(page.locator("#blocks")).to_contain_text(f"{block_hash[:8]}…")
+    # The finder links to its worker's page on this portal.
+    expect(page.locator("#blocks tbody a.hash").first).to_have_attribute(
+        "href", re.compile(rf"^{re.escape(browsing.base)}/worker\.html#\w+$")
+    )
 
     page = browsing.open("/balance.html")
     page.fill("input[name=token]", token)

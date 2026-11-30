@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+
 ## [0.2.2] 2026-11-30
 
+* fix: on a group's blocks page, a block's finder links to its worker page when this instance found it.
 * fix: every node call opens its own connection: reused ones stalled on a slow link to a distant node.
 * fix: the overview's "More stats" link sits on the right, apart from the region links.
 * fix: the group's best share now matches the member's exactly.

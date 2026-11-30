@@ -7,10 +7,11 @@ import { bind } from "./bind.js";
 
 // A row as the table shows it. A group's row came from an instance: its pool is named as that instance names
 // it, and its finder links to that instance's worker page, at its portal's origin, or nowhere when it has none.
-// A row of this pool's own lists has no instance.
+// A row of this pool's own lists has no instance. The link is whole, this page's origin for an own row, since
+// data-link takes only an http or https URL.
 function row(block, name) {
   const own = !block.instance || block.instance.this;
-  const page = own ? "" : block.instance.link;
+  const page = own ? location.origin : block.instance.link;
   return {
     ...block,
     pool_label: own ? name(block.pool) : block.pool_name,
