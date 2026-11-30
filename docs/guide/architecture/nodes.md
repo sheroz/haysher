@@ -61,7 +61,9 @@ basic authentication from one of three sources: a cookie file, a user and passwo
 and a password file. The cookie file is read on every call, because Bitcoin Core writes a new cookie each time
 it starts; the password file is also read on every call, so a password changed on both sides needs no
 restart. Every call has `rpc_timeout_secs` as its timeout, except a long-polled `getblocktemplate`, which has
-`longpoll_timeout_secs`.
+`longpoll_timeout_secs`. Every call opens a connection of its own: a pooled connection, reused after a call,
+can stall on a slow or lossy link to a distant node until the call times out, while a fresh one answers at
+once, and node calls are few enough that a connection each costs little.
 
 A response's `result` is kept as raw JSON until its type is known, and then decoded straight into that type.
 A full template parsed into a generic JSON value first would cost thousands of short-lived allocations.

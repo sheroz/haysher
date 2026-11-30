@@ -34,9 +34,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 tower-http = { version = "0.7", default-features = false, features = ["cors"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
-# reqwest's hyper, pinned exactly: with 1.13, after a restart, calls to a distant node over a slow link hung
-# until their timeout, every other call, and kept on; with 1.12 they settle within seconds.
-hyper = { version = "=1.12.0", default-features = false }
 
 rusqlite = { version = "0.43", features = ["bundled"] }
 
