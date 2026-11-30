@@ -34,7 +34,7 @@ until the operator unlocks the wallet from outside the engine, which never asks 
 | Bitcoin Core nodes | Templates, the coinbase value, chain work, block status, fee estimates, funding and signing payouts | A node on another chain is quarantined; one in initial block download, or whose template builds on an unknown block, sources nothing ([Nodes](nodes.md)) |
 | The operator | The config, the data directory, the payout wallet | Every config value is checked at startup, and a rejected value names its key |
 | `[portal] trusted_proxy` | The client address it adds to `X-Forwarded-For` | The header is ignored from any other peer ([Portal](portal.md#limits-and-the-client-address)) |
-| Group members | Their own public pool figures, for the group's totals | 5-second timeout, no redirects, at most 64 KiB, the same network, and only their own figures ([Portal](portal.md#the-group)) |
+| Group members | Their own public pool figures, stats, and blocks, for the group's totals and lists | 5-second timeout, no redirects, at most 64 KiB (256 KiB for blocks), the same network, figures that are finite and not negative, and only their own figures ([Portal](portal.md#the-group)) |
 | Miners | Nothing | Every share is rebuilt and checked; input is bounded ([Stratum](stratum.md#limits-on-hostile-input)) |
 | Web clients | Nothing | Limits, CORS by exact origin, and no echo of what they send ([Portal](portal.md)) |
 

@@ -41,6 +41,8 @@ pub fn router(origins: &[String]) -> Router<Arc<Portal>> {
         .route("/balance", get(balance))
         .route("/health", get(health))
         .route("/group", get(group))
+        .route("/group/blocks", get(group_blocks))
+        .route("/group/stats", get(group_stats))
         .route("/stats", get(stats))
         .route("/blocks", get(pool_blocks))
         .route("/workers/{handle}", get(worker))
@@ -283,6 +285,26 @@ async fn pool(State(portal): State<Arc<Portal>>, headers: HeaderMap) -> Result<R
 async fn group(State(portal): State<Arc<Portal>>) -> Result<Response, ApiError> {
     match portal.group_totals().await? {
         Some(totals) => Ok(json(Cache::Public, &totals)),
+        None => Err(ApiError::NotFound("no group is configured")),
+    }
+}
+
+/// The group's blocks (API reference section 2.13): this instance's and each member's last read.
+async fn group_blocks(
+    State(portal): State<Arc<Portal>>,
+    query: Result<Query<Limit>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let limit = Limit::of(query)?;
+    match portal.group_blocks(limit).await? {
+        Some(blocks) => Ok(json(Cache::Public, &blocks)),
+        None => Err(ApiError::NotFound("no group is configured")),
+    }
+}
+
+/// The group's stats (API reference section 2.14): each fleet by its shortened address only, as on the stats.
+async fn group_stats(State(portal): State<Arc<Portal>>) -> Result<Response, ApiError> {
+    match portal.group_stats() {
+        Some(stats) => Ok(json(Cache::Public, &stats)),
         None => Err(ApiError::NotFound("no group is configured")),
     }
 }

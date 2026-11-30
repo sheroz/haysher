@@ -4,8 +4,9 @@ nothing; a restart keeps the lists. Fleets rank by their workers together, over 
 gives its ranks. Rows show a fleet by its address's first 6 and last 4 characters only, never more of it, a worker
 name, or a handle. Miner types fold into "Other" past `[stats] miner_types` and sum to the pool's connected workers.
 With `[geo]`, countries come from the peer address, those under `min_workers` folding into "Elsewhere"; without it,
-there are none. With `show_members`, the group resource lists each instance by its label. Every response passes the
-privacy scan."""
+there are none. With `show_members`, the group resource lists each instance by its label, and the group's blocks and
+stats name each row's instance by it; the group's best share is the best of its instances'. The pool resource gives
+the round's start as the stats do. Every response passes the privacy scan."""
 
 import re
 import time
@@ -40,6 +41,11 @@ def round_best_share(pool):
     return pool.portal.api("/api/v1/pool").json["round_best_share"]
 
 
+def pool_round(pool):
+    """Where the round starts, as the pool resource gives it."""
+    return pool.portal.api("/api/v1/pool").json["round"]
+
+
 def addresses(rows):
     return [row["short_address"] for row in rows]
 
@@ -64,6 +70,7 @@ def test_a_block_starts_a_round_and_a_refused_one_does_not(pool_factory, regtest
     chain = regtest_cluster.chain
     body = stats(pool)
     assert body["round"] == {"started_at": None, "since_block": None}
+    assert pool_round(pool) == body["round"]
     assert body["best_shares"] == {"round": [], "last_24h": []}
     assert (body["hash_rates"], body["miners"], body["fleets"], body["workers"]) == ([], [], 0, 0)
     assert not {"countries", "country_min_workers", "country_source"} & set(body), "no [geo]"
@@ -84,6 +91,7 @@ def test_a_block_starts_a_round_and_a_refused_one_does_not(pool_factory, regtest
         lambda: addresses(stats(pool)["best_shares"]["round"]) == [listed(a_address)], 10, "a's share listed"
     )
     assert stats(pool)["round"]["started_at"] is not None, "the round starts with the first share"
+    assert pool_round(pool) == stats(pool)["round"]
     assert round_best_share(pool) == stats(pool)["best_shares"]["round"][0]["best"]
 
     # b finds a block the node accepts: the next round starts at it, without b's solution share.
@@ -94,6 +102,7 @@ def test_a_block_starts_a_round_and_a_refused_one_does_not(pool_factory, regtest
         lambda: (s := stats(pool))["round"]["since_block"] == block["height"] and s, 10, "the next round"
     )
     assert body["round"]["started_at"] == block["found_at"]
+    assert pool_round(pool) == body["round"]
     assert body["best_shares"]["round"] == [], "neither a's share before the block nor b's solution share"
     assert round_best_share(pool) is None
     assert set(addresses(body["best_shares"]["last_24h"])) == {listed(a_address), listed(b_address)}
@@ -111,6 +120,7 @@ def test_a_block_starts_a_round_and_a_refused_one_does_not(pool_factory, regtest
         chain.call("setmocktime", 0)
     body = stats(pool)
     assert body["round"]["since_block"] == block["height"]
+    assert pool_round(pool) == body["round"], "the refused block starts nothing"
     [row] = body["best_shares"]["round"]
     assert (row["short_address"], row["miner"], row["pool"]) == (listed(a_address), "haysher-e2e", "solo")
     assert row in body["best_shares"]["last_24h"]
@@ -299,3 +309,53 @@ def test_instances_are_listed_by_label_with_show_members(labelled):
     for pool in labelled:
         assert f"127.0.0.1:{pool.portal_port}" not in text
         assert not any(name in text for name in NAMES)
+
+
+def group_api(pool, path):
+    response = pool.portal.api(f"/api/v1/group/{path}")
+    assert response.status == 200, response.body
+    assert response.header("cache-control") == "no-cache"
+    return response.json
+
+
+def test_the_groups_stats_and_blocks_name_each_rows_instance(labelled, miner_username, solution_forcer):
+    for pool in labelled:
+        wait_until(lambda: group_of(pool)["reporting"] == 3, GONE_WITHIN, "all three counted")
+    alpha, bravo = labelled[0], labelled[1]
+    names = {setup["id"]: setup["name"] for setup in alpha.portal.api("/api/v1/pool").json["pools"]}
+    miner = Sv1Miner(alpha.solo_v1_port, miner_username)
+    assert miner.submit(miner.share()) is True
+
+    # Alpha's share is the group's best, on every instance, and Bravo's stats list it as Alpha's.
+    best = wait_until(lambda: round_best_share(alpha), 10, "alpha's best share")
+    wait_until(lambda: group_of(bravo)["round_best_share"] == best, GONE_WITHIN, "the group's best share")
+    body = wait_until(
+        lambda: (s := group_api(bravo, "stats"))["best_shares"]["round"] and s, GONE_WITHIN, "alpha's row"
+    )
+    row = body["best_shares"]["round"][0]
+    assert row["instance"] == {"label": "Alpha <A>", "link": LINK, "this": False}
+    assert (row["best"], row["pool_name"]) == (best, names[row["pool"]])
+    assert [r["instance"]["label"] for r in body["rounds"]] == ["Bravo", "Alpha <A>", "Charlie"]
+    assert body["rounds"][0]["instance"]["this"] and not body["rounds"][1]["instance"]["this"]
+    assert body["rounds"][1]["started_at"] == stats(alpha)["round"]["started_at"]
+    assert body["workers"] == sum(stats(pool)["workers"] for pool in labelled)
+    assert "round" not in body and set(body["limits"]) == set(stats(bravo)["limits"])
+
+    # A block Alpha finds is listed on Bravo's group blocks, newest first, as Alpha's.
+    _, block_hash = solution_forcer(miner)
+    wait_until(lambda: alpha.block(block_hash).get("result") == "accepted", 10, "the block accepted")
+    blocks = wait_until(
+        lambda: (b := group_api(bravo, "blocks")["blocks"]) and b, GONE_WITHIN + 10, "alpha's block listed"
+    )
+    assert blocks[0]["hash"] == block_hash
+    assert blocks[0]["instance"] == {"label": "Alpha <A>", "link": LINK, "this": False}
+    assert blocks[0]["pool_name"] == names[blocks[0]["pool"]]
+    own = group_api(alpha, "blocks")["blocks"][0]
+    assert own["hash"] == block_hash and own["instance"]["this"], "on Alpha, the block is its own"
+    assert group_api(bravo, "blocks?limit=1")["blocks"] == blocks[:1]
+
+    for text in (bravo.portal.api("/api/v1/group/stats").body, bravo.portal.api("/api/v1/group/blocks").body):
+        for pool in labelled:
+            assert f"127.0.0.1:{pool.portal_port}" not in text
+            assert not any(name in text for name in NAMES)
+    miner.client.close()

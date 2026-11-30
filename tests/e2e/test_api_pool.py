@@ -27,7 +27,7 @@ def test_every_field_in_its_units(pool, regtest_cluster):
     assert set(body) == {
         "network", "version", "started_at", "uptime_secs", "outage", "chain", "authority_key",
         "next_authority_key", "pools",
-        "reward", "accounting", "payouts", "blocks_found", "round_best_share",
+        "reward", "accounting", "payouts", "blocks_found", "round_best_share", "round",
     }
     assert body["network"] == "regtest"
     logged = re.search(r'\bstarting version="([^"]+)"', pool.logs())[1]

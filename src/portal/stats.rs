@@ -305,18 +305,23 @@ impl Portal {
             .collect()
     }
 
+    /// Where this instance's round starts, as the pool and stats resources give it.
+    pub fn round_start(&self) -> RoundView {
+        let start = self.telemetry.round().start();
+        RoundView {
+            started_at: start.at,
+            since_block: start.height,
+        }
+    }
+
     /// The stats now.
     pub fn stats(&self) -> Stats {
         let round = self.telemetry.round();
-        let start = round.start();
         let connected = self.telemetry.connected_workers();
         let rates = rates(&connected);
         let limits = self.stats_limits;
         Stats {
-            round: RoundView {
-                started_at: start.at,
-                since_block: start.height,
-            },
+            round: self.round_start(),
             best_shares: BestShares {
                 round: self.best_rows(round.round(), limits.best_shares_round),
                 last_24h: self

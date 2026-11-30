@@ -1,19 +1,50 @@
-// The blocks table of a page, newest first, read from a blocks resource (API reference section 2.8) and read
-// again when the chain tip moves: common.js fires "haysher:tip" on the document, since block rows change
-// only when a block is found or the tip moves.
+// The blocks table of a page, newest first, read from a blocks resource (API reference sections 2.8 and 2.13)
+// and read again when the chain tip moves: common.js fires "haysher:tip" on the document, since block rows
+// change only when a block is found or the tip moves.
 
 import * as api from "./api.js";
 import { bind } from "./bind.js";
 
+// A row as the table shows it. A group's row came from an instance: its pool is named as that instance names
+// it, and its finder links to that instance's worker page, at its portal's origin, or nowhere when it has none.
+// A row of this pool's own lists has no instance.
+function row(block, name) {
+  const own = !block.instance || block.instance.this;
+  const page = own ? "" : block.instance.link;
+  return {
+    ...block,
+    pool_label: own ? name(block.pool) : block.pool_name,
+    finder_link:
+      block.finder && page !== null ? `${page}/worker.html#${encodeURIComponent(block.finder)}` : null,
+  };
+}
+
 // Fills `card`, which holds the blocks table's markup, from the blocks at `path`, such as
-// "/fleets/<handle>/blocks". It is filled with `blocks`, and `none` when there are none; or with `failed` when
-// the first read fails. A table already filled stays as it is until the next refresh.
-export function attachBlocks(card, path) {
+// "/fleets/<handle>/blocks", or at `fallback` when `path` answers 404, as the group's blocks do without a group.
+// It is filled with `blocks`, `none` when there are none, `group` when they are the group's, and `regions` when
+// the rows name their instances; or with `failed` when the first read fails. Each element of `also`, such as
+// the page's introduction, is filled with the same. A table already filled stays as it is until the next
+// refresh.
+export function attachBlocks(card, path, { fallback = null, also = [] } = {}) {
   let filled = false;
+  const read = () =>
+    api
+      .get(path)
+      .then((resource) => ({ ...resource, group: Boolean(fallback) }))
+      .catch((e) => {
+        if (!fallback || e.code !== "not_found") throw e;
+        return api.get(fallback).then((resource) => ({ ...resource, group: false }));
+      });
   const load = async () => {
     try {
-      const [{ blocks }, name] = await Promise.all([api.get(path), api.poolNames()]);
-      bind(card, { blocks, none: blocks.length === 0 }, { pool: name });
+      const [{ blocks, group }, name] = await Promise.all([read(), api.poolNames()]);
+      const data = {
+        blocks: blocks.map((block) => row(block, name)),
+        none: blocks.length === 0,
+        group,
+        regions: blocks.some((block) => block.instance && block.instance.label),
+      };
+      for (const element of [card, ...also]) bind(element, data, { pool: name });
       filled = true;
     } catch (e) {
       if (!filled) bind(card, { failed: true });

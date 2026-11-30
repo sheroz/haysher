@@ -1,9 +1,11 @@
 """The group: instances on the regtest node, each listing the
 others, show the same totals, the sum of their own `GET /api/v1/pool`, at `GET /api/v1/group`; a block found
 on one adds to every total; one stopped leaves the others' totals within three refreshes and is counted again
-once restarted. Members that time out, refuse, redirect, answer on another network, answer something else, or
-answer too much are never counted, and the instance's own figures still are. No resource names a member or
-carries its URL, and every response passes the privacy scan. Without `[group]` the resource answers 404."""
+once restarted. The group's blocks list a block found on one on every instance, each row saying whether it is the
+instance's own, and the group's stats count every instance's workers. Members that time out, refuse, redirect,
+answer on another network, answer something else, or answer too much are never counted, and the instance's own
+figures still are. Without `show_members`, no resource names a member or carries its URL, and every response
+passes the privacy scan. Without `[group]` the three resources answer 404."""
 
 import http.server
 import json
@@ -26,6 +28,13 @@ NAMES = ["member-alpha", "member-bravo", "member-charlie"]
 
 def group_of(pool):
     response = pool.portal.api("/api/v1/group")
+    assert response.status == 200, response.body
+    assert response.header("cache-control") == "no-cache"
+    return response.json
+
+
+def group_resource(pool, path):
+    response = pool.portal.api(f"/api/v1/group/{path}")
     assert response.status == 200, response.body
     assert response.header("cache-control") == "no-cache"
     return response.json
@@ -74,7 +83,7 @@ def test_every_instance_shows_the_groups_totals(three, miner_username, solution_
     for pool in three:
         wait_until(lambda: group_of(pool)["reporting"] == 3, GONE_WITHIN, "all three counted")
     body = group_of(three[1])
-    assert set(body) == {"name", "instances", "reporting", "hash_rate", "devices", "blocks_found"}
+    assert set(body) == {"name", "instances", "reporting", "hash_rate", "devices", "blocks_found", "round_best_share"}
     assert (body["name"], body["instances"]) == ("E2E Group", 3)
     for key in ("instances", "reporting", "devices", "blocks_found"):
         assert isinstance(body[key], int), key
@@ -99,9 +108,19 @@ def test_every_instance_shows_the_groups_totals(three, miner_username, solution_
     assert (body["name"], body["devices"], body["blocks_found"], body["instances"], body["reporting"]) == (
         "E2E Group", 1, 1, 3, 3,
     )
-    for pool in three:
-        assert f"127.0.0.1:{pool.portal_port}" not in json.dumps(body)
-        assert not any(name in json.dumps(body) for name in NAMES)
+    # It lists the block as another instance's, naming none, and counts the miner among the group's workers.
+    blocks = wait_until(
+        lambda: (b := group_resource(three[2], "blocks")["blocks"]) and b, GONE_WITHIN, "the block listed"
+    )
+    assert blocks[0]["hash"] == block_hash
+    assert blocks[0]["instance"] == {"label": None, "link": None, "this": False}
+    assert group_resource(three[0], "blocks")["blocks"][0]["instance"]["this"]
+    wait_until(lambda: group_resource(three[2], "stats")["workers"] == 1, GONE_WITHIN, "the miner counted")
+    assert all(row["instance"]["label"] is None for row in group_resource(three[2], "stats")["rounds"])
+    for text in (json.dumps(body), *(json.dumps(group_resource(three[2], path)) for path in ("blocks", "stats"))):
+        for pool in three:
+            assert f"127.0.0.1:{pool.portal_port}" not in text
+            assert not any(name in text for name in NAMES)
     miner.client.close()
 
 
@@ -209,7 +228,7 @@ def test_misbehaving_members_are_never_counted(pool_binary, regtest_cluster, tmp
         "refused": "cannot connect",
         "redirect": "status 307",
         "mainnet": 'on network "main"',
-        "html": "not a pool resource",
+        "html": "not the resource asked for",
         "large": "answer over 65536 bytes",
     }
     try:
@@ -238,6 +257,7 @@ def test_misbehaving_members_are_never_counted(pool_binary, regtest_cluster, tmp
 
 
 def test_without_a_group_there_is_no_resource(pool):
-    response = pool.portal.api("/api/v1/group")
-    assert response.status == 404
-    assert response.json["error"] == "not_found"
+    for path in ("/api/v1/group", "/api/v1/group/blocks", "/api/v1/group/stats"):
+        response = pool.portal.api(path)
+        assert response.status == 404, path
+        assert response.json["error"] == "not_found"

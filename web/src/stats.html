@@ -10,8 +10,10 @@
 <main>
 <!--#include outage.html -->
 
-<!-- The pool's stats, from GET /api/v1/stats (API reference section 2.12), filled again every 30 s. A fleet
-     shows by its address's first and last characters only, as the pool cuts it, and links nowhere.
+<!-- The pool's stats, from GET /api/v1/stats (API reference section 2.12), or in a group every instance's
+     together, from GET /api/v1/group/stats (section 2.14), filled again every 30 s. A group's rows name the
+     region they came from while the group names its instances. A fleet shows by its address's first and last
+     characters only, as the pool cuts it, and links nowhere.
      js/pages/stats.js shows one data-state at a time and fills the data-bind fields; js/bind.js lists what
      each data-* attribute does. Text and layout are free to change. -->
 
@@ -26,12 +28,33 @@
 <div data-state="ready" hidden>
   <section class="card">
     <h2>Round</h2>
+    <p class="muted" data-if="group">Every region of the group together. Each region's round starts at its own last block.</p>
     <dl>
-      <dt>Since</dt>
-      <dd data-if="round.started_at"><time data-bind="round.started_at" data-format="local" data-title="round.started_at|utc" data-datetime="round.started_at|iso"></time>, <span data-bind="round.started_at" data-format="elapsed"></span> ago<span data-if="round.since_block">, block <span data-bind="round.since_block"></span></span></dd>
-      <dd data-if="!round.started_at">no shares yet</dd>
+      <!-- This instance's round, alone while the group names no instance. -->
+      <div data-if="!regions">
+        <dt>Round started</dt>
+        <dd data-if="round.started_at"><time data-bind="round.started_at" data-format="local" data-title="round.started_at|utc" data-datetime="round.started_at|iso"></time>, <span data-bind="round.started_at" data-format="elapsed"></span> ago<span data-if="round.since_block">, block <span data-bind="round.since_block"></span></span></dd>
+        <dd data-if="!round.started_at">no shares yet</dd>
+      </div>
       <dt>Connected</dt>
       <dd><span data-bind="workers"></span> <span data-if="workers=1">worker</span><span data-if="!workers=1">workers</span> in <span data-bind="fleets"></span> <span data-if="fleets=1">fleet</span><span data-if="!fleets=1">fleets</span></dd>
+      <!-- Each region's round, while the group names its instances. -->
+      <div data-if="regions">
+        <dt class="group">Round started</dt>
+        <dd class="group">
+          <table class="rounds">
+            <thead><tr><th>Region</th><th>Started</th></tr></thead>
+            <tbody data-each="rounds">
+              <template>
+                <tr>
+                  <td><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
+                  <td><span data-if="started_at"><time data-bind="started_at" data-format="local" data-title="started_at|utc" data-datetime="started_at|iso"></time>, <span data-bind="started_at" data-format="elapsed"></span> ago<span data-if="since_block">, block <span data-bind="since_block"></span></span></span><span class="muted" data-if="!started_at">no shares yet</span></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </dd>
+      </div>
     </dl>
   </section>
 
@@ -41,7 +64,7 @@
       <p class="muted" data-if="!hash_rates">No workers connected.</p>
       <table data-if="hash_rates">
         <thead>
-          <tr><th>#</th><th>Address</th><th>Hashrate, 10 min</th><th>Workers</th></tr>
+          <tr><th>#</th><th>Address</th><th>Hashrate, 10 min</th><th data-if="regions">Region</th><th>Workers</th></tr>
         </thead>
         <tbody data-each="hash_rates">
           <template>
@@ -49,6 +72,7 @@
               <td data-bind="rank"></td>
               <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address">private fleet</span></td>
               <td><span data-if="!estimating" data-bind="hash_rate" data-format="hashRate"></span><span class="muted" data-if="estimating" title="Every worker is still filling its 10-minute window"><span data-bind="hash_rate" data-format="hashRate"></span>, estimating</span></td>
+              <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
               <td data-bind="workers"></td>
             </tr>
           </template>
@@ -57,14 +81,15 @@
     </div>
   </section>
 
-  <!-- The two best-share lists: each fleet's best this round, and over the last 24 hours. -->
+  <!-- The two best-share lists: each fleet's best this round, and over the last 24 hours. In a group, a fleet
+       that mines on two regions has a row on each, each of its own region's round. -->
   <section class="card">
     <h2>Best Shares, This Round</h2>
     <div class="scroll">
       <p class="muted" data-if="!best_shares.round">No shares yet this round.</p>
       <table data-if="best_shares.round">
         <thead>
-          <tr><th>#</th><th>Address</th><th>Best share</th><th>Miner</th><th>Pool</th><th>When</th></tr>
+          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th>Pool</th><th>When</th></tr>
         </thead>
         <tbody data-each="best_shares.round">
           <template>
@@ -72,8 +97,9 @@
               <td data-bind="rank"></td>
               <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address">private fleet</span></td>
               <td data-bind="best" data-format="difficulty"></td>
+              <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
               <td data-bind="miner"></td>
-              <td data-bind="pool" data-format="pool"></td>
+              <td data-bind="pool_label"></td>
               <td><time data-bind="at" data-format="local" data-title="at|utc" data-datetime="at|iso"></time></td>
             </tr>
           </template>
@@ -88,7 +114,7 @@
       <p class="muted" data-if="!best_shares.last_24h">No shares in the last 24 hours.</p>
       <table data-if="best_shares.last_24h">
         <thead>
-          <tr><th>#</th><th>Address</th><th>Best share</th><th>Miner</th><th>Pool</th><th>When</th></tr>
+          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th>Pool</th><th>When</th></tr>
         </thead>
         <tbody data-each="best_shares.last_24h">
           <template>
@@ -96,8 +122,9 @@
               <td data-bind="rank"></td>
               <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address">private fleet</span></td>
               <td data-bind="best" data-format="difficulty"></td>
+              <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
               <td data-bind="miner"></td>
-              <td data-bind="pool" data-format="pool"></td>
+              <td data-bind="pool_label"></td>
               <td><time data-bind="at" data-format="local" data-title="at|utc" data-datetime="at|iso"></time></td>
             </tr>
           </template>
