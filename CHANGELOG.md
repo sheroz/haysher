@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-
 ## [0.2.2] 2026-11-30
 
 * fix: on a group's blocks page, a block's finder links to its worker page when this instance found it.
