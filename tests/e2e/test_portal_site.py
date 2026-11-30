@@ -54,7 +54,7 @@ def assert_serves(pool, files):
 def test_each_file_is_the_one_build_py_writes(pool, tmp_path):
     files = built(tmp_path / "dist")
     assert_serves(pool, files)
-    assert b"<title>Haysher</title>" in files["index.html"]
+    assert b"<title>HAYSHER</title>" in files["index.html"]
     assert files["config.js"].endswith(b'export const API = "";\n')
 
 

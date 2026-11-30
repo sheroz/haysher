@@ -102,7 +102,7 @@ pub struct StatsRows {
 }
 
 /// Where an instance's round starts.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct RoundStart {
     pub started_at: Option<u64>,
     pub since_block: Option<u32>,
@@ -194,6 +194,8 @@ struct Held {
     blocks: Vec<BlockRow>,
     stats: Option<(StatsRows, Instant)>,
     pool_names: HashMap<String, String>,
+    /// Where its round starts, from its last pool resource; None from a version without it.
+    round: Option<RoundStart>,
 }
 
 /// A member's last good answer and the start of the poll that asked for it; None before its first.
@@ -221,12 +223,14 @@ pub struct Labels {
     pub members: Vec<(String, Option<String>)>,
 }
 
-/// A member as the card lists it: its label, its portal's origin, and its figures if they count now.
+/// A member as the card lists it: its label, its portal's origin, and its figures and round start if they
+/// count now.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listed {
     pub label: String,
     pub link: Option<String>,
     pub figures: Option<Figures>,
+    pub round: Option<RoundStart>,
 }
 
 impl Members {
@@ -234,18 +238,30 @@ impl Members {
     pub fn listed(&self) -> Option<Vec<Listed>> {
         let labels = self.labels.as_ref()?;
         let now = Instant::now();
+        let rounds: Vec<Option<RoundStart>> = self
+            .held
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|held| held.round)
+            .collect();
         let slots = self.slots.lock().unwrap();
         Some(
             labels
                 .members
                 .iter()
                 .zip(slots.iter())
-                .map(|((label, link), answer)| Listed {
-                    label: label.clone(),
-                    link: link.clone(),
-                    figures: answer
+                .zip(rounds)
+                .map(|(((label, link), answer), round)| {
+                    let figures = answer
                         .filter(|(_, at)| self.fresh(*at, now))
-                        .map(|(figures, _)| figures),
+                        .map(|(figures, _)| figures);
+                    Listed {
+                        label: label.clone(),
+                        link: link.clone(),
+                        figures,
+                        round: figures.and(round),
+                    }
                 })
                 .collect(),
         )
@@ -296,6 +312,13 @@ impl Members {
         }
     }
 
+    /// The same members, member `slot`'s pool resource having given `round`.
+    #[cfg(test)]
+    pub(crate) fn rounded(self, slot: usize, round: RoundStart) -> Self {
+        self.held.lock().unwrap()[slot].round = Some(round);
+        self
+    }
+
     /// The same members, member `slot` having been read for `blocks`, and for `stats` at `at`.
     #[cfg(test)]
     pub(crate) fn read(
@@ -305,14 +328,17 @@ impl Members {
         stats: Option<(StatsRows, Instant)>,
         pool_names: &[(&str, &str)],
     ) -> Self {
-        self.held.lock().unwrap()[slot] = Held {
+        let mut held = self.held.lock().unwrap();
+        held[slot] = Held {
             blocks,
             stats,
             pool_names: pool_names
                 .iter()
                 .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
                 .collect(),
+            round: held[slot].round,
         };
+        drop(held);
         self
     }
 
@@ -406,7 +432,11 @@ async fn poll(
         let polled = ticks.tick().await.into_std();
         let answer = fetch(&client, &pool_url, network).await;
         if let Ok(answered) = &answer {
-            members.held.lock().unwrap()[slot].pool_names = answered.pool_names.clone();
+            {
+                let mut held = members.held.lock().unwrap();
+                held[slot].pool_names = answered.pool_names.clone();
+                held[slot].round = answered.round;
+            }
             let stats = read::<StatsRows>(&client, &stats_url, MAX_BODY)
                 .await
                 .and_then(|stats| stats.sound().then_some(stats).ok_or(Refusal::Malformed));
@@ -509,6 +539,9 @@ struct PoolResource {
     pools: Vec<PoolFigures>,
     blocks_found: u64,
     round_best_share: Option<f64>,
+    /// Absent from a version before it.
+    #[serde(default)]
+    round: Option<RoundStart>,
 }
 
 #[derive(Deserialize)]
@@ -532,6 +565,8 @@ struct Answered {
     tip: Option<u32>,
     /// Its pools' names by id.
     pool_names: HashMap<String, String>,
+    /// Where its round starts; None from a version without it.
+    round: Option<RoundStart>,
 }
 
 /// The JSON answer at `url`, of at most `max` bytes.
@@ -584,6 +619,7 @@ async fn fetch(client: &reqwest::Client, url: &str, network: &str) -> Result<Ans
             round_best_share: resource.round_best_share,
         },
         tip: resource.chain.map(|chain| chain.tip_height),
+        round: resource.round,
         pool_names: resource
             .pools
             .into_iter()
@@ -693,6 +729,25 @@ mod tests {
             .unwrap();
         assert_eq!(answered.tip, Some(900));
         assert_eq!(answered.pool_names["pooled"], "Pooled");
+        assert_eq!(answered.round, None, "a version without round");
+    }
+
+    #[tokio::test]
+    async fn reads_where_a_members_round_starts() {
+        let mut body = resource("regtest");
+        body["round"] = json!({ "started_at": 1_700_000_000, "since_block": 899 });
+        let origin = serve(answering(body)).await;
+        let client = client(Duration::from_millis(300));
+        let answered = fetch(&client, &format!("{origin}/api/v1/pool"), "regtest")
+            .await
+            .unwrap();
+        assert_eq!(
+            answered.round,
+            Some(RoundStart {
+                started_at: Some(1_700_000_000),
+                since_block: Some(899),
+            })
+        );
     }
 
     #[tokio::test]

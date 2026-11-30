@@ -43,7 +43,8 @@ GitHub Pages, an S3 bucket, or anything else.
   connects again, and follows "My fleet" where this browser saved one.
 * `/stats.html`: the round, the top hashrates and best shares by shortened
   address, miner types, and, with a country database, countries, refreshed
-  every 30 s; in a group, every instance's together, each row with its region.
+  every 30 s; in a group, every instance's together, each row with its region,
+  and each region's figures and round start.
 * `/blocks.html`: the pool's blocks, or in a group every instance's, each with
   its region, refreshed when the chain tip moves.
 * `/balance.html`: a miner's balances, opened with the token the operator gave

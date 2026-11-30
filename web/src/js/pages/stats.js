@@ -1,10 +1,11 @@
 // The stats page, stats.html: fills the page from the group's stats resource, or the pool's without a group, and
-// reads it again every 30 s. While the stats list countries, the footer carries the credit each country
+// its Round card's regions from the group resource, and reads them again every 30 s. While the stats list countries, the footer carries the credit each country
 // database's licence asks for: DB-IP's or MaxMind's, and none for a database of another source.
 
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
 import "../common.js";
+import { local } from "../format.js";
 
 const REFRESH_MS = 30_000;
 const page = document.querySelector("main");
@@ -17,12 +18,23 @@ const ranked = (rows) => rows.map((row, i) => ({ ...row, rank: i + 1 }));
 const named = (rows, name) =>
   rows.map((row) => ({ ...row, pool_label: !row.instance || row.instance.this ? name(row.pool) : row.pool_name }));
 
+// Each region of the group with the tooltip of its round's start: the date, and the block that started it.
+const titled = (members) =>
+  members.map((member) => ({
+    ...member,
+    started_title:
+      member.round && member.round.started_at
+        ? local(member.round.started_at) + (member.round.since_block ? `, block ${member.round.since_block}` : "")
+        : null,
+  }));
+
 // `group` says the stats are the group's: their rows then carry their instances, named while the group names
-// its instances.
-const view = (stats, group, name) => ({
+// its instances. `totals` is the group resource, whose members the Round card lists, or null.
+const view = (stats, group, totals, name) => ({
   ...stats,
   group,
   regions: group && stats.rounds.some((round) => round.instance.label),
+  members: totals && totals.members ? titled(totals.members) : null,
   // This instance's round: the group's rounds list it first.
   round: group ? stats.rounds[0] : stats.round,
   hash_rates: ranked(stats.hash_rates),
@@ -46,9 +58,18 @@ const read = () =>
       return api.get("/stats").then((stats) => [stats, false]);
     });
 
+// The group resource, for its regions: null without a group, which answers 404 not_found then, and the last one
+// read when it cannot be read now.
+let lastTotals = null;
+const readGroup = () =>
+  api
+    .get("/group")
+    .then((totals) => (lastTotals = totals))
+    .catch((e) => (e.code === "not_found" ? null : lastTotals));
+
 async function show() {
-  const [[stats, group], name] = await Promise.all([read(), api.poolNames()]);
-  bind(document.querySelector("[data-state=ready]"), view(stats, group, name));
+  const [[stats, group], totals, name] = await Promise.all([read(), readGroup(), api.poolNames()]);
+  bind(document.querySelector("[data-state=ready]"), view(stats, group, group ? totals : null, name));
   const sources = group ? stats.country_sources || [] : [stats.country_source];
   for (const source of ["dbip", "maxmind"]) {
     document.getElementById(`geo-credit-${source}`).hidden = !sources.includes(source);

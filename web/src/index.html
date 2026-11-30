@@ -30,9 +30,9 @@
   <!-- The round: this instance's figures from GET /api/v1/pool and, when the pool is in a group, the group's
        from GET /api/v1/group, both read every 30 s and bound together. In a group, the hashrate row is the
        group's totals in place of each pool's own, the best share the best of its instances', and blocks found
-       their sum; the round's start and the time online stay this instance's. The instances table names no
-       member unless the operator turns on show_members, which lists each instance by its label, never by a
-       member's name or URL. -->
+       their sum; the round's start and the time online stay this instance's. With show_members, the instances
+       count links to the stats page, which lists each instance by its label, never by a member's name or
+       URL. -->
   <section class="card" id="round">
     <h2>Round</h2>
     <dl>
@@ -63,27 +63,10 @@
       <dd><span data-bind="uptime_secs" data-format="span" data-title="started_at|utc"></span></dd>
       <div data-if="group">
         <dt>Instances</dt>
-        <dd><span data-bind="group.reporting"></span> of <span data-bind="group.instances"></span> reporting</dd>
+        <dd data-if="group.members"><a href="/stats.html"><span data-bind="group.reporting"></span> of <span data-bind="group.instances"></span> reporting</a></dd>
+        <dd data-if="!group.members"><span data-bind="group.reporting"></span> of <span data-bind="group.instances"></span> reporting</dd>
       </div>
     </dl>
-    <div class="scroll" data-if="group.members">
-      <table>
-        <thead>
-          <tr><th>Region</th><th>Hashrate</th><th>Connected</th><th>Blocks found</th></tr>
-        </thead>
-        <tbody data-each="group.members">
-          <template>
-            <tr>
-              <td><a data-if="link" data-link="link" data-bind="label"></a><span data-if="!link" data-bind="label"></span><span data-if="this"> <span class="muted">(this one)</span></span></td>
-              <td data-if="reporting" data-bind="hash_rate" data-format="hashRate" data-empty=""></td>
-              <td data-if="reporting" data-bind="devices" data-empty=""></td>
-              <td data-if="reporting" data-bind="blocks_found" data-empty=""></td>
-              <td colspan="3" class="muted" data-if="!reporting">not reporting</td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
     <p class="more"><a href="/stats.html">More stats →</a></p>
   </section>
 
