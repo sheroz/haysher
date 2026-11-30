@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [0.2.3] 2026-12-01
+
+* feat: the regions table moves from the overview to the stats page's new Regions card, with each region's
+  round start; the group resource gives each member's `round`.
+* feat: the stats page is titled Statistics.
+
 ## [0.2.2] 2026-11-30
 
 * fix: the blocks page links this instance's finders to their worker pages.

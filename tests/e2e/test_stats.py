@@ -4,9 +4,9 @@ nothing; a restart keeps the lists. Fleets rank by their workers together, over 
 gives its ranks. Rows show a fleet by its address's first 6 and last 4 characters only, never more of it, a worker
 name, or a handle. Miner types fold into "Other" past `[stats] miner_types` and sum to the pool's connected workers.
 With `[geo]`, countries come from the peer address, those under `min_workers` folding into "Elsewhere"; without it,
-there are none. With `show_members`, the group resource lists each instance by its label, and the group's blocks and
-stats name each row's instance by it; the group's best share is the best of its instances'. The pool resource gives
-the round's start as the stats do. Every response passes the privacy scan."""
+there are none. With `show_members`, the group resource lists each instance by its label with its round, and the
+group's blocks and stats name each row's instance by it; the group's best share is the best of its instances'. The
+pool resource gives the round's start as the stats do. Every response passes the privacy scan."""
 
 import re
 import time
@@ -304,7 +304,7 @@ def test_instances_are_listed_by_label_with_show_members(labelled):
         lambda: not group_of(labelled[1])["members"][2]["reporting"], GONE_WITHIN, "the stopped one not reporting"
     )
     charlie = group_of(labelled[1])["members"][2]
-    assert (charlie["hash_rate"], charlie["devices"], charlie["blocks_found"]) == (None, None, None)
+    assert (charlie["hash_rate"], charlie["devices"], charlie["blocks_found"], charlie["round"]) == (None,) * 4
     text = labelled[1].portal.api("/api/v1/group").body
     for pool in labelled:
         assert f"127.0.0.1:{pool.portal_port}" not in text
@@ -336,6 +336,11 @@ def test_the_groups_stats_and_blocks_name_each_rows_instance(labelled, miner_use
     assert row["instance"] == {"label": "Alpha <A>", "link": LINK, "this": False}
     assert (row["best"], row["pool_name"]) == (best, names[row["pool"]])
     assert [r["instance"]["label"] for r in body["rounds"]] == ["Bravo", "Alpha <A>", "Charlie"]
+    # The group resource lists each instance's round as its own stats give it.
+    started = stats(alpha)["round"]
+    assert started["started_at"] is not None
+    wait_until(lambda: group_of(bravo)["members"][1]["round"] == started, GONE_WITHIN, "alpha's round on bravo")
+    assert group_of(bravo)["members"][0]["round"] == stats(bravo)["round"]
     assert body["rounds"][0]["instance"]["this"] and not body["rounds"][1]["instance"]["this"]
     assert body["rounds"][1]["started_at"] == stats(alpha)["round"]["started_at"]
     assert body["workers"] == sum(stats(pool)["workers"] for pool in labelled)

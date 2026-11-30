@@ -13,10 +13,10 @@ API in the browser, so the pages need JavaScript.
 
 | Page | What it shows |
 | --- | --- |
-| `/` | The round: hashrate, best share, and blocks found, the group's totals when the pool is in a group, with the chain, the round's start, the time online, and the group's instances; the username lookup; a setup card per pool with its Stratum URLs, payout rule, and fees; the payout terms, the miner settings, and the V2 authority key |
+| `/` | The round: hashrate, best share, and blocks found, the group's totals when the pool is in a group, with the chain, the round's start, the time online, and how many of the group's instances report; the username lookup; a setup card per pool with its Stratum URLs, payout rule, and fees; the payout terms, the miner settings, and the V2 authority key |
 | `/fleet.html#<handle>` | Every device mining to one address, live, with a card per pool, a hash-rate chart, and the fleet's blocks |
 | `/worker.html#<handle>` | One device, live, with its odds or window share, its chart, and its blocks |
-| `/stats.html` | The round, the top hashrates and best shares, miner types, and countries with a country database; in a group, every instance's together, each row with its region while the group names its instances |
+| `/stats.html` | The round, the top hashrates and best shares, miner types, and countries with a country database; in a group, every instance's together, each row with its region while the group names its instances, and a Regions card in place of the Round card, with each region's hashrate, connected workers, blocks found, and round start |
 | `/blocks.html` | The pool's blocks; in a group, every instance's, each with its region while the group names its instances |
 | `/balance.html` | A miner's balances, opened with a token the operator issues |
 

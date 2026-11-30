@@ -756,7 +756,7 @@ mod tests {
     #[test]
     fn the_embedded_app_builds_as_haysher_and_an_unreadable_site_is_named() {
         let site = Site::build(None, None).unwrap();
-        assert_eq!(site.name(), "Haysher");
+        assert_eq!(site.name(), "HAYSHER");
         for path in [
             "index.html",
             "fleet.html",
@@ -766,7 +766,7 @@ mod tests {
         ] {
             assert!(site.files.contains_key(path), "{path}");
         }
-        assert!(body(&site, "index.html").contains("<title>Haysher</title>"));
+        assert!(body(&site, "index.html").contains("<title>HAYSHER</title>"));
         let err = Site::build(Some(Path::new("/nonexistent/site.json")), None)
             .err()
             .unwrap();
@@ -791,7 +791,7 @@ mod tests {
         std::fs::write(dir.join("partials/intro.html"), "Hello from {{name}}").unwrap();
         std::fs::write(dir.join("logo.png"), "png").unwrap();
         let site = Site::build(None, Some(&dir)).unwrap();
-        assert!(body(&site, "index.html").contains("Hello from Haysher"));
+        assert!(body(&site, "index.html").contains("Hello from HAYSHER"));
         assert_eq!(body(&site, "logo.png"), "png");
         std::fs::remove_dir_all(&dir).unwrap();
     }

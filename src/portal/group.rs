@@ -53,10 +53,18 @@ pub struct Instance {
     pub hash_rate: Option<f64>,
     pub devices: Option<u64>,
     pub blocks_found: Option<u64>,
+    /// Where its round starts while it is reporting; None too from a member on a version without it.
+    pub round: Option<RoundStart>,
 }
 
 impl Instance {
-    fn new(label: String, link: Option<String>, this: bool, figures: Option<Figures>) -> Self {
+    fn new(
+        label: String,
+        link: Option<String>,
+        this: bool,
+        figures: Option<Figures>,
+        round: Option<RoundStart>,
+    ) -> Self {
         Instance {
             label,
             link,
@@ -65,13 +73,15 @@ impl Instance {
             hash_rate: figures.map(|f| f.hash_rate),
             devices: figures.map(|f| f.devices),
             blocks_found: figures.map(|f| f.blocks_found),
+            round: figures.and(round),
         }
     }
 }
 
 impl GroupTotals {
-    /// The totals of this instance's `own` figures and those of the members `members` count now.
-    pub fn of(members: &Members, own: Figures) -> Self {
+    /// The totals of this instance's `own` figures and those of the members `members` count now, each instance
+    /// listed with where its round starts, this one's at `round`.
+    pub fn of(members: &Members, own: Figures, round: RoundStart) -> Self {
         let (configured, counted) = members.counted();
         let total = counted.iter().fold(own, |sum, figures| sum + *figures);
         GroupTotals {
@@ -87,11 +97,23 @@ impl GroupTotals {
                 .as_ref()
                 .zip(members.listed())
                 .map(|(labels, listed)| {
-                    std::iter::once(Instance::new(labels.own.clone(), None, true, Some(own)))
-                        .chain(listed.into_iter().map(|member| {
-                            Instance::new(member.label, member.link, false, member.figures)
-                        }))
-                        .collect()
+                    std::iter::once(Instance::new(
+                        labels.own.clone(),
+                        None,
+                        true,
+                        Some(own),
+                        Some(round),
+                    ))
+                    .chain(listed.into_iter().map(|member| {
+                        Instance::new(
+                            member.label,
+                            member.link,
+                            false,
+                            member.figures,
+                            member.round,
+                        )
+                    }))
+                    .collect()
                 }),
         }
     }
@@ -343,7 +365,7 @@ impl GroupStats {
         GroupStats {
             rounds: parts
                 .iter()
-                .map(|(part, stats)| part.row(stats.round.clone(), None))
+                .map(|(part, stats)| part.row(stats.round, None))
                 .collect(),
             best_shares: GroupShares {
                 round: shares(|stats| &stats.best_shares.round, limits.best_shares_round),
@@ -382,8 +404,12 @@ impl Portal {
         let Some(members) = &self.group else {
             return Ok(None);
         };
-        let own = self.overview(None).await?.figures();
-        Ok(Some(GroupTotals::of(members, own)))
+        let overview = self.overview(None).await?;
+        let round = RoundStart {
+            started_at: overview.round.started_at,
+            since_block: overview.round.since_block,
+        };
+        Ok(Some(GroupTotals::of(members, overview.figures(), round)))
     }
 
     /// This instance's pools' names by id.
@@ -499,7 +525,7 @@ mod tests {
                 None,
             ],
         );
-        let totals = GroupTotals::of(&members, figures(1e12, 1, 2));
+        let totals = GroupTotals::of(&members, figures(1e12, 1, 2), RoundStart::default());
         assert_eq!(totals.name, "Haysher Group");
         assert_eq!((totals.instances, totals.reporting), (4, 2));
         assert_eq!(
@@ -516,6 +542,7 @@ mod tests {
         let plain = GroupTotals::of(
             &Members::holding("Group", refresh, answers.clone()),
             figures(1e12, 1, 2),
+            RoundStart::default(),
         );
         assert_eq!(
             plain.members, None,
@@ -526,26 +553,41 @@ mod tests {
             "nor is the key sent"
         );
 
-        let members = Members::holding("Group", refresh, answers).labelled(Labels {
-            own: "US East".into(),
-            members: vec![
-                (
-                    "Second site".into(),
-                    Some("https://pool.example.com".into()),
-                ),
-                ("Japan".into(), None),
-            ],
-        });
-        let totals = GroupTotals::of(&members, figures(1e12, 1, 2));
+        let started = |at, block| RoundStart {
+            started_at: Some(at),
+            since_block: block,
+        };
+        let members = Members::holding("Group", refresh, answers)
+            .labelled(Labels {
+                own: "US East".into(),
+                members: vec![
+                    (
+                        "Second site".into(),
+                        Some("https://pool.example.com".into()),
+                    ),
+                    ("Japan".into(), None),
+                ],
+            })
+            .rounded(0, started(1_700_000_100, Some(899)))
+            // Its round was read once, but it does not report now.
+            .rounded(1, started(1_700_000_200, None));
+        let totals = GroupTotals::of(&members, figures(1e12, 1, 2), started(1_700_000_000, None));
         assert_eq!(
             totals.members.unwrap(),
             [
-                Instance::new("US East".into(), None, true, Some(figures(1e12, 1, 2))),
+                Instance::new(
+                    "US East".into(),
+                    None,
+                    true,
+                    Some(figures(1e12, 1, 2)),
+                    Some(started(1_700_000_000, None))
+                ),
                 Instance::new(
                     "Second site".into(),
                     Some("https://pool.example.com".into()),
                     false,
-                    Some(figures(2e12, 3, 4))
+                    Some(figures(2e12, 3, 4)),
+                    Some(started(1_700_000_100, Some(899)))
                 ),
                 Instance {
                     label: "Japan".into(),
@@ -555,6 +597,7 @@ mod tests {
                     hash_rate: None,
                     devices: None,
                     blocks_found: None,
+                    round: None,
                 },
             ]
         );
@@ -563,7 +606,7 @@ mod tests {
     #[test]
     fn with_no_member_counted_the_totals_are_the_instances_own() {
         let members = Members::holding("Group", Duration::from_secs(30), vec![None]);
-        let totals = GroupTotals::of(&members, figures(1e12, 1, 2));
+        let totals = GroupTotals::of(&members, figures(1e12, 1, 2), RoundStart::default());
         assert_eq!((totals.instances, totals.reporting), (2, 1));
         assert_eq!(
             (totals.hash_rate, totals.devices, totals.blocks_found),

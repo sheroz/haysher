@@ -412,7 +412,7 @@ one's, as totals alone, and whose blocks and stats the blocks and stats pages li
 | `name` | string | required | The group's name in `GET /api/v1/group`: 1 to 64 characters. |
 | `refresh_secs` | seconds | 30 | How often each member is read. |
 | `label` | string | none | This instance's public label, shown with `show_members`. |
-| `show_members` | boolean | false | List each instance on the overview, its rows on the blocks and stats pages, and in the API by its label. |
+| `show_members` | boolean | false | List each instance on the stats page, its rows on the blocks and stats pages, and in the API by its label. |
 
 At least one `[[group.members]]` entry is required. With `show_members`, `[group]` and every member need a
 `label`: 1 to 32 printable characters.
@@ -423,7 +423,7 @@ At least one `[[group.members]]` entry is required. With `show_members`, `[group
 | --- | --- | --- | --- |
 | `name` | string | required | The member's name in logs and metric labels, never shown: 1 to 32 lower-case letters, digits, and `-`. |
 | `url` | origin | required | The member's origin, such as `https://pool.example.com`, read at `<url>/api/v1/pool`, `/api/v1/stats`, and `/api/v1/blocks`. Never shown. |
-| `label` | string | none | Public text the card shows with `show_members`. |
+| `label` | string | none | Public text the pages show with `show_members`. |
 | `link` | origin | none | The origin of the member's portal, which its label links to, and its finders on the blocks page. |
 
 Each member's `name` and `url` must be unique, and `url` and `link` exact origins, as `[api]` takes them.

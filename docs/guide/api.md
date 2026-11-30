@@ -638,15 +638,18 @@ whose last good answer is fresh. Poll it every 30 s, as the overview refreshes.
 * Without `[group] show_members` it names no member, and carries no member's URL or figures.
 * With it, `members` lists each instance: this one first, `"this": true`, then each member in
   config order, by its `label`, with its portal's origin as `link` when one is set. `reporting` says whether
-  its figures count now, and `hash_rate`, `devices`, and `blocks_found` are its own while they do and `null`
-  while they do not. A member's name and URL are never given.
+  its figures count now, and `hash_rate`, `devices`, `blocks_found`, and `round` are its own while they do
+  and `null` while they do not. `round` is where its round starts, as its `GET /api/v1/pool` gives it
+  (section 2.1); it is `null` too for a member on a version without it. A member's name and URL are never
+  given.
 
   ```json
   "members": [
     { "label": "East", "link": null, "this": true, "reporting": true,
-      "hash_rate": 1.2e12, "devices": 4, "blocks_found": 1 },
+      "hash_rate": 1.2e12, "devices": 4, "blocks_found": 1,
+      "round": { "started_at": 1794524040, "since_block": 972019 } },
     { "label": "Asia", "link": "https://asia.example.com", "this": false, "reporting": false,
-      "hash_rate": null, "devices": null, "blocks_found": null }
+      "hash_rate": null, "devices": null, "blocks_found": null, "round": null }
   ]
   ```
 
