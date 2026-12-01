@@ -5,7 +5,7 @@
 ## [0.2.3] 2026-12-01
 
 * fix: web portal design improvements: the header's title is white (black on light), "Main" is "Home", and
-  Stats follows Blocks; the Round card drops "Online for" and lists blocks found last; the footer reads HAYSHER.
+  Stats follows Blocks; the Round card lists blocks found last.
 * fix: the overview's Round card drops its "More stats" link.
 * feat: the regions table moves from the overview to the stats page's new Regions card, with each region's
   round start; the group resource gives each member's `round`.
