@@ -30,7 +30,7 @@
   <!-- The round: this instance's figures from GET /api/v1/pool and, when the pool is in a group, the group's
        from GET /api/v1/group, both read every 30 s and bound together. In a group, the hashrate row is the
        group's totals in place of each pool's own, the best share the best of its instances', and blocks found
-       their sum; the round's start and the time online stay this instance's. With show_members, the instances
+       their sum; the round's start stays this instance's. With show_members, the instances
        count links to the stats page, which lists each instance by its label, never by a member's name or
        URL. -->
   <section class="card" id="round">
@@ -53,19 +53,17 @@
       <dd data-if="group" data-bind="group.round_best_share" data-format="difficulty"></dd>
       <dt>Network difficulty</dt>
       <dd data-bind="chain.network_difficulty" data-format="difficulty"></dd>
-      <dt>Blocks found</dt>
-      <dd data-if="!group"><a href="/blocks.html" data-bind="blocks_found"></a></dd>
-      <dd data-if="group"><a href="/blocks.html" data-bind="group.blocks_found"></a></dd>
       <dt>Round started</dt>
       <dd data-if="round.started_at"><time data-bind="round.started_at" data-format="local" data-title="round.started_at|utc" data-datetime="round.started_at|iso"></time>, <span data-bind="round.started_at" data-format="elapsed"></span> ago<span data-if="round.since_block">, block <span data-bind="round.since_block"></span></span></dd>
       <dd data-if="!round.started_at">no shares yet</dd>
-      <dt>Online for</dt>
-      <dd><span data-bind="uptime_secs" data-format="span" data-title="started_at|utc"></span></dd>
       <div data-if="group">
         <dt>Instances</dt>
         <dd data-if="group.members"><a href="/stats.html"><span data-bind="group.reporting"></span> of <span data-bind="group.instances"></span> reporting</a></dd>
         <dd data-if="!group.members"><span data-bind="group.reporting"></span> of <span data-bind="group.instances"></span> reporting</dd>
       </div>
+      <dt>Blocks found</dt>
+      <dd data-if="!group"><a href="/blocks.html" data-bind="blocks_found"></a></dd>
+      <dd data-if="group"><a href="/blocks.html" data-bind="group.blocks_found"></a></dd>
     </dl>
   </section>
 
