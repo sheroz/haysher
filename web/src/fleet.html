@@ -33,10 +33,10 @@
   <p>No fleet has this link. Look up the username one of your devices mines with on the <a href="/">overview</a>.</p>
 </div>
 
-<div data-state="failed" hidden>
+<div data-state="failed" hidden><template>
   <h1>The pool cannot be reached</h1>
   <p class="muted">Its figures could not be read just now. Try again in a minute.</p>
-</div>
+</template></div>
 
 <div data-state="ready" hidden>
   <!-- The fleets this browser saved, when there are two or more: a link to each by its label, the one shown
@@ -54,10 +54,6 @@
   </p>
   <!-- On an open fleet, keyed on the address alone: how to make it private. -->
   <p class="muted" id="open-fleet" data-if="!private" hidden>To make this fleet page private, set a fleet password on your devices, as the <a href="/#miner-settings">miner settings</a> show.</p>
-  <!-- Where the fleet stands on each list of the stats page, filled once from the fleet resource, and shown when
-       it is on one. Each place links to its list, which the stats page opens by the fragment. -->
-  <p id="ranks" data-if="ranks" hidden>On the stats:<span data-each="ranks"><template> <a data-if="list=best_share" href="/stats.html#best-round"><span data-bind="rank" data-format="ordinal"></span> best share this round</a><a data-if="list=best_share_24h" href="/stats.html#best-24h"><span data-bind="rank" data-format="ordinal"></span> over the last 24 hours</a><a data-if="list=hash_rate" href="/stats.html#hashrates"><span data-bind="rank" data-format="ordinal"></span> by hashrate now</a><span data-if="!last">;</span></template></span>.</p>
-
   <!-- Filled from the fleet resource, then from each event of its stream, which leaves out the handle and the
        address. -->
   <div id="live">
@@ -223,7 +219,7 @@
     <h2>Blocks</h2>
     <p class="muted" data-if="loading">Loading…</p>
     <p class="muted" data-if="none" hidden>No blocks yet.</p>
-    <p class="muted" data-if="failed" hidden>The blocks cannot be read right now.</p>
+    <div data-when="failed"><template><p class="muted">The blocks cannot be read right now.</p></template></div>
     <div class="scroll" data-if="blocks" hidden>
       <table>
         <thead>

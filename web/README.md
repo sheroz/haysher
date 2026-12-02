@@ -52,7 +52,8 @@ GitHub Pages, an S3 bucket, or anything else.
 * `/blocks.html`: the pool's blocks, or in a group every instance's, each with
   its region, refreshed when the chain tip moves.
 * `/balance.html`: a miner's balances, opened with the token the operator gave
-  them.
+  them. The header links it only where the pool has payout terms: a solo pool
+  holds no balance.
 
 Each page is one file at the site's root. A host that drops `.html` from
 addresses, as Cloudflare and Netlify do, serves them as `/fleet` and so on;
@@ -62,14 +63,15 @@ A fleet or worker handle travels in the fragment of the address, after the
 `#`. A browser never sends the fragment to the server, so the host serving the
 site needs no rewrite rule for it, and never learns which fleet anyone opens.
 
-Every page shows a banner while the pool's health check says miners get no
-work.
+Every page shows a warning while the pool's health check says miners get no
+work. After two health checks in a row go unanswered, it says instead that the
+pool's status is unknown, with the time of the last check that answered.
 
-The overview's quote appears above the introduction, including while the API
-is loading or unavailable. The lookup gives the username a full-width row,
-with the optional fleet password and button below; narrow screens stack those
-controls. When group members are shown, the table labels their public names
-under "Region".
+The overview's introduction, which holds its one `h1`, comes first, readable
+while the API is loading or unavailable. The
+lookup gives the username a full-width row, with the optional fleet password
+and button below; narrow screens stack those controls. When group members are
+shown, the table labels their public names under "Region".
 
 ## Layout
 
@@ -79,8 +81,9 @@ Paths in this README are relative to `web/`.
 src/
   index.html       the overview; each other page is a file beside it: fleet.html, …
   404.html         what a host shows for a path that names no file
-  partials/        what every page includes: head, header, outage banner, footer;
-                   and the hooks a site fills, empty here: intro, about, nav-extra
+  partials/        what every page includes: head, header, health notice, footer;
+                   and the hooks a site fills: intro (the pool's name as the
+                   overview's h1 here), about, nav-extra, footer-extra
   brand.css        the brand colour tokens for dark and light themes
   app.css          shared layout and controls
   js/bind.js       fills a page's HTML from the API's data
@@ -113,6 +116,7 @@ elements say which value of the API's data they show:
 <p data-if="!devices">No device has mined here in the last 7 days.</p>
 <div data-if="rule=pooled">…</div>
 <tbody data-each="devices"><template><tr>…</tr></template></tbody>
+<div data-when="payout_terms"><template><section>…</section></template></div>
 ```
 
 `js/bind.js` lists every attribute. It sets text, never markup, so nothing the
@@ -120,6 +124,12 @@ API sends can inject HTML. The text and layout around the fields are free to
 change, and a field can show any value the API sends, written by any function
 of `js/format.js`. A page's answers to errors, such as the lookup's refusals,
 are HTML too, one element per error code.
+
+Text for a state that may not apply, such as a failed read, an outage, or a
+payout status, sits in a `<template>`: `data-when` copies it in while its test
+holds, and a `data-state` element shows a copy of its template only while it
+is the page's state. The page's HTML then holds no words of a state it is not
+in, for a reader or a search engine that does not run its scripts.
 
 The pages' Content-Security-Policy allows no inline script, style attribute,
 or `on…` attribute, so a page uses classes from `app.css`, and its module adds
@@ -148,6 +158,10 @@ client. This app keeps the same rules, and an app built on this one should too:
 * A stream the pool refuses for too many open streams is retried after 10 s.
   The browser reconnects any other dropped stream on its own.
 * Every page carries the risk disclaimer.
+* A page's HTML holds the words of a state only while the state applies: a
+  failed read, an outage, or a payout status is in a `<template>` until then,
+  so a reader or a search engine that runs no script never sees one that does
+  not apply.
 
 ## Served by the Pool
 
@@ -206,7 +220,10 @@ writes the site to `dist/`. In each page, `<!--#include NAME -->` takes
 the pool's API origin, such as `https://pool.example.com`; empty, as
 `site.json` ships, means the site's own origin, where the host passes
 `/api/v1` through to the pool. `--api` overrides it, and `--host cloudflare`
-adds that host's `_headers`.
+adds that host's `_headers` and writes the pages' links to one another as the
+host serves them, `/stats` rather than `/stats.html`. Links the scripts build,
+such as to a worker's page, keep `.html`, which the host redirects with the
+fragment kept.
 
 Two values of `site.json` are optional:
 
@@ -214,8 +231,8 @@ Two values of `site.json` are optional:
 * `origin`: the site's own origin, such as `https://pool.example.com`. Each
   page that search engines may index then gets its canonical link, in the
   address form of the host: `/stats` with `--host cloudflare`, which drops
-  `.html`, and `/stats.html` otherwise. The fleet and worker pages send
-  `noindex`, since they are personal to one miner and many, and get none.
+  `.html`, and `/stats.html` otherwise. The fleet, worker, and balance pages
+  send `noindex`, since they are personal to one miner, and get none.
 
 ### A Site Built on This One
 
@@ -232,10 +249,12 @@ file `src/` lacks, such as a page of its own, is added. `serve.py` takes both
 options too.
 
 The overview and the header carry hooks for such a site, each an empty partial
-here:
+here but the intro:
 
-* `partials/intro.html`: above the overview, outside its data-bound parts, so
-  it reads while the pool cannot be reached.
+* `partials/intro.html`: the overview's first content, outside its
+  data-bound parts, so it reads while the pool cannot be reached.
+  It holds the page's one `h1`, `<h1>{{name}}</h1>` here; a site's own intro
+  keeps one.
 * `partials/about.html`: below the overview, likewise.
 * `partials/nav-extra.html`: links at the end of the header's nav.
 * `partials/footer-extra.html`: extra footer content, preserving the shared disclaimer and credits.
@@ -243,8 +262,7 @@ here:
 `brand.css` loads before `app.css`; an overlay replaces the theme tokens while keeping shared layout
 and controls. Accent-filled buttons and selected tabs use `--bg` for readable labels in both themes.
 
-An empty partial leaves no trace, so a build that fills none of them writes
-the same pages as one before the hooks.
+An empty partial leaves no trace on the page.
 
 ## Deploy
 

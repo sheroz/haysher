@@ -9,22 +9,22 @@
 <!--#include header.html -->
 <main>
 <!--#include outage.html -->
-<blockquote class="motto">…hope is a good thing, maybe the best of things, and no good thing ever dies.</blockquote>
 <!--#include intro.html -->
 
 <!-- The overview: the round, refreshed every 30 s, the username lookup, each pool's setup, the payout terms,
      and the miner settings, all from GET /api/v1/pool (API reference section 2.1), and the group's totals from
      GET /api/v1/group (section 2.11) when the pool is in one.
      js/pages/overview.js shows one data-state at a time and fills the data-bind fields; js/bind.js lists what
-     each data-* attribute does. Text and layout are free to change. -->
+     each data-* attribute does. The text of a state that may not apply, such as the failed state or a payout
+     status, is in a <template>, so it is in the page only while it applies. Text and layout are free to
+     change. -->
 
 <p class="muted" data-state="loading">Loading…</p>
-<noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
+<noscript><p>Live figures need JavaScript: this page reads them from the pool's API.</p></noscript>
 
-<div data-state="failed" hidden>
-  <h1>The pool cannot be reached</h1>
-  <p class="muted">Its figures could not be read just now. Try again in a minute.</p>
-</div>
+<div data-state="failed" hidden><template>
+  <p class="muted">Live figures are temporarily unavailable. Try again in a minute.</p>
+</template></div>
 
 <div data-state="ready" hidden>
   <!-- The round: this instance's figures from GET /api/v1/pool and, when the pool is in a group, the group's
@@ -84,7 +84,7 @@
       <p class="error" data-if="worker_name_required" hidden>An address alone finds nothing: enter the username your device mines with, the address, a dot, and the worker name.</p>
       <p class="error" data-if="not_found" hidden>No worker has mined under that username here. Check it is the one your device mines with, worker name included, and its fleet password, if it sets one.</p>
       <p class="error" data-if="rate_limited" hidden>Too many lookups came from your network in the last minute. Try again in <span data-bind="retry_after_secs"></span> s.</p>
-      <p class="error" data-if="unreachable" hidden>The pool cannot be reached right now. Try again in a minute.</p>
+      <p class="error" data-if="unreachable" hidden>The lookup did not go through. Try again in a minute.</p>
     </div>
     <p class="muted">The username of any one worker opens a fleet page of every worker mining to its address, and with its fleet password, of every worker that sets it.</p>
   </section>
@@ -132,9 +132,10 @@
     </template>
   </section>
 
-  <!-- The payout terms: shown while a pool shares its blocks, or while payouts run, so balances left from such
-       a pool still show their terms. -->
-  <section class="card" id="payouts" data-if="payout_terms">
+  <!-- The payout terms: copied in while a pool shares its blocks, or while payouts run, so balances left from
+       such a pool still show their terms. Each status line is copied in only while it applies. -->
+  <div data-when="payout_terms"><template>
+  <section class="card" id="payouts">
     <h2>Payouts</h2>
     <dl>
       <dt>Maturity</dt>
@@ -148,34 +149,35 @@
         <dd data-if="payouts.last">Batch <span data-bind="payouts.last.batch"></span>, <span data-bind="payouts.last.state"></span>: <span data-bind="payouts.last.paid_sats" data-format="btc"></span> BTC to <span data-bind="payouts.last.payees"></span> <span data-if="payouts.last.payees=1">address</span><span data-if="!payouts.last.payees=1">addresses</span>, fee <span data-bind="payouts.last.fee_sats" data-format="btc"></span> BTC<span data-if="payouts.last.reserved_at">, reserved <span data-bind="payouts.last.reserved_at" data-format="ago"></span></span></dd>
         <dd data-if="!payouts.last">None yet</dd>
         <!-- Why payouts wait, where they do. -->
-        <div data-if="payouts.standing.state=starting">
+        <div data-when="payouts.standing.state=starting"><template>
           <dt>Status</dt>
           <dd>Payouts are starting: the books are being checked against the payout wallet.</dd>
-        </div>
-        <div data-if="payouts.standing.state=paused">
+        </template></div>
+        <div data-when="payouts.standing.state=paused"><template>
           <dt>Status</dt>
           <dd>Payouts are paused: a block whose balances were reserved or paid left the chain, and the operator reconciles the books.</dd>
-        </div>
-        <div data-if="payouts.standing.state=halted">
+        </template></div>
+        <div data-when="payouts.standing.state=halted"><template>
           <dt>Status</dt>
           <dd>Payouts are halted: the books, the payout wallet, and the chain disagree, and the operator reconciles them.</dd>
-        </div>
-        <div data-if="payouts.standing.state=locked">
+        </template></div>
+        <div data-when="payouts.standing.state=locked"><template>
           <dt>Status</dt>
           <dd>A batch is reserved and waits for the operator to sign it: the payout wallet stays locked between payouts, and the operator unlocks it for each batch.</dd>
-        </div>
-        <div data-if="payouts.standing.state=deferred">
+        </template></div>
+        <div data-when="payouts.standing.state=deferred"><template>
           <dt>Status</dt>
           <dd>The next batch is deferred: <span data-bind="payouts.standing.reason"></span>.</dd>
-        </div>
+        </template></div>
       </div>
-      <div data-if="!payouts">
+      <div data-when="!payouts"><template>
         <dt>Payouts</dt>
         <dd>Not enabled on this pool yet: balances accrue and are kept.</dd>
-      </div>
+      </template></div>
     </dl>
     <p><a href="/balance.html">Your balance</a> opens with the token the operator gives you.</p>
   </section>
+  </template></div>
 
   <section class="card" id="miner-settings">
     <h2>Miner settings</h2>

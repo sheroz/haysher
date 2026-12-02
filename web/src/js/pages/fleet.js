@@ -21,12 +21,6 @@ const formats = (data) => ({
   lastDays: (n) => (n === 1 ? "day" : `${n} days`),
 });
 
-// The fleet's places on the stats page's lists, in the page's order, leaving out each list it is not on.
-const ranks = (r) => {
-  const lists = ["best_share", "best_share_24h", "hash_rate"].filter((list) => r?.[list] != null);
-  return lists.map((list, i) => ({ list, rank: r[list], last: i === lists.length - 1 }));
-};
-
 // The name a saved fleet's tab shows: its address cut to the first 6 and last 4 characters, as the stats page
 // shows a fleet to everyone, marked "private" for a private fleet, since an address's open and private fleets
 // share it; the handle's first 6 characters for a fleet recorded before addresses were.
@@ -89,7 +83,6 @@ async function open(fleet) {
   });
   head(resource, fleet);
   bind(document.getElementById("open-fleet"), resource);
-  bind(document.getElementById("ranks"), { ranks: ranks(resource.ranks) });
   draw(resource);
   state(page, "ready");
 

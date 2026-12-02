@@ -16,7 +16,8 @@ In each page, <!--#include NAME --> takes the file src/partials/NAME, and {{key}
                  engines may index then gets its canonical link
 
 build.py writes the API origin into config.js and into each page's Content-Security-Policy. --host adds the
-files a host reads from the site itself, such as Cloudflare's _headers. --overlay lays a directory over src/:
+files a host reads from the site itself, such as Cloudflare's _headers, and for a host that serves a page
+without its .html, writes the pages' links to one another that way: /stats, not /stats.html. --overlay lays a directory over src/:
 its file replaces src/'s of the same path, partials included, and a file src/ lacks is added. --site reads
 another site.json. Standard library only.
 """
@@ -43,6 +44,9 @@ HOST_FILES = {"cloudflare": ["_headers"]}
 CLEAN_URLS = {"cloudflare"}
 # A page that carries this is left out of search, so it gets no canonical link.
 NOINDEX = '<meta name="robots" content="noindex">'
+# An internal link to a page, in an href attribute alone: a data-href is the scripts' to fill, and the links they
+# build to fleet and worker pages keep .html, which a clean-URL host redirects with the fragment kept.
+PAGE_LINK = re.compile(r'(?<=\shref=")/([\w/-]+)\.html(?=[#"])')
 
 
 def load_site(api=None, path=None):
@@ -115,6 +119,18 @@ def canonical(text, rel, site, host=None):
     return text.replace("</head>", link + "</head>", 1)
 
 
+def clean_links(text, pages):
+    """`text` with each href to a page of the build, /stats.html or /stats.html#best-round, written as the
+    host serves it: /stats, /stats#best-round, and / for /index.html."""
+
+    def clean(match):
+        if match.group(1) + ".html" not in pages:
+            return match.group(0)
+        return "/" if match.group(1) == "index" else "/" + match.group(1)
+
+    return PAGE_LINK.sub(clean, text)
+
+
 def config(site):
     return (
         f"{STAMP}\n"
@@ -133,14 +149,15 @@ def build(out, site, host=None, overlay=None):
     files = {source.relative_to(SRC) for source in SRC.rglob("*") if source.is_file()}
     if overlay is not None:
         files |= {source.relative_to(overlay) for source in overlay.rglob("*") if source.is_file()}
+    files = {rel for rel in files if rel.parts[0] != PARTIALS.name}
+    pages = {rel.as_posix() for rel in files if rel.suffix == ".html"}
     for rel in sorted(files):
-        if rel.parts[0] == PARTIALS.name:
-            continue
         source = find(rel, overlay)
         target = out / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         if source.suffix == ".html":
-            target.write_text(canonical(page(source, site, overlay), rel, site, host))
+            text = canonical(page(source, site, overlay), rel, site, host)
+            target.write_text(clean_links(text, pages) if host in CLEAN_URLS else text)
         else:
             shutil.copy2(source, target)
     (out / "config.js").write_text(config(site))

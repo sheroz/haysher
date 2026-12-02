@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## [0.2.6] 2026-12-03
+
+* feat: a page's HTML holds the words of a failed read, an outage, or a payout status only while it applies,
+  in `<template>`s that `data-when` and `data-state` copy in.
+* feat: the health notice says the pool's status is unknown after two health checks in a row go unanswered.
+* feat: the overview's intro holds its `h1`, the pool's name by default, and comes first; a failed read says
+  live figures are unavailable rather than that the pool cannot be reached.
+* fix: the header links Balance only where the pool has payout terms, and the balance page is kept out of
+  search.
+* feat: `build.py --host cloudflare` links the pages without `.html`.
+
 ## [0.2.5] 2026-12-02
 
 * feat: each best-share row carries the hashrate of the worker that reached it, `null` while its 10-minute

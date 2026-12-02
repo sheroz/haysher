@@ -3,7 +3,7 @@
 
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
-import "../common.js";
+import { payoutTerms } from "../common.js";
 import "../copy.js";
 import * as f from "../format.js";
 import * as store from "../store.js";
@@ -21,7 +21,7 @@ function rule(p) {
 const view = (pool) => ({
   ...pool,
   pools: pool.pools.map((p) => ({ ...p, rule: rule(p) })),
-  payout_terms: pool.pools.some((p) => p.window !== null) || Boolean(pool.payouts),
+  payout_terms: payoutTerms(pool),
 });
 
 // The formats the page's HTML names beyond format.js's: a pool's fees as a list, "0.9% to the operator and

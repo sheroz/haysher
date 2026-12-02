@@ -1,2 +1,6 @@
-<!-- Shown while the pool's health check says miners get no work. -->
-<p class="outage" id="outage" role="alert" hidden>The pool cannot reach its Bitcoin node. Miners get no new work until it is back, and figures that need the chain show a dash until then.</p>
+<!-- The pool's health, as common.js reads it every 30 s: empty while miners get work. It copies in the warning
+     while the health check says they get none, and the unknown notice after two reads in a row fail. -->
+<div id="health-notice">
+  <template data-notice="outage"><p class="outage" role="alert">The pool cannot reach its Bitcoin node. Miners get no new work until it is back, and figures that need the chain show a dash until then.</p></template>
+  <template data-notice="unknown"><p class="muted" role="status">Pool status unknown: <span data-if="checked_at">the last check that answered was at <time data-bind="checked_at" data-format="utc" data-datetime="checked_at|iso"></time></span><span data-if="!checked_at">no check has answered yet</span>.</p></template>
+</div>

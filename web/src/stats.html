@@ -22,13 +22,11 @@
 <p class="muted" data-state="loading">Loading…</p>
 <noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
 
-<div data-state="failed" hidden>
+<div data-state="failed" hidden><template>
   <p class="muted">The stats cannot be read right now. Try again in a minute.</p>
-</div>
+</template></div>
 
 <div data-state="ready" hidden>
-  <p class="muted" data-if="group">Every region of the group together. Each region's round starts at its own last block.</p>
-
   <!-- This instance's round, while the group names no instance. -->
   <section class="card" data-if="!members">
     <h2>Round</h2>

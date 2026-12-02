@@ -30,10 +30,10 @@
   <p><a href="/">Back to the overview</a></p>
 </div>
 
-<div data-state="failed" hidden>
+<div data-state="failed" hidden><template>
   <h1>The pool cannot be reached</h1>
   <p class="muted">Its figures could not be read just now. Try again in a minute.</p>
-</div>
+</template></div>
 
 <div data-state="ready" hidden>
   <!-- Filled once, from the worker resource and its pool's setup. -->
@@ -200,7 +200,7 @@
     <h2>Blocks</h2>
     <p class="muted" data-if="loading">Loading…</p>
     <p class="muted" data-if="none" hidden>No blocks yet.</p>
-    <p class="muted" data-if="failed" hidden>The blocks cannot be read right now.</p>
+    <div data-when="failed"><template><p class="muted">The blocks cannot be read right now.</p></template></div>
     <div class="scroll" data-if="blocks" hidden>
       <table>
         <thead>

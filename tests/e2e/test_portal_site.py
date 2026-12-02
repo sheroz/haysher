@@ -1,7 +1,8 @@
 """The portal's site: the binary serves the reference web app,
 web/src/, assembled at startup by web/build.py's rules, so each file it serves is the one build.py writes for the
-same site and overlay, byte for byte, and `/` is the overview. Each goes with what a page's meta tags cannot
-carry; a path that names no file gets the app's 404 page, and a method other than GET or HEAD is refused."""
+same site and overlay, byte for byte, and `/` is the overview, whose intro heads it unless an overlay replaces it.
+Each goes with what a page's meta tags cannot carry; a path that names no file gets the app's 404 page, and a
+method other than GET or HEAD is refused. A build for a host that serves pages without .html links them so."""
 
 import importlib.util
 import json
@@ -55,6 +56,9 @@ def test_each_file_is_the_one_build_py_writes(pool, tmp_path):
     files = built(tmp_path / "dist")
     assert_serves(pool, files)
     assert b"<title>HAYSHER</title>" in files["index.html"]
+    index = files["index.html"].decode()
+    assert index.count("<h1>") == 1 and index.index("<h1>HAYSHER</h1>") < index.index('data-state="loading"')
+    assert "motto" not in index
     assert files["config.js"].endswith(b'export const API = "";\n')
 
 
@@ -96,6 +100,7 @@ def test_a_branded_site_is_the_one_build_py_writes_for_it(pool_factory, tmp_path
     assert '<p class="operator">Operated by Pool &amp; &quot;Co&quot;.</p>' in index
     assert index.count('class="disclaimer"') == 1
     assert '<p class="intro">Welcome to Pool &amp; &quot;Co&quot;.</p>' in index
+    assert "<h1>" not in index, "the overlay's intro replaces the default heading"
     assert '<link rel="canonical" href="https://pool.example.com/">' in index
     assert "api.example.com" not in index and "api.example.com" not in files["config.js"].decode()
     assert pool.portal.get("/data/extra.json").header("content-type") == "application/json"
@@ -130,3 +135,21 @@ def test_each_file_goes_with_its_headers_and_a_missing_one_with_the_404_page(poo
         assert missing.status == 404 and raw(missing) == files["404.html"], path
     api = pool.portal.api("/api/v1/nothing")
     assert api.status == 404 and api.json["error"] == "not_found"
+
+
+def test_a_cloudflare_build_links_its_pages_without_html(tmp_path):
+    build = build_py()
+    site = build.load_site(api="")
+    build.build(tmp_path / "plain", site)
+    build.build(tmp_path / "cloudflare", site, host="cloudflare")
+    plain = (tmp_path / "plain" / "fleet.html").read_text()
+    clean = (tmp_path / "cloudflare" / "fleet.html").read_text()
+    assert 'href="/stats.html' in plain and 'href="/stats.html' not in clean
+    assert 'href="/stats"' in clean
+    # A fragment stays, /index.html is /, and a link to no page of the build is left as it is.
+    pages = {"stats.html", "index.html"}
+    assert build.clean_links(' href="/stats.html#best-round"', pages) == ' href="/stats#best-round"'
+    assert build.clean_links(' href="/index.html"', pages) == ' href="/"'
+    assert build.clean_links(' href="/other.html"', pages) == ' href="/other.html"'
+    # The links the scripts fill in keep .html, which the host redirects with the fragment kept.
+    assert 'data-href="/worker.html#{handle}"' in clean

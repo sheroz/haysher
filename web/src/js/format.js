@@ -156,12 +156,6 @@ export function shortAddress(address) {
 // A block hash shortened to its first and last 8 characters: 00000000…3f2a9c1e.
 export const shortHash = (hash) => `${hash.slice(0, 8)}…${hash.slice(-8)}`;
 
-// A rank in words: 1st, 2nd, 11th.
-export function ordinal(n) {
-  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
-  return `${n}${suffix}`;
-}
-
 // Why a figure is missing (API reference section 1.4).
 const WHY = {
   no_template: "no template from the node",
