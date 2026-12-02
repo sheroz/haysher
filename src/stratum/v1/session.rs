@@ -421,7 +421,7 @@ impl Session {
                 Some(worker),
                 Reject::Stale,
                 StratumError::StaleJob,
-                "Stale job",
+                "Job not found",
             );
         };
         let Some(submission) = parse_submission(request, prefix) else {
