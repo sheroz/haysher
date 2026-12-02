@@ -112,9 +112,11 @@ export function wait(seconds) {
 // A fraction as a percentage to three significant figures, however tiny: 0.0000932%.
 export const percent = (fraction) => `${figures(fraction * 100, 3)}%`;
 
-// A fraction as a percentage to one significant figure below 1%, where only its scale matters, and to three
-// from 1%: 0.00009%, 12.3%.
+// A fraction as a percentage to one significant figure below 1%, where only its scale matters, to three from
+// 1%, and as "> 100%" past it: 0.00009%, 12.3%, > 100%. Past 100% a best share met the network's target, and how
+// far past means nothing; a difficulty drop can also lift a near miss past it, so it never reads as a block.
 export function roughPercent(fraction) {
+  if (fraction > 1) return "> 100%";
   const value = fraction * 100;
   return `${figures(value, value < 1 ? 1 : 3)}%`;
 }

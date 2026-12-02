@@ -36,15 +36,19 @@ GitHub Pages, an S3 bucket, or anything else.
   while a rotation is announced.
 * `/fleet.html#<handle>`: every device mining to one address, with a summary per
   pool, live over Server-Sent Events, its place on the stats, a hash-rate chart,
-  and the fleet's blocks.
-  `/fleet.html` alone opens the fleet this browser saved.
+  and the fleet's blocks. A lookup saves the fleet it opens, beside any saved
+  before, and the page shows a tab for each; a fleet opened from a link is
+  saved only with "Save to my fleets". `/fleet.html` alone opens the saved
+  fleet opened last.
 * `/worker.html#<handle>`: one device, live, with its chart and blocks. While
   it is offline, "Forget" hides it from its fleet page in this browser until it
   connects again, and follows "My fleet" where this browser saved one.
-* `/stats.html`: the round, the top hashrates and best shares by shortened
-  address, miner types, and, with a country database, countries, refreshed
-  every 30 s; in a group, every instance's together, each row with its region,
-  and each region's figures and round start.
+* `/stats.html`: the round, the top hashrates by shortened address, the best
+  shares in one card with a tab this round and one over the last 24 hours, each
+  with the hashrate of the worker that reached it, miner types, and, with a
+  country database, countries, refreshed every 30 s; in a group, every
+  instance's together, each row with its region, and each region's figures and
+  round start.
 * `/blocks.html`: the pool's blocks, or in a group every instance's, each with
   its region, refreshed when the chain tip moves.
 * `/balance.html`: a miner's balances, opened with the token the operator gave
@@ -86,7 +90,7 @@ src/
   js/chart.js      the hash-rate chart
   js/blocks.js     the blocks tables
   js/copy.js       the Copy buttons
-  js/store.js      what this browser keeps: "My fleet", device names, the chart range, the theme
+  js/store.js      what this browser keeps: the saved fleets, device names, the chart range, the stats tab, the theme
   js/theme.js      applies the saved theme before the page paints
   js/pages/        one module per page: reads the API and fills the page
   vendor/          uPlot and its licence
@@ -135,9 +139,11 @@ client. This app keeps the same rules, and an app built on this one should too:
   handle goes only in the fragment, which never leaves the browser.
 * The worker page never links to a fleet and shows no address. It shows a
   device's name only if this browser saved it from the fleet page.
-* "My fleet", device names, the devices forgotten, the chart range, and the
-  theme stay in this browser's `localStorage`. The pool never names "your"
-  fleet.
+* The fleets a lookup saved for "My fleet", each by its handle and its
+  shortened address, device names, the devices forgotten, the chart range, the
+  stats page's tab, and the theme stay in this browser's `localStorage`. A
+  fleet opened from a link is saved only when asked. The pool never names
+  "your" fleet.
 * Text from the API is never inserted as HTML.
 * A stream the pool refuses for too many open streams is retried after 10 s.
   The browser reconnects any other dropped stream on its own.

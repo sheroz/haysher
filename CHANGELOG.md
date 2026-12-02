@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## [0.2.5] 2026-12-02
+
+* feat: each best-share row carries the hashrate of the worker that reached it, `null` while its 10-minute
+  window was filling; the stats page shows it in a Hashrate column.
+* feat: the stats page's two best-share cards become one Best Shares card with "This round" and "Last 24
+  hours" tabs; the fleet page's ranks link to their lists.
+* feat: a browser keeps every fleet a lookup opens, with a tab for each; a fleet opened from a link replaces
+  none, and Forget removes only the fleet shown.
+* fix: the fleet page's Workers card fits the page's column, and shows its Window column only when a device has
+  a window.
+* fix: the fleet and worker pages' pool cards drop the chain height and the blocks count, and show "N blocks
+  found" only once there is one.
+* fix: "% of network" reads "> 100%" past 100%, as every regtest share is.
+
 ## [0.2.4] 2026-12-02
 
 * fix: the overview's Round card shows the height being mined ("Mining block"), not the chain tip.

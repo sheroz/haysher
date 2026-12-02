@@ -39,18 +39,24 @@
 </div>
 
 <div data-state="ready" hidden>
-  <h1>My fleet</h1>
+  <!-- The fleets this browser saved, when there are two or more: a link to each by its label, the one shown
+       marked. A link changes only the fragment, which loads the page again for that fleet. -->
+  <nav class="tabs" id="fleets" aria-label="Saved fleets" data-if="many" data-each="fleets" hidden><template><a data-href="/fleet.html#{handle}" data-class="current" data-bind="label"></a></template></nav>
+  <!-- "My fleet" for a fleet this browser saved; "Fleet" for one opened from a link and not saved. -->
+  <h1 id="fleet-title"><span data-if="saved">My fleet</span><span data-if="!saved">Fleet</span></h1>
 
-  <!-- Filled once, from the fleet resource. -->
+  <!-- Filled from the fleet resource and what this browser saved: "Forget" for a saved fleet, "Save to my
+       fleets" for one that is not. -->
   <p id="fleet-head">
     <code class="hash" data-if="address" data-bind="address" data-format="shortAddress" data-title="address"></code>
-    <button type="button" class="link" id="forget">Forget</button>
+    <button type="button" class="link" id="forget" data-if="saved">Forget</button>
+    <button type="button" class="link" id="save" data-if="!saved">Save to my fleets</button>
   </p>
   <!-- On an open fleet, keyed on the address alone: how to make it private. -->
   <p class="muted" id="open-fleet" data-if="!private" hidden>To make this fleet page private, set a fleet password on your devices, as the <a href="/#miner-settings">miner settings</a> show.</p>
   <!-- Where the fleet stands on each list of the stats page, filled once from the fleet resource, and shown when
-       it is on one. -->
-  <p id="ranks" data-if="ranks" hidden>On the <a href="/stats.html">stats</a>:<span data-each="ranks"><template> <span data-if="list=best_share"><span data-bind="rank" data-format="ordinal"></span> best share this round</span><span data-if="list=best_share_24h"><span data-bind="rank" data-format="ordinal"></span> over the last 24 hours</span><span data-if="list=hash_rate"><span data-bind="rank" data-format="ordinal"></span> by hashrate now</span><span data-if="!last">;</span></template></span>.</p>
+       it is on one. Each place links to its list, which the stats page opens by the fragment. -->
+  <p id="ranks" data-if="ranks" hidden>On the stats:<span data-each="ranks"><template> <a data-if="list=best_share" href="/stats.html#best-round"><span data-bind="rank" data-format="ordinal"></span> best share this round</a><a data-if="list=best_share_24h" href="/stats.html#best-24h"><span data-bind="rank" data-format="ordinal"></span> over the last 24 hours</a><a data-if="list=hash_rate" href="/stats.html#hashrates"><span data-bind="rank" data-format="ordinal"></span> by hashrate now</a><span data-if="!last">;</span></template></span>.</p>
 
   <!-- Filled from the fleet resource, then from each event of its stream, which leaves out the handle and the
        address. -->
@@ -60,6 +66,9 @@
       <template>
         <article class="card">
           <h2 data-bind="name"></h2>
+          <!-- The fleet's blocks in this pool, the node's refusals aside: shown only once there is one. bind.js
+               counts 0 as present, so the test is on the text "0". -->
+          <p class="found" data-if="!blocks=0"><a href="#blocks"><span data-bind="blocks"></span> <span data-if="blocks=1">block</span><span data-if="!blocks=1">blocks</span> found · see Blocks ↓</a></p>
           <dl>
             <dt>Workers</dt>
             <dd><span data-bind="online"></span> of <span data-bind="total"></span> online</dd>
@@ -152,20 +161,14 @@
               </div>
             </div>
 
-            <dt class="group">Blocks</dt>
-            <dd class="group"><table>
-              <tr><th>Height</th><th>Found</th></tr>
-              <tr>
-                <td data-bind="chain.tip_height"></td>
-                <td data-bind="blocks"></td>
-              </tr>
-            </table></dd>
           </dl>
         </article>
       </template>
     </section>
 
-    <section class="card wide">
+    <!-- The table fits the page's column: the Window column shows only when a listed device has a window, and
+         the name and status wrap. On a phone it scrolls. -->
+    <section class="card">
       <h2>Workers</h2>
       <p class="muted" data-if="!listed">No device has mined here in the last <span data-bind="keep_offline_days" data-format="lastDays"></span>.</p>
       <div class="scroll" data-if="devices">
@@ -173,13 +176,13 @@
           <thead>
             <tr>
               <th>Name</th><th>Miner</th><th>Status</th><th>Hashrate</th><th>Pool</th><th>Best share</th><th>Last share</th>
-              <th title="Its share of its pool's current window">Window</th>
+              <th data-if="windows" title="Its share of its pool's current window">Window</th>
             </tr>
           </thead>
           <tbody data-each="devices">
             <template>
               <tr>
-                <td>
+                <td class="wrap">
                   <a data-href="/worker.html#{handle}">
                     <span data-if="name" data-bind="name"></span>
                     <span class="muted" data-if="!name">(no name)</span>
@@ -187,12 +190,12 @@
                   <span class="muted" data-if="shared"> · <span data-bind="shared"></span></span>
                 </td>
                 <td data-bind="miner"></td>
-                <td data-class="status" data-bind="." data-format="device"></td>
+                <td class="wrap" data-class="status" data-bind="." data-format="device"></td>
                 <td data-bind="hash_rate" data-format="rate"></td>
                 <td><span data-bind="pool" data-format="pool"></span><span data-if="transports"> · <span data-bind="transports"></span></span></td>
                 <td data-bind="best_share" data-format="difficulty"></td>
                 <td data-bind="last_share_at" data-format="ago" data-empty="none yet"></td>
-                <td data-bind="window.fraction" data-format="percent"></td>
+                <td data-if="windows" data-bind="window.fraction" data-format="percent"></td>
               </tr>
             </template>
           </tbody>

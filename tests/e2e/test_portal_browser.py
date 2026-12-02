@@ -127,6 +127,19 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
         page.wait_for_url(f"**/fleet.html#{fleet}", timeout=SHOWN_MS)
         ready(page)
         expect(page.locator("#live")).to_contain_text(device, timeout=SHOWN_MS)
+        expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
+    # The second lookup kept the first fleet: a tab each, by shortened address, the private one marked.
+    tabs = page.locator("#fleets a")
+    expect(tabs).to_have_count(2)
+    expect(tabs.nth(0)).to_have_text(f"{address[:6]}…{address[-4:]} · private")
+    expect(tabs.nth(0)).to_have_attribute("aria-current", "page")
+    expect(tabs.nth(1)).to_have_text(f"{address[:6]}…{address[-4:]}")
+    # Forget removes the fleet shown alone, and opens the other.
+    page.click("#forget")
+    page.wait_for_url(f"**/fleet.html#{open_fleet}", timeout=SHOWN_MS)
+    ready(page)
+    expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
+    expect(page.locator("#fleets")).to_be_hidden()
     page.goto(browsing.base + "/")
     for username, refusal in [(address, "worker_name_required"), (f"{address}.nobody", "not_found")]:
         page.fill("input[name=username]", username)
@@ -142,12 +155,18 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
 def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtest_cluster, session):
     address = regtest_cluster.miner_address(0)
     miner = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
+    # A second device on the same username shares its row, which says so; kept open for the test.
+    sharing = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
     Sv2Miner(pool, pool.solo_v2_port, f"{address}.shed")
     assert miner.submit(miner.share()) is True
     fleet = lookup(pool, f"{address}.kitchen")
     browsing = session(pool)
     page = browsing.open(f"/fleet.html#{fleet}")
     ready(page)
+    # Opened from a link, the fleet is shown and not saved until asked.
+    expect(page.locator("#fleet-title")).to_have_text("Fleet", use_inner_text=True)
+    expect(page.locator("#my-fleet")).to_be_hidden()
+    expect(page.locator("#forget")).to_be_hidden()
     expect(page.locator("#fleet-head code")).to_have_text(short(address))
     expect(page.locator("#live article h2").first).to_have_text("Solo")
     for device in ("kitchen", "shed"):
@@ -157,7 +176,32 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     assert miner.submit(miner.share()) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
+    # No block yet, so no found line.
+    expect(page.locator("#live article .found").first).to_be_hidden()
+    expect(page.locator("#live article").first).not_to_contain_text("Height")
+    expect(page.locator('#ranks a[href="/stats.html#best-round"]:visible')).to_have_count(1)
+    # A solo-only fleet has no window: no Window column. At desktop width the Workers card, with its shared
+    # username, is as wide as the pool card.
+    expect(page.locator("#live thead th[data-if=windows]")).to_be_hidden()
+    expect(page.locator("#live tbody[data-each=devices]")).to_contain_text("2 devices share this username")
+    page.set_viewport_size({"width": 1280, "height": 900})
+    pool_card = page.locator("#live article.card").first.bounding_box()
+    workers_card = page.locator("#live > section.card").bounding_box()
+    assert abs(workers_card["width"] - pool_card["width"]) < 1, (workers_card, pool_card)
+    page.click("#save")
+    expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
+    expect(page.locator("#forget")).to_be_visible()
     expect(page.locator("#my-fleet")).to_be_visible()
+    # The one fleet an earlier version saved opens as the first saved fleet.
+    page.evaluate(
+        f"localStorage.removeItem('haysher.fleets'); localStorage.setItem('haysher.fleet', '{fleet}')"
+    )
+    page.goto(browsing.base + "/fleet.html")
+    page.wait_for_url(f"**/fleet.html#{fleet}", timeout=SHOWN_MS)
+    ready(page)
+    expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
+    assert page.evaluate("localStorage.getItem('haysher.fleet')") is None
+    sharing.client.close()
     browsing.check()
 
 
@@ -176,6 +220,7 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool, r
     assert miner.submit(miner.share()) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
+    expect(live.locator(".found")).to_be_hidden()
     text = page.locator("body").inner_text()
     assert address.lower() not in text.lower() and short(address) not in text, "no address"
     assert "kitchen" not in text, "no name this browser did not save from the fleet page"
@@ -199,6 +244,36 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     page = browsing.open("/stats.html")
     ready(page)
     expect(page.locator("main")).to_contain_text(listed(address), timeout=SHOWN_MS)
+    # One Best Shares card: this round's list by default, the last 24 hours' one press away, and remembered.
+    card = page.locator("#best-shares")
+    expect(card.locator("h2")).to_have_text("Best Shares")
+    expect(card.locator("button[data-list=round]")).to_have_attribute("aria-pressed", "true")
+    expect(card.locator("div[data-list=last_24h]")).to_be_hidden()
+    card.locator("button[data-list=last_24h]").click()
+    expect(card.locator("div[data-list=round]")).to_be_hidden()
+    day = card.locator("div[data-list=last_24h]")
+    expect(day).to_contain_text(listed(address))
+    # A worker connected under 10 minutes has no hashrate yet.
+    expect(day.locator("td[data-bind=hash_rate]").first).to_have_text("–")
+    page = browsing.open("/stats.html")
+    ready(page)
+    expect(page.locator("#best-shares button[data-list=last_24h]")).to_have_attribute("aria-pressed", "true")
+    page = browsing.open("/stats.html#best-round")
+    ready(page)
+    expect(page.locator("#best-shares button[data-list=round]")).to_have_attribute("aria-pressed", "true")
+
+    # The fleet and the worker that found the block say so at the top of their pool cards, and their best share,
+    # the block's, reads "> 100%" of the network difficulty.
+    fleet = lookup(pool, f"{address}.kitchen")
+    [worker] = handles(pool, "V1 authorized")
+    for path, found in [(f"/fleet.html#{fleet}", "#live article .found"), (f"/worker.html#{worker}", "#live .found")]:
+        page = browsing.open(path)
+        ready(page)
+        expect(page.locator(found).first).to_have_text(
+            "1 block found · see Blocks ↓", timeout=SHOWN_MS, use_inner_text=True
+        )
+        expect(page.locator(found).first.locator("a")).to_have_attribute("href", "#blocks")
+        expect(page.locator("#live").first).to_contain_text("> 100%")
 
     page = browsing.open("/blocks.html")
     expect(page.locator("#blocks tbody tr").first).to_be_visible(timeout=SHOWN_MS)

@@ -120,6 +120,9 @@ pub struct ShareRow {
     pub short_address: Option<String>,
     pub best: f64,
     pub miner: Option<String>,
+    /// The finder's 10-minute hashrate then; None from an instance whose version does not send it.
+    #[serde(default)]
+    pub hash_rate: Option<f64>,
     pub pool: String,
     pub at: u64,
 }
@@ -162,7 +165,10 @@ impl StatsRows {
             .round
             .iter()
             .chain(&self.best_shares.last_24h);
-        shares.map(|row| row.best).all(sound)
+        shares
+            .flat_map(|row| [Some(row.best), row.hash_rate])
+            .flatten()
+            .all(sound)
             && self.hash_rates.iter().map(|row| row.hash_rate).all(sound)
             && self
                 .miners

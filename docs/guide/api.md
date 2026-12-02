@@ -366,9 +366,8 @@ Every device that has mined to the fleet's address, with a summary per pool. A d
   fleet recorded before addresses were.
 * `private` is `true` for a private fleet, whose devices set a fleet password, and `false` for an address's open
   fleet, which anyone who knows the address can open. The page of an open fleet says how to make it private.
-* `chain` is the pool resource's, `null` during an outage. The page shows its network difficulty and block
-  height in each pool's summary, below the best difficulty. The API sends it once, since every pool has the
-  same value.
+* `chain` is the pool resource's, `null` during an outage. The page shows its network difficulty in each pool's
+  summary, beside the best difficulty. The API sends it once, since every pool has the same value.
 * `pools` lists only the pools the shown devices mine in: the configured ones in config order, then any no
   longer configured, by id, whose `name` is its id. In each `hash_rate` window object, `{}` above stands for a
   rate object as in section 1.3.
@@ -451,8 +450,8 @@ handles are public (the blocks list names each finder by handle), so any of them
 
 * `difficulty` is the share target last assigned, `null` while disconnected. `connected_since_at` is `null`
   while disconnected, and `first_seen_at` is `null` for a device recorded before it was.
-* `chain` is the pool resource's, `null` during an outage. The page shows its network difficulty and block
-  height below the best difficulty.
+* `chain` is the pool resource's, `null` during an outage. The page shows its network difficulty beside the best
+  difficulty.
 * `transports` holds the open connections' transports, or the last one's when none is open.
 * `accepted` and `rejected` count every share since the device first mined here, through restarts, as its
   fleet's row does.
@@ -665,10 +664,12 @@ the model of the portal's stats page, `/stats.html`, which reads it every 30 s. 
   "round": { "started_at": 1792300000, "since_block": 972019 },
   "best_shares": {
     "round": [
-      { "short_address": "bc1qw5…f3t4", "best": 2.1e11, "miner": "bitaxe", "pool": "solo", "at": 1792351200 }
+      { "short_address": "bc1qw5…f3t4", "best": 2.1e11, "miner": "bitaxe", "hash_rate": 1.2e12, "pool": "solo",
+        "at": 1792351200 }
     ],
     "last_24h": [
-      { "short_address": "bc1q7k…2m4c", "best": 3.4e9, "miner": "NerdQAxe++", "pool": "solo", "at": 1792390800 }
+      { "short_address": "bc1q7k…2m4c", "best": 3.4e9, "miner": "NerdQAxe++", "hash_rate": null, "pool": "solo",
+        "at": 1792390800 }
     ]
   },
   "hash_rates": [
@@ -697,9 +698,11 @@ the model of the portal's stats page, `/stats.html`, which reads it every 30 s. 
   orphaned one still started its round.
 * Each list holds at most its `limits` rows, in rank order. A best-share row is a fleet's best this round, or
   over the current hour and the 23 before it, the block's solution share left in the round it ends: its
-  difficulty, the miner type of the worker that reached it (`null` if it named none), its pool, and when, to
-  the minute. A hash-rate row is a fleet's connected workers summed over 10 minutes, `estimating` while every
-  one of them is.
+  difficulty, the miner type of the worker that reached it (`null` if it named none), that worker's hashrate
+  then, its pool, and when, to the minute. `hash_rate` is the worker's work over the 10 minutes up to the share,
+  in hashes a second; `null` while its 10-minute window was still filling, as a partial figure would read low.
+  After a restart it is read back from the rollups, which cannot tell a filling window. A hash-rate row is a
+  fleet's connected workers summed over 10 minutes, `estimating` while every one of them is.
 * `short_address` is the fleet's address cut to its first 6 and last 4 characters, and nothing else of it is
   given: no whole address, worker name, or handle. It is `null` for a private fleet, which the page
   shows as "private fleet".
@@ -774,8 +777,9 @@ the portal's stats page does.
   ],
   "best_shares": {
     "round": [
-      { "short_address": "bc1qw5…f3t4", "best": 2.1e11, "miner": "bitaxe", "pool": "solo", "pool_name": "Solo",
-        "at": 1792351200, "instance": { "label": "Asia", "link": "https://asia.example.com", "this": false } }
+      { "short_address": "bc1qw5…f3t4", "best": 2.1e11, "miner": "bitaxe", "hash_rate": 1.2e12, "pool": "solo",
+        "pool_name": "Solo", "at": 1792351200,
+        "instance": { "label": "Asia", "link": "https://asia.example.com", "this": false } }
     ],
     "last_24h": []
   },
@@ -804,7 +808,7 @@ the portal's stats page does.
 * `best_shares`, `hash_rates`: every counted instance's rows, ranked together and cut to this instance's
   `limits`. Each instance lists its own top rows, so the group's top rows are among them. A fleet that mines on
   two instances has a row on each. Rows carry `instance` as section 2.13's do, and best-share rows
-  `pool_name`.
+  `pool_name`. A best-share row from an instance on a version that sends no `hash_rate` has it `null`.
 * `miners` and `countries` are summed across instances: a miner type by its name regardless of case, spelt as
   the first instance listing it spells it, and a country by its code, then `other`, `elsewhere`, and `unknown`
   each as one row. A type is in an instance's list only among its top `limits.miner_types`, the rest in its
@@ -827,8 +831,9 @@ of its wording is required. It keeps these rules, and any other app must too:
 * Privacy: never link a worker view to its fleet, and never put a worker name or address in a URL.
   The portal shows a worker's name on its worker page only from what this browser saved on the fleet page. An
   app may do the same.
-* Saved state: the fleet handle for a "My Fleet" link, worker names by handle, the chart range, and the theme
-  stay in the client. The server never names "your" fleet.
+* Saved state: the fleets a lookup saved for a "My Fleet" link, each by its handle and its address shortened as
+  the stats list shows it, worker names by handle, the chart range, the stats page's tab, and the theme stay in
+  the client. A fleet opened from a link is saved only when asked. The server never names "your" fleet.
 * Times: send Unix seconds, show them in the viewer's time zone.
 * Status labels: `confirmed_immature` reads "confirmed, immature"; `offline` reads "offline, last seen …"
   from `last_seen_at`.

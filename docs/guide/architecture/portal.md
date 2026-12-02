@@ -218,9 +218,9 @@ part, and, from its last connection, the finder part it asked for and what a blo
 (`finder_sats`, computed through the same `Rewards` split the coinbase uses).
 
 **Stats.** `Portal::stats` reads memory only: the round since this instance's last block, the top fleets
-by best share this round and over the last 24 hours, the top fleets by hashrate now, and connected workers
-by miner type, the types after the configured count folded into "Other". Each list's length comes from
-`[stats]`.
+by best share this round and over the last 24 hours, each with its finder's hashrate when it reached the
+share, the top fleets by hashrate now, and connected workers by miner type, the types after the configured
+count folded into "Other". Each list's length comes from `[stats]`.
 
 **Blocks.** Newest first, at most 200 (`?limit=` from 1 to 200), each with its pool, transport, finder
 handle, miner type, status, what it paid the finder and the pool wallet, what its window was allocated,

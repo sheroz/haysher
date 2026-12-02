@@ -139,7 +139,7 @@ button.link { padding: 0; background: none; color: var(--accent); text-decoratio
 /* A value with its copy button; the value wraps, the button keeps its size. */
 .copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .copy code { min-width: 0; }
-.copy button, .tabs button {
+.copy button, .tabs button, .tabs a {
   padding: 0.25rem 0.75rem;
   font-size: 0.875rem;
   background: var(--bg);
@@ -148,8 +148,15 @@ button.link { padding: 0; background: none; color: var(--accent); text-decoratio
 }
 .settings dd { min-width: 0; }
 
-.tabs { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
-.tabs button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+/* A row of tabs: buttons that pick what a card shows, or links between pages, such as the saved fleets. */
+.tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
+.tabs a { border-radius: var(--radius); text-decoration: none; }
+.tabs button[aria-pressed="true"], .tabs a.current {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+}
+#fleets { margin-top: 1rem; }
 
 .online { color: var(--good); }
 .idle { color: var(--warn); }
@@ -161,6 +168,14 @@ button.link { padding: 0; background: none; color: var(--accent); text-decoratio
   padding: 0.5rem 0.75rem;
 }
 .error { color: var(--warn); }
+/* A pool card's blocks found, set apart as the outage banner is, in the brand's colour. */
+.found {
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+}
 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td {
@@ -171,6 +186,9 @@ th, td {
 }
 th { color: var(--muted); font-weight: 500; }
 th:last-child, td:last-child { padding-right: 0; }
+/* A cell of words, such as a name or "offline, last seen 3 days ago", wraps so its table fits the column; figures
+   stay on one line. The minimum keeps a wrapped cell from falling to a word a line. */
+td.wrap { white-space: normal; min-width: 7rem; }
 .scroll { overflow-x: auto; }
 /* Wide tables leave the 48rem text column for as much of the screen as they need, centred on it, and never
    come out narrower than the column, so on a phone they scroll. 3rem rather than the 2rem of main's padding

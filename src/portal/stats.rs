@@ -74,6 +74,8 @@ pub struct BestRow {
     pub best: f64,
     /// The miner type of the worker that reached it; None for one that named none.
     pub miner: Option<String>,
+    /// That worker's 10-minute hashrate when it reached it; None while its window was filling, or unknown.
+    pub hash_rate: Option<f64>,
     pub pool: PoolId,
     /// Unix seconds, to the minute.
     pub at: u64,
@@ -299,6 +301,7 @@ impl Portal {
                 short_address: entry.short_address,
                 best: entry.best.best,
                 miner: entry.best.miner,
+                hash_rate: entry.best.hash_rate,
                 pool: entry.best.pool,
                 at: entry.best.at,
             })

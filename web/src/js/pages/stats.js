@@ -6,6 +6,7 @@ import * as api from "../api.js";
 import { bind, state } from "../bind.js";
 import "../common.js";
 import { local } from "../format.js";
+import * as store from "../store.js";
 
 const REFRESH_MS = 30_000;
 const page = document.querySelector("main");
@@ -14,9 +15,35 @@ const page = document.querySelector("main");
 const ranked = (rows) => rows.map((row, i) => ({ ...row, rank: i + 1 }));
 
 // Each best-share row with its pool's name: this pool's for its own rows, the instance's for a group row from
-// another instance.
+// another instance. A row from an instance that sends no hashrate reads "–".
 const named = (rows, name) =>
-  rows.map((row) => ({ ...row, pool_label: !row.instance || row.instance.this ? name(row.pool) : row.pool_name }));
+  rows.map((row) => ({
+    ...row,
+    hash_rate: row.hash_rate ?? null,
+    pool_label: !row.instance || row.instance.this ? name(row.pool) : row.pool_name,
+  }));
+
+// The Best Shares card's tabs: the list the fragment names, else the one this browser remembers, else this
+// round's. A press shows its list and is remembered; the lists themselves are filled on every refresh.
+const LISTS = { "#best-round": "round", "#best-24h": "last_24h" };
+function tabs() {
+  const card = document.getElementById("best-shares");
+  const buttons = [...card.querySelectorAll("button[data-list]")];
+  const names = buttons.map((button) => button.dataset.list);
+  const show = (list) => {
+    for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.list === list));
+    for (const div of card.querySelectorAll("div[data-list]")) div.hidden = div.dataset.list !== list;
+  };
+  const linked = LISTS[location.hash];
+  const remembered = store.get(store.BEST);
+  show(linked || (names.includes(remembered) ? remembered : names[0]));
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      show(button.dataset.list);
+      store.set(store.BEST, button.dataset.list);
+    });
+  }
+}
 
 // Each region of the group with the tooltip of its round's start: the date, and the block that started it.
 const titled = (members) =>
@@ -77,7 +104,13 @@ async function show() {
   state(page, "ready");
 }
 
-// A failed refresh keeps the last stats on screen.
+tabs();
+// A failed refresh keeps the last stats on screen. A link to a list, such as a fleet page's place on it, found
+// the page hidden until the stats came, so the list scrolls into view then.
 show()
-  .then(() => setInterval(() => show().catch(() => {}), REFRESH_MS))
+  .then(() => {
+    const target = LISTS[location.hash] ? "best-shares" : location.hash.slice(1);
+    if (target) document.getElementById(target)?.scrollIntoView();
+    setInterval(() => show().catch(() => {}), REFRESH_MS);
+  })
   .catch(() => state(page, "failed"));
