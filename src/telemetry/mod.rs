@@ -552,12 +552,22 @@ impl Telemetry {
             let Some(worker) = state.workers.get_mut(&handle) else {
                 return;
             };
-            if let Some(listing) = &worker.listing {
-                self.round
-                    .share(listing, &worker.pool, difficulty, unix(at), block);
-            }
             worker.prune(now);
             worker.shares.push_back((now, work));
+            if let Some(listing) = &worker.listing {
+                // Its 10-minute hashrate with this share counted, as its fleet page reads it now; none while
+                // its window is still filling, which would read low.
+                let hash_rate = (now.saturating_duration_since(worker.since) >= WINDOW)
+                    .then(|| worker.hash_rate(now, WINDOW));
+                self.round.share(
+                    listing,
+                    &worker.pool,
+                    difficulty,
+                    hash_rate,
+                    unix(at),
+                    block,
+                );
+            }
             worker.last_share = Some(at);
             worker.best_share = worker.best_share.max(difficulty);
             worker.active = now;
@@ -1086,6 +1096,32 @@ mod tests {
         assert_eq!(connected[0].listing.as_ref(), Some(&listing));
         drop(link);
         assert!(telemetry.connected_workers().is_empty());
+    }
+
+    #[test]
+    fn a_best_share_carries_its_workers_hashrate_once_its_window_has_filled() {
+        let telemetry = Telemetry::new(60);
+        let start = Instant::now();
+        let at = |secs: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(1_790_000_000 + secs);
+        let _link = telemetry.connect_at(handle('a'), id("solo"), Transport::V1, start, at(0));
+        telemetry.describe(
+            handle('a'),
+            Listing {
+                fleet: handle('f'),
+                short_address: None,
+                miner: None,
+                country: None,
+            },
+        );
+        let best = || telemetry.round().round()[0].best.clone();
+        // Five minutes in, its window is still filling: a rate now would read low.
+        let five = start + Duration::from_secs(300);
+        telemetry.accept(handle('a'), Transport::V1, 600.0, 5.0, None, five, at(300));
+        assert_eq!((best().best, best().hash_rate), (5.0, None));
+        // Ten minutes in: the work of both shares over the window, this share counted.
+        let ten = start + WINDOW;
+        telemetry.accept(handle('a'), Transport::V1, 1200.0, 9.0, None, ten, at(600));
+        assert_eq!((best().best, best().hash_rate), (9.0, Some(3.0)));
     }
 
     #[test]

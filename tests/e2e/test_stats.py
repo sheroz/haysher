@@ -124,6 +124,8 @@ def test_a_block_starts_a_round_and_a_refused_one_does_not(pool_factory, regtest
     [row] = body["best_shares"]["round"]
     assert (row["short_address"], row["miner"], row["pool"]) == (listed(a_address), "haysher-e2e", "solo")
     assert row in body["best_shares"]["last_24h"]
+    # Its worker's 10-minute window was still filling: no hashrate, rather than a partial one.
+    assert row["hash_rate"] is None
 
     # Once its period is written, a restart keeps both lists.
     wait_until(
@@ -141,6 +143,8 @@ def test_a_block_starts_a_round_and_a_refused_one_does_not(pool_factory, regtest
         assert kept(after["best_shares"][key]) == kept(before["best_shares"][key]), key
         for was, now in zip(before["best_shares"][key], after["best_shares"][key]):
             assert 0 <= was["at"] - now["at"] < PERIOD, (was, now)
+            # The restart reads the hashrate back from the rollups' work, which cannot tell a filling window.
+            assert now["hash_rate"] > 0, now
     for miner in (a, b):
         miner.client.close()
 
@@ -335,6 +339,7 @@ def test_the_groups_stats_and_blocks_name_each_rows_instance(labelled, miner_use
     row = body["best_shares"]["round"][0]
     assert row["instance"] == {"label": "Alpha <A>", "link": LINK, "this": False}
     assert (row["best"], row["pool_name"]) == (best, names[row["pool"]])
+    assert row["hash_rate"] is None, "alpha's worker had not filled its window, and bravo passes that on"
     assert [r["instance"]["label"] for r in body["rounds"]] == ["Bravo", "Alpha <A>", "Charlie"]
     # The group resource lists each instance's round as its own stats give it.
     started = stats(alpha)["round"]

@@ -73,6 +73,9 @@
 
   <!-- Filled from the worker resource's live values, then from each event of its stream. -->
   <section class="card" id="live">
+    <!-- Its blocks, the node's refusals aside: shown only once there is one. bind.js counts 0 as present, so the
+         test is on the text "0". -->
+    <p class="found" data-if="!blocks=0"><a href="#blocks"><span data-bind="blocks"></span> <span data-if="blocks=1">block</span><span data-if="!blocks=1">blocks</span> found · see Blocks ↓</a></p>
     <dl>
       <dt>Status</dt>
       <dd data-class="status"><span data-bind="." data-format="device"></span><span data-bind="connections" data-format="connections"></span></dd>
@@ -174,15 +177,6 @@
           <td data-bind="connected_since_at" data-format="elapsed"></td>
           <td><time data-bind="connected_since_at" data-format="local" data-empty="not connected" data-title="connected_since_at|utc" data-datetime="connected_since_at|iso"></time></td>
           <td><time data-bind="first_seen_at" data-format="local" data-title="first_seen_at|utc" data-datetime="first_seen_at|iso"></time></td>
-        </tr>
-      </table></dd>
-
-      <dt class="group">Blocks</dt>
-      <dd class="group"><table>
-        <tr><th>Height</th><th>Found</th></tr>
-        <tr>
-          <td data-bind="chain.tip_height"></td>
-          <td data-bind="blocks"></td>
         </tr>
       </table></dd>
     </dl>

@@ -1,13 +1,67 @@
-// What this browser keeps (API reference section 3): the fleet handle for "My fleet", device names by handle,
-// the devices forgotten, the chart range, and the theme. The pool never names "your" fleet. Storage that
-// fails or is empty only loses the convenience; every page still works.
+// What this browser keeps (API reference section 3): the saved fleets for "My fleet", each by its handle and
+// shortened address, device names by handle, the devices forgotten, the chart range, the stats page's tab, and
+// the theme. The pool never names "your" fleet. Storage that fails or is empty only loses the convenience;
+// every page still works.
 
-export const FLEET = "haysher.fleet";
+// The saved fleets: a JSON list of { handle, label }, the most recently opened first.
+export const FLEETS = "haysher.fleets";
+// The one fleet an earlier version saved, read once into the list.
+const FLEET = "haysher.fleet";
 export const NAME = "haysher.name.";
 // By handle: each forgotten device's last-seen time, in Unix seconds, when it was forgotten.
 export const FORGOTTEN = "haysher.forgotten.";
 export const RANGE = "haysher.range";
+// The stats page's Best Shares tab.
+export const BEST = "haysher.best";
 export const THEME = "haysher.theme";
+
+// A lookup saves at most this many fleets; one more drops the one opened longest ago.
+const MAX_FLEETS = 10;
+const HANDLE = /^[a-z2-7]{16}$/;
+
+// The saved fleets, the most recently opened first. A label is the shortened address the fleet page set, or
+// null before the page has opened the fleet. An entry that is not a fleet handle is dropped.
+export function fleets() {
+  let list = null;
+  try {
+    list = JSON.parse(get(FLEETS));
+  } catch (e) {
+    // Not a list: none saved.
+  }
+  if (!Array.isArray(list)) {
+    const old = get(FLEET);
+    list = old && HANDLE.test(old) ? [{ handle: old, label: null }] : [];
+    if (old !== null) {
+      saveFleets(list);
+      remove(FLEET);
+    }
+  }
+  return list
+    .filter((entry) => entry && typeof entry.handle === "string" && HANDLE.test(entry.handle))
+    .map((entry) => ({ handle: entry.handle, label: typeof entry.label === "string" ? entry.label : null }));
+}
+
+function saveFleets(list) {
+  set(FLEETS, JSON.stringify(list.slice(0, MAX_FLEETS)));
+}
+
+export const saved = (handle) => fleets().some((entry) => entry.handle === handle);
+
+// Saves `handle` first, keeping its label if it was saved already.
+export function addFleet(handle, label = null) {
+  const list = fleets();
+  const held = list.find((entry) => entry.handle === handle);
+  saveFleets([{ handle, label: label ?? held?.label ?? null }, ...list.filter((entry) => entry !== held)]);
+}
+
+// Moves a saved `handle` first with its `label`; a fleet not saved stays unsaved.
+export function touchFleet(handle, label) {
+  if (saved(handle)) addFleet(handle, label);
+}
+
+export function removeFleet(handle) {
+  saveFleets(fleets().filter((entry) => entry.handle !== handle));
+}
 
 // Whether `device`, a fleet or worker resource's live values, stays off its fleet page: it was forgotten here
 // and is still offline. Seen connected, or last seen more than 10 minutes after it was forgotten, it is

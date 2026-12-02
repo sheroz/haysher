@@ -67,7 +67,7 @@
     </div>
   </section>
 
-  <section class="card">
+  <section class="card" id="hashrates">
     <h2>Hashrates</h2>
     <div class="scroll">
       <p class="muted" data-if="!hash_rates">No workers connected.</p>
@@ -90,15 +90,22 @@
     </div>
   </section>
 
-  <!-- The two best-share lists: each fleet's best this round, and over the last 24 hours. In a group, a fleet
-       that mines on two regions has a row on each, each of its own region's round. -->
-  <section class="card">
-    <h2>Best Shares, This Round</h2>
-    <div class="scroll">
+  <!-- The two best-share lists, one shown at a time: each fleet's best this round, and over the last 24 hours.
+       js/pages/stats.js presses the tab the fragment names (#best-round, #best-24h), else the one this browser
+       remembers, else "This round"; both lists are filled on every refresh. In a group, a fleet that mines on
+       two regions has a row on each, each of its own region's round. A row's hashrate is its finder's, over the
+       10 minutes before the share, "–" while that window was filling. -->
+  <section class="card" id="best-shares">
+    <h2>Best Shares</h2>
+    <div class="tabs" role="group" aria-label="Best shares period">
+      <button type="button" data-list="round" aria-pressed="true">This round</button>
+      <button type="button" data-list="last_24h" aria-pressed="false">Last 24 hours</button>
+    </div>
+    <div class="scroll" data-list="round">
       <p class="muted" data-if="!best_shares.round">No shares yet this round.</p>
       <table data-if="best_shares.round">
         <thead>
-          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th>Pool</th><th>When</th></tr>
+          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th title="The worker's hashrate over the 10 minutes before it reached this share">Hashrate</th><th>Pool</th><th>When</th></tr>
         </thead>
         <tbody data-each="best_shares.round">
           <template>
@@ -108,6 +115,7 @@
               <td data-bind="best" data-format="difficulty"></td>
               <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
               <td data-bind="miner"></td>
+              <td data-bind="hash_rate" data-format="hashRate"></td>
               <td data-bind="pool_label"></td>
               <td><time data-bind="at" data-format="local" data-title="at|utc" data-datetime="at|iso"></time></td>
             </tr>
@@ -115,15 +123,11 @@
         </tbody>
       </table>
     </div>
-  </section>
-
-  <section class="card">
-    <h2>Best Shares, Last 24 Hours</h2>
-    <div class="scroll">
+    <div class="scroll" data-list="last_24h" hidden>
       <p class="muted" data-if="!best_shares.last_24h">No shares in the last 24 hours.</p>
       <table data-if="best_shares.last_24h">
         <thead>
-          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th>Pool</th><th>When</th></tr>
+          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th title="The worker's hashrate over the 10 minutes before it reached this share">Hashrate</th><th>Pool</th><th>When</th></tr>
         </thead>
         <tbody data-each="best_shares.last_24h">
           <template>
@@ -133,6 +137,7 @@
               <td data-bind="best" data-format="difficulty"></td>
               <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
               <td data-bind="miner"></td>
+              <td data-bind="hash_rate" data-format="hashRate"></td>
               <td data-bind="pool_label"></td>
               <td><time data-bind="at" data-format="local" data-title="at|utc" data-datetime="at|iso"></time></td>
             </tr>

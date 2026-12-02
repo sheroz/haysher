@@ -53,9 +53,9 @@ function theme() {
   show();
 }
 
-// The header's "My fleet" link, shown once this browser saved a fleet. The fleet page opens the saved one.
+// The header's "My fleet" link, shown once this browser saved a fleet. The fleet page opens the one opened last.
 export function myFleet() {
-  document.getElementById("my-fleet").hidden = !/^[a-z2-7]{16}$/.test(store.get(store.FLEET) || "");
+  document.getElementById("my-fleet").hidden = store.fleets().length === 0;
 }
 
 // The outage banner and the block tables follow the health check. Every 30 s

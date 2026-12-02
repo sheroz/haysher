@@ -1,7 +1,7 @@
-// The fleet page, fleet.html: reads the fleet its address names, or the one this browser saved, fills
-// the page from its resource and then its stream, and starts its chart and blocks. The page saves the fleet
-// for "My fleet" and each device's name, which the worker page shows: the pool never sends a worker's name
-// with the worker.
+// The fleet page, fleet.html: reads the fleet its address names, or the saved fleet this browser opened last,
+// fills the page from its resource and then its stream, and starts its chart and blocks. A lookup saves a fleet
+// for "My fleet"; the page keeps each saved fleet's label and each device's name, which the worker page shows:
+// the pool never sends a worker's name with the worker. A fleet opened from a link is not saved unless asked.
 
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
@@ -27,10 +27,36 @@ const ranks = (r) => {
   return lists.map((list, i) => ({ list, rank: r[list], last: i === lists.length - 1 }));
 };
 
+// The name a saved fleet's tab shows: its address cut to the first 6 and last 4 characters, as the stats page
+// shows a fleet to everyone, marked "private" for a private fleet, since an address's open and private fleets
+// share it; the handle's first 6 characters for a fleet recorded before addresses were.
+function label(resource, fleet) {
+  const a = resource.address;
+  const name = a ? (a.length <= 13 ? a : `${a.slice(0, 6)}…${a.slice(-4)}`) : fleet.slice(0, 6);
+  return resource.private ? `${name} · private` : name;
+}
+
+// The page's head: the saved fleets' tabs, with two or more, the title, and "Forget" or "Save to my fleets".
+function head(resource, fleet) {
+  const saved = store.fleets();
+  const isSaved = saved.some((entry) => entry.handle === fleet);
+  const fleets = saved.map((entry) => ({
+    handle: entry.handle,
+    label: entry.label || entry.handle.slice(0, 6),
+    current: entry.handle === fleet ? "current" : null,
+  }));
+  const tabs = document.getElementById("fleets");
+  bind(tabs, { many: fleets.length > 1, fleets });
+  tabs.querySelector("a.current")?.setAttribute("aria-current", "page");
+  bind(document.getElementById("fleet-title"), { saved: isSaved });
+  bind(document.getElementById("fleet-head"), { ...resource, saved: isSaved });
+  myFleet();
+}
+
 async function open(fleet) {
   const resource = await api.get(`/fleets/${fleet}`);
-  store.set(store.FLEET, fleet);
-  myFleet();
+  // A fleet a lookup saved moves first, its label set; one opened from a link is shown, not saved.
+  store.touchFleet(fleet, label(resource, fleet));
 
   // The resource, then each stream event: the same figures, without the fleet's handle and address. The
   // devices this browser forgot are left out of the table, and a note under it says how many. A row that
@@ -47,7 +73,9 @@ async function open(fleet) {
       }));
     const hidden = data.devices.length - devices.length;
     const forgotten = hidden === 0 ? null : hidden === 1 ? "1 forgotten device hidden." : `${hidden} forgotten devices hidden.`;
-    bind(live, { ...data, devices, listed: data.devices, forgotten }, formats(data));
+    // The Window column shows only when a listed device has a window: a solo-only fleet never has one.
+    const windows = devices.some((device) => device.window);
+    bind(live, { ...data, devices, listed: data.devices, forgotten, windows }, formats(data));
     for (const device of data.devices) if (device.name) store.set(store.NAME + device.handle, device.name);
   };
   // "Show" remembers the hidden devices again.
@@ -59,17 +87,23 @@ async function open(fleet) {
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) draw(latest);
   });
-  bind(document.getElementById("fleet-head"), resource);
+  head(resource, fleet);
   bind(document.getElementById("open-fleet"), resource);
   bind(document.getElementById("ranks"), { ranks: ranks(resource.ranks) });
   draw(resource);
   state(page, "ready");
 
-  // "Forget" clears the saved fleet and leaves for the overview, out of the tab's history too, so Back cannot
-  // save the fleet again.
+  // "Save to my fleets" saves a fleet opened from a link.
+  document.getElementById("save").addEventListener("click", () => {
+    store.addFleet(fleet, label(resource, fleet));
+    head(resource, fleet);
+  });
+  // "Forget" removes this fleet alone and opens the next saved one, or the overview when none is left, out of
+  // the tab's history too, so Back cannot show the forgotten fleet as saved.
   document.getElementById("forget").addEventListener("click", () => {
-    store.remove(store.FLEET);
-    location.replace("/");
+    store.removeFleet(fleet);
+    const next = store.fleets()[0];
+    location.replace(next ? `/fleet.html#${next.handle}` : "/");
   });
 
   attachChart(document.getElementById("chart"), `/fleets/${fleet}/series`);
@@ -78,8 +112,8 @@ async function open(fleet) {
 }
 
 reloadOnHandleChange();
-// fleet.html alone opens the saved fleet, under its own address, so it can be bookmarked or shared.
-const fleet = location.hash ? handle() : store.get(store.FLEET);
+// fleet.html alone opens the saved fleet opened last, under its own address, so it can be bookmarked or shared.
+const fleet = location.hash ? handle() : store.fleets()[0]?.handle;
 if (!fleet || !/^[a-z2-7]{16}$/.test(fleet)) {
   state(page, location.hash ? "not-found" : "none");
 } else {

@@ -619,6 +619,7 @@ mod tests {
             short_address: Some(address.into()),
             best,
             miner: Some("bitaxe".into()),
+            hash_rate: Some(1.2e12),
             pool: "solo".into(),
             at: 1_700_000_000,
         }
