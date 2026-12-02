@@ -46,8 +46,8 @@
         <dt data-bind="totals_label"></dt>
         <dd><span data-bind="group.hash_rate" data-format="hashRate"></span>, <span data-bind="group.devices"></span> connected</dd>
       </div>
-      <dt>Block height</dt>
-      <dd data-bind="chain.tip_height"></dd>
+      <dt>Mining block</dt>
+      <dd data-bind="chain.tip_height" data-format="mining"></dd>
       <dt>Best share</dt>
       <dd data-if="!group" data-bind="round_best_share" data-format="difficulty"></dd>
       <dd data-if="group" data-bind="group.round_best_share" data-format="difficulty"></dd>
