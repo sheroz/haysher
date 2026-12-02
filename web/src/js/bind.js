@@ -8,6 +8,8 @@
 //   data-if="kind=pooled"      shown only when the value is that text
 //   data-if="!window"          shown only when the test after the ! fails: "!kind=pooled" too
 //   data-each="devices"        one copy of the element's <template> per item, each filled from that item
+//   data-when="payout_terms"   one copy of the element's <template> while data-if's test holds, none otherwise,
+//                              so text for a state that does not apply is not in the page at all
 //   data-href="/worker.html#{handle}"  a link, with each {path} filled in and URL-encoded
 //   data-link="link"           a link to the URL at that path, as it is, if it is http or https; none otherwise
 //   data-title="hash"          a tooltip: the value at that path, or "started_at|utc" written by a format
@@ -91,6 +93,17 @@ function apply(element, scope, formats) {
     element.bound = read(scope, d.class) || null;
     if (element.bound) element.classList.add(element.bound);
   }
+  if (d.when !== undefined) {
+    const template = element.querySelector(":scope > template");
+    if (test(scope, d.when)) {
+      const copy = template.content.cloneNode(true);
+      walk(copy, scope, formats);
+      element.replaceChildren(template, copy);
+    } else {
+      element.replaceChildren(template);
+    }
+    return false;
+  }
   if (d.each !== undefined) {
     const template = element.querySelector(":scope > template");
     const items = read(scope, d.each) || [];
@@ -119,7 +132,13 @@ export function bind(root, data, formats = {}) {
   if (apply(root, scope, all)) walk(root, scope, all);
 }
 
-// Shows the one element in `root` marked data-state="<name>", and hides the others: loading, ready, failed.
+// Shows the one element in `root` marked data-state="<name>", and hides the others: loading, ready, failed. A
+// state whose text is in a <template> gets a copy of it while shown and none while hidden, so a page's HTML does
+// not carry the words of a state it is not in.
 export function state(root, name) {
-  for (const element of root.querySelectorAll("[data-state]")) element.hidden = element.dataset.state !== name;
+  for (const element of root.querySelectorAll("[data-state]")) {
+    element.hidden = element.dataset.state !== name;
+    const template = element.querySelector(":scope > template");
+    if (template) element.replaceChildren(template, ...(element.hidden ? [] : [template.content.cloneNode(true)]));
+  }
 }

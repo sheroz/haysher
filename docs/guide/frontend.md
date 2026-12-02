@@ -18,7 +18,7 @@ API in the browser, so the pages need JavaScript.
 | `/worker.html#<handle>` | One device, live, with its odds or window share, its chart, and its blocks |
 | `/stats.html` | The round, the top hashrates, the best shares this round and over the last 24 hours with the hashrate of the worker that reached each, miner types, and countries with a country database; in a group, every instance's together, each row with its region while the group names its instances, and a Regions card in place of the Round card, with each region's hashrate, connected workers, blocks found, and round start |
 | `/blocks.html` | The pool's blocks; in a group, every instance's, each with its region while the group names its instances |
-| `/balance.html` | A miner's balances, opened with a token the operator issues |
+| `/balance.html` | A miner's balances, opened with a token the operator issues; linked from the header only where the pool has payout terms, and kept out of search |
 
 A fleet or worker handle travels in the fragment, after the `#`, which a browser never sends to the
 server. A path that names no page gets the portal's 404 page. The fleet and worker pages update live
@@ -101,8 +101,8 @@ each page from `web/site.json`:
 | `origin` | no | The site's own origin, such as `https://pool.example.com`, which gives each page search engines may index its canonical link |
 
 `--api` overrides `api`, `--out` writes elsewhere, and `--host cloudflare` adds the `_headers` file
-Cloudflare and Netlify read. The fleet and worker pages are kept out of search, so they get no
-canonical link.
+Cloudflare and Netlify read and writes the pages' links to one another without `.html`, as `/stats`.
+The fleet, worker, and balance pages are kept out of search, so they get no canonical link.
 
 ### Customize It
 
@@ -125,9 +125,10 @@ Paths here are in `web/`.
   `--site` reads your `site.json`. `--overlay` takes a directory shaped like `web/src/`: each of its
   files replaces the file of the same path, partials included, and a file `web/src/` lacks, such as
   a page of your own, is added. `serve.py` takes both options too.
-* **Hooks:** three partials, empty in `web/`, are there for an overlay to fill:
-  * `partials/intro.html`, above the overview, outside its data-bound parts, so it reads while the
-    pool cannot be reached.
+* **Hooks:** three partials are there for an overlay to fill:
+  * `partials/intro.html`, the overview's first content, outside its data-bound parts, so it reads
+    while the pool cannot be reached. It holds the page's one `h1`, the pool's name
+    in `web/`; an overlay's intro keeps one.
   * `partials/about.html`, below the overview, likewise.
   * `partials/nav-extra.html`, links at the end of the header's navigation.
 
@@ -233,3 +234,6 @@ these rules, and an app built on it, or on the API alone, should too:
 * A stream the pool refuses for too many open streams is retried after 10 s.
 * Every page carries the risk disclaimer: finding a block is probabilistic, and no block or reward
   is ever guaranteed.
+* A page's HTML holds the words of a state only while the state applies: a failed read, an outage, or
+  a payout status waits in a `<template>`, so a reader or a search engine that runs no script never
+  sees one that does not apply.

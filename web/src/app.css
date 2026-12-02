@@ -45,14 +45,6 @@ footer { color: var(--muted); font-size: 0.875rem; }
 footer p { margin: 0.5rem 0; }
 .disclaimer { font-size: 0.8125rem; }
 
-.motto {
-  margin: 1rem 0 0;
-  padding-left: 0.75rem;
-  border-left: 3px solid var(--accent);
-  color: var(--muted);
-  font-style: italic;
-}
-
 a { color: var(--accent); }
 .brand {
   display: inline-flex;

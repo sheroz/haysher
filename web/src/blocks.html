@@ -25,7 +25,7 @@
 <div class="wide" id="blocks">
   <p class="muted" data-if="loading">Loading…</p>
   <p class="muted" data-if="none" hidden>No blocks yet.</p>
-  <p class="muted" data-if="failed" hidden>The blocks cannot be read right now.</p>
+  <div data-when="failed"><template><p class="muted">The blocks cannot be read right now.</p></template></div>
   <div class="scroll" data-if="blocks" hidden>
     <table>
       <thead>

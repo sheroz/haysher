@@ -79,7 +79,7 @@ version than a binary knows is refused at startup, with an error that says so.
 ## The Health Check
 
 `GET /api/v1/health`, on the portal's listener, says whether the pool is serving, for uptime monitors and
-the portal's outage banner:
+the portal's health notice:
 
 ```sh
 curl -s http://127.0.0.1:8080/api/v1/health

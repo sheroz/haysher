@@ -169,7 +169,6 @@ Every device mining to one address, in every pool, live:
   1 hour, and 24 hours, the best share, the shares accepted and refused, and the blocks found. On a
   pool that can pay a finder it shows the odds of a block; on one that can pay a pool output, the
   fleet's share of the window.
-* Where the fleet ranks on the stats page, when it does.
 * The devices, by worker name: each one's miner type, status (online, idle, or offline with when it
   was last seen), hashrate, pool, best share, last share, and share of its pool's window. A row
   that several devices share, by mining with one username, says how many. An

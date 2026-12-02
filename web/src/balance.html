@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <!--#include head.html -->
+<!-- Personal to one address: kept out of search. -->
+<meta name="robots" content="noindex">
 <title>Balance · {{name}}</title>
 <script type="module" src="/js/pages/balance.js"></script>
 </head>
@@ -26,7 +28,7 @@
   <!-- One answer at a time, by the pool's error code. -->
   <div id="balance-answer" role="status">
     <p class="error" data-if="unauthorized" hidden>That token opens no balance. Check it is the one the operator gave you.</p>
-    <p class="error" data-if="unreachable" hidden>The pool cannot be reached right now. Try again in a minute.</p>
+    <p class="error" data-if="unreachable" hidden>The request did not go through. Try again in a minute.</p>
   </div>
   <p class="muted">The balance token the operator gave you shows what your address is owed. It goes to the pool in a request header, never in the page's address, and this browser does not keep it.</p>
 </section>

@@ -2,8 +2,11 @@
 through Playwright on the host's own install, opens the pages the binary serves against a regtest pool. The
 lookup opens a fleet with no username, address, worker name, or password in any URL, and shows its refusals;
 the fleet and worker pages fill, take live events, and draw their charts, the worker page with no address and
-no name; the overview, stats, blocks, and balance pages fill. No page logs a console error, an uncaught error,
-or a CSP violation, and no request fails but those a page expects."""
+no name; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
+applies: the health notice warns of an outage and says when the status is unknown, a solo pool shows no Balance
+link and no Payouts card, and the overview says its live figures are unavailable without hiding its intro. No
+page logs a console error, an uncaught error, or a CSP violation, and no request fails but those a page
+expects."""
 
 import re
 from urllib.parse import urlparse
@@ -14,6 +17,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 from clients.http import listed, short
 from clients.sv1 import Sv1Miner
 from clients.sv2 import Sv2Miner
+from payouts import start
 from wait import wait_until
 
 PHONE = {"width": 390, "height": 844}
@@ -26,6 +30,19 @@ SHOWN_MS = 10_000
 NO_GROUP = (404, "/api/v1/group")
 NO_GROUP_BLOCKS = (404, "/api/v1/group/blocks")
 NO_GROUP_STATS = (404, "/api/v1/group/stats")
+# The health check while miners get no work.
+NO_WORK = (503, "/api/v1/health")
+# How often common.js reads the health check.
+HEALTH_EVERY_MS = 30_000
+# A pool of the regtest config with its solo pool alone: no PPLNS window, so no payout terms.
+SOLO_ONLY = {"pools": {"pooled": None, "hybrid": None}}
+FAST_TIMEOUTS = {"node": {"rpc_timeout_secs": 1.0, "longpoll_timeout_secs": 2.0}}
+# Words a page shows only in a state that may not apply: an outage, a failed read, payout terms. A healthy solo
+# pool's pages hold none of them, hidden elements included.
+STATE_PHRASES = (
+    "cannot reach", "cannot be reached", "no new work", "temporarily unavailable", "cannot be read",
+    "Payouts are", "not enabled", "balances accrue", "testing",
+)
 
 
 @pytest.fixture(scope="session")
@@ -55,8 +72,11 @@ class Session:
             and self.failed.append((response.status, urlparse(response.url).path)),
         )
 
-    def open(self, path):
+    def open(self, path, clock=False):
+        """The page at `path`; with `clock`, its timers run only as the test moves its clock on."""
         page = self.context.new_page()
+        if clock:
+            page.clock.install()
         # A failed response is logged as "Failed to load resource"; `failed` holds it, with its path.
         page.on(
             "console",
@@ -91,6 +111,16 @@ def session(browser):
 
 def ready(page):
     expect(page.locator("[data-state=ready]").first).to_be_visible(timeout=SHOWN_MS)
+
+
+def notice(page):
+    """What the health notice shows: nothing while miners get work."""
+    return page.locator("#health-notice > :not(template)")
+
+
+def text(page):
+    """The page's text, hidden elements included; a <template>'s content is not the page's."""
+    return page.evaluate("document.body.textContent")
 
 
 def handles(pool, event):
@@ -179,7 +209,6 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     # No block yet, so no found line.
     expect(page.locator("#live article .found").first).to_be_hidden()
     expect(page.locator("#live article").first).not_to_contain_text("Height")
-    expect(page.locator('#ranks a[href="/stats.html#best-round"]:visible')).to_have_count(1)
     # A solo-only fleet has no window: no Window column. At desktop width the Workers card, with its shared
     # username, is as wide as the pool card.
     expect(page.locator("#live thead th[data-if=windows]")).to_be_hidden()
@@ -239,7 +268,7 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     expect(page.locator("#round")).to_contain_text("1 connected", timeout=SHOWN_MS)
     expect(page.locator("#round")).to_contain_text("ago, block", timeout=SHOWN_MS)
     expect(page.locator("main")).to_contain_text(f"127.0.0.1:{pool.solo_v1_port}")
-    expect(page.locator("#outage")).to_be_hidden()
+    expect(notice(page)).to_have_count(0)
 
     page = browsing.open("/stats.html")
     ready(page)
@@ -290,3 +319,117 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     for url in browsing.urls:
         assert token not in url, url
     browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
+
+
+def test_a_healthy_solo_pool_shows_no_state_text_no_balance_and_no_payouts(pool_factory, session):
+    pool = pool_factory(overrides=SOLO_ONLY)
+    browsing = session(pool)
+    page = browsing.open("/")
+    ready(page)
+    # The intro's heading is the page's one h1, and its first content.
+    expect(page.locator("h1")).to_have_count(1)
+    first = page.evaluate(
+        "[...document.querySelector('main').children].find((e) => e.id !== 'health-notice').outerHTML"
+    )
+    assert first.startswith("<h1>"), first
+    expect(page.locator("#payouts")).to_have_count(0)
+    # The footer and the Balance link follow the same read of the pool.
+    expect(page.locator("#footer [data-bind=network]")).to_have_text("regtest", timeout=SHOWN_MS)
+    expect(page.locator("#balance-link")).to_be_hidden()
+    for path in ("/", "/stats.html", "/blocks.html"):
+        page = browsing.open(path)
+        if path == "/blocks.html":
+            expect(page.locator("#blocks [data-if=loading]")).to_be_hidden(timeout=SHOWN_MS)
+        else:
+            ready(page)
+        expect(notice(page)).to_have_count(0)
+        shown = text(page).lower()
+        assert not [phrase for phrase in STATE_PHRASES if phrase.lower() in shown], path
+    browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
+
+
+def test_payout_terms_show_balance_and_the_payouts_card_with_only_the_status_that_applies(
+    pool, pool_factory, fresh_node, session
+):
+    # The harness runs no payouts: the card says so, and holds no payout status.
+    browsing = session(pool)
+    page = browsing.open("/")
+    ready(page)
+    expect(page.locator("#balance-link")).to_be_visible(timeout=SHOWN_MS)
+    expect(page.locator("#payouts")).to_contain_text("Not enabled on this pool yet")
+    expect(page.locator("#payouts dt", has_text="Status")).to_have_count(0)
+    assert "Payouts are" not in text(page)
+    browsing.check(NO_GROUP)
+    # With payouts, the card holds at most one status, the one the pool reported, and no "not enabled".
+    paying = start(pool_factory, fresh_node)
+    browsing = session(paying)
+    page = browsing.open("/")
+    ready(page)
+    expect(page.locator("#payouts")).to_contain_text("Schedule")
+    assert page.locator("#payouts dt", has_text="Status").count() <= 1
+    assert "Not enabled" not in text(page)
+    browsing.check(NO_GROUP)
+
+
+def test_the_health_notice_warns_of_an_outage_on_each_page_and_clears_once_work_is_back(
+    pool_factory, fresh_node, session
+):
+    pool = pool_factory(node=fresh_node, overrides=FAST_TIMEOUTS)
+    health = lambda: pool.portal.api("/api/v1/health").json["checks"]["work"]
+    wait_until(health, 10, "work from the node")
+    fresh_node.stop()
+    wait_until(lambda: health() is False, 30, "the outage")
+    browsing = session(pool)
+    pages = []
+    for path in ("/", "/stats.html", "/blocks.html"):
+        page = browsing.open(path, clock=True)
+        expect(page.locator("#health-notice .outage")).to_contain_text("no new work", timeout=SHOWN_MS)
+        pages.append(page)
+    # The node returns on a fresh chain, its datadir being tmpfs.
+    fresh_node.up()
+    fresh_node.chain.mine(1, fresh_node.address("operator"))
+    wait_until(health, 30, "work again")
+    for page in pages:
+        page.clock.run_for(HEALTH_EVERY_MS)
+        expect(notice(page)).to_have_count(0, timeout=SHOWN_MS)
+    browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS, NO_WORK)
+
+
+def test_the_health_notice_says_the_status_is_unknown_after_two_failed_checks(pool, session):
+    browsing = session(pool)
+    page = browsing.open("/", clock=True)
+    ready(page)
+    page.route("**/api/v1/health", lambda route: route.abort())
+    health_fails = lambda: page.expect_event("requestfailed", lambda request: "/api/v1/health" in request.url)
+    # One failed check changes nothing: a single slow read does not flicker.
+    with health_fails():
+        page.clock.run_for(HEALTH_EVERY_MS)
+    page.wait_for_timeout(500)
+    expect(notice(page)).to_have_count(0)
+    with health_fails():
+        page.clock.run_for(HEALTH_EVERY_MS)
+    unknown = page.locator("#health-notice p[role=status]")
+    expect(unknown).to_contain_text("Pool status unknown: the last check that answered was at", timeout=SHOWN_MS)
+    expect(unknown.locator("time")).to_have_text(re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d UTC$"))
+    page.unroute("**/api/v1/health")
+    page.clock.run_for(HEALTH_EVERY_MS)
+    expect(notice(page)).to_have_count(0, timeout=SHOWN_MS)
+    browsing.check(NO_GROUP)
+
+
+def test_the_overview_says_its_live_figures_are_unavailable_and_keeps_its_intro(pool, session):
+    browsing = session(pool)
+    browsing.context.route(
+        "**/api/v1/pool",
+        lambda route: route.fulfill(status=503, json={"error": "unavailable", "message": "unavailable"}),
+    )
+    page = browsing.open("/")
+    expect(page.locator("[data-state=failed]")).to_have_text(
+        "Live figures are temporarily unavailable. Try again in a minute.", timeout=SHOWN_MS, use_inner_text=True
+    )
+    expect(page.locator("h1")).to_have_count(1)
+    expect(page.locator("h1")).to_be_visible()
+    # The health check still answers: the pool is not said to be down.
+    page.wait_for_timeout(1_000)
+    expect(notice(page)).to_have_count(0)
+    browsing.check(NO_GROUP, (503, "/api/v1/pool"))
