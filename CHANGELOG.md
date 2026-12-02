@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [0.2.4] 2026-12-02
+
+* fix: the overview's Round card shows the height being mined ("Mining block"), not the chain tip.
+* fix: V1 refuses a submit for an unknown job as "Job not found", not "Stale job".
+
 ## [0.2.3] 2026-12-01
 
 * fix: web portal design improvements: the header's title is white (black on light), "Main" is "Home", and

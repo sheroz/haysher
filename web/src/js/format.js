@@ -79,6 +79,9 @@ export function difficulty(value) {
   return prefix ? `${number.toFixed(2)} ${prefix}` : number.toFixed(2);
 }
 
+// The height of the block being mined on the tip at `tipHeight`: the next one.
+export const mining = (tipHeight) => tipHeight + 1;
+
 // Satoshis in BTC, without trailing zeros: 1.049895, 0.001.
 export function btc(sats) {
   const coins = Math.floor(sats / 1e8);

@@ -114,7 +114,7 @@ job. Each refusal answers with its own error code:
 | Code | Error |
 | --- | --- |
 | 20 | Other: malformed params, version bits outside the mask, accounting unavailable, unknown method |
-| 21 | Stale job |
+| 21 | Job not found: stale, or never issued |
 | 22 | Duplicate share |
 | 23 | Low difficulty share |
 | 24 | Unauthorized worker |
