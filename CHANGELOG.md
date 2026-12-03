@@ -15,7 +15,6 @@
   live figures are unavailable rather than that the pool cannot be reached.
 * fix: the header links Balance only where the pool has payout terms, and the balance page is kept out of
   search.
-* feat: `build.py --host cloudflare` links the pages without `.html`.
 
 ## [0.2.5] 2026-12-02
 
