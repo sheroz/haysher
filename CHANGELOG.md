@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-
 ## [0.2.6] 2026-12-03
 
 * feat: the Round card moves from the overview to the stats page, with the group's totals above the Regions card.
