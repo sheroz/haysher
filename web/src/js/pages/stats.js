@@ -1,5 +1,6 @@
-// The stats page, stats.html: fills the page from the group's stats resource, or the pool's without a group, and
-// its Round card's regions from the group resource, and reads them again every 30 s. While the stats list countries, the footer carries the credit each country
+// The stats page, stats.html: fills the page from the group's stats resource, or the pool's without a group, its
+// Round card from the pool resource and the group's totals, and its Regions card from the group resource, and
+// reads them all again every 30 s. While the stats list countries, the footer carries the credit each country
 // database's licence asks for: DB-IP's or MaxMind's, and none for a database of another source.
 
 import * as api from "../api.js";
@@ -56,10 +57,15 @@ const titled = (members) =>
   }));
 
 // `group` says the stats are the group's: their rows then carry their instances, named while the group names
-// its instances. `totals` is the group resource, whose members the Round card lists, or null.
-const view = (stats, group, totals, name) => ({
+// its instances. `pool` is the pool resource, and `totals` the group resource, or null: the Round card shows the
+// group's totals in place of each pool's figures, labelled with the pool's name when this instance runs one pool,
+// and "All pools" when it runs several, and the Regions card lists the group's members.
+const view = (stats, group, pool, totals, name) => ({
   ...stats,
   group,
+  pool,
+  totals,
+  totals_label: pool.pools.length === 1 ? pool.pools[0].name : "All pools",
   regions: group && stats.rounds.some((round) => round.instance.label),
   members: totals && totals.members ? titled(totals.members) : null,
   // This instance's round: the group's rounds list it first.
@@ -95,8 +101,9 @@ const readGroup = () =>
     .catch((e) => (e.code === "not_found" ? null : lastTotals));
 
 async function show() {
-  const [[stats, group], totals, name] = await Promise.all([read(), readGroup(), api.poolNames()]);
-  bind(document.querySelector("[data-state=ready]"), view(stats, group, group ? totals : null, name));
+  const reads = [read(), api.get("/pool"), readGroup(), api.poolNames()];
+  const [[stats, group], pool, totals, name] = await Promise.all(reads);
+  bind(document.querySelector("[data-state=ready]"), view(stats, group, pool, group ? totals : null, name));
   const sources = group ? stats.country_sources || [] : [stats.country_source];
   for (const source of ["dbip", "maxmind"]) {
     document.getElementById(`geo-credit-${source}`).hidden = !sources.includes(source);

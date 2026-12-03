@@ -30,25 +30,23 @@ GitHub Pages, an S3 bucket, or anything else.
 
 ## Pages
 
-* `/`: the round, refreshed every 30 s, with the group's totals when the pool
-  is in a group, the username lookup, each pool's Stratum URLs and payout rule,
-  the payout terms, and the V2 authority key, with the next key and its day
-  while a rotation is announced.
+* `/`: the username lookup, each pool's Stratum URLs and payout rule, the
+  payout terms, and the V2 authority key, with the next key and its day while a
+  rotation is announced.
 * `/fleet.html#<handle>`: every device mining to one address, with a summary per
-  pool, live over Server-Sent Events, its place on the stats, a hash-rate chart,
-  and the fleet's blocks. A lookup saves the fleet it opens, beside any saved
-  before, and the page shows a tab for each; a fleet opened from a link is
-  saved only with "Save to my fleets". `/fleet.html` alone opens the saved
-  fleet opened last.
+  pool, live over Server-Sent Events, a hash-rate chart, and the fleet's
+  blocks. A lookup saves the fleet it opens, beside any saved before, and the
+  page shows a tab for each; a fleet opened from a link is saved only with
+  "Save to my fleets". `/fleet.html` alone opens the saved fleet opened last.
 * `/worker.html#<handle>`: one device, live, with its chart and blocks. While
   it is offline, "Forget" hides it from its fleet page in this browser until it
   connects again, and follows "My fleet" where this browser saved one.
-* `/stats.html`: the round, the top hashrates by shortened address, the best
-  shares in one card with a tab this round and one over the last 24 hours, each
-  with the hashrate of the worker that reached it, miner types, and, with a
-  country database, countries, refreshed every 30 s; in a group, every
-  instance's together, each row with its region, and each region's figures and
-  round start.
+* `/stats.html`: the round, with the group's totals when the pool is in a
+  group, the top hashrates by shortened address, the best shares in one card
+  with a tab this round and one over the last 24 hours, each with the hashrate
+  of the worker that reached it, miner types, and, with a country database,
+  countries, refreshed every 30 s; in a group, every instance's together, each
+  row with its region, and each region's figures and round start.
 * `/blocks.html`: the pool's blocks, or in a group every instance's, each with
   its region, refreshed when the chain tip moves.
 * `/balance.html`: a miner's balances, opened with the token the operator gave

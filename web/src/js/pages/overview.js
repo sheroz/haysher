@@ -1,5 +1,4 @@
-// The overview, index.html: fills the page from the pool resource and, when the pool is in a group, the group's
-// totals, refreshes its round card from both every 30 s, and runs the username lookup.
+// The overview, index.html: fills the page from the pool resource and runs the username lookup.
 
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
@@ -8,7 +7,6 @@ import "../copy.js";
 import * as f from "../format.js";
 import * as store from "../store.js";
 
-const REFRESH_MS = 30_000;
 const page = document.querySelector("main");
 
 // Which of a pool's payout rules index.html shows: its finder's whole reward, its miners' by work, or both,
@@ -57,35 +55,13 @@ function lookup() {
   });
 }
 
-// The group's totals, or null when the pool is in no group: it answers 404 not_found then. Any other failure
-// keeps the last totals, `last`.
-const readGroup = (last) =>
-  api.get("/group").catch((e) => (e.code === "not_found" ? null : last));
-
-// The page's data: the pool's figures and the group's totals, null without a group. In a group, the round card's
-// hashrate row carries the group's totals, labelled with the pool's name when this instance runs one pool, and
-// "All pools" when it runs several, since the totals then sum more than one pool.
-const round = (pool, group) => ({
-  ...view(pool),
-  group,
-  totals_label: pool.pools.length === 1 ? pool.pools[0].name : "All pools",
-});
-
 async function open() {
-  const [pool, group] = await Promise.all([api.poolOnce(), readGroup(null)]);
-  bind(document.querySelector("[data-state=ready]"), round(pool, group), formats);
+  const pool = await api.poolOnce();
+  bind(document.querySelector("[data-state=ready]"), view(pool), formats);
   state(page, "ready");
   // A link to one of the page's cards, such as /#miner-settings, found it hidden until the pool answered.
   document.getElementById(location.hash.slice(1))?.scrollIntoView();
   lookup();
-  // The round card refreshes from both reads; a failed read keeps its last answer on screen.
-  const card = document.getElementById("round");
-  let last = { pool, group };
-  setInterval(async () => {
-    const [fresh, totals] = await Promise.all([api.get("/pool").catch(() => last.pool), readGroup(last.group)]);
-    last = { pool: fresh, group: totals };
-    bind(card, round(fresh, totals), formats);
-  }, REFRESH_MS);
 }
 
 open().catch(() => state(page, "failed"));

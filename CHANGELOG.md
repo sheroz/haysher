@@ -4,6 +4,9 @@
 
 ## [0.2.6] 2026-12-03
 
+* feat: the Round card moves from the overview to the stats page, with the group's totals above the Regions card.
+* fix: the header links the stats page as Statistics, its title.
+* fix: the overview's failed read says the pool's details are unavailable, not live figures.
 * feat: a page's HTML holds the words of a failed read, an outage, or a payout status only while it applies,
   in `<template>`s that `data-when` and `data-state` copy in.
 * feat: the health notice says the pool's status is unknown after two health checks in a row go unanswered.
@@ -11,7 +14,6 @@
   live figures are unavailable rather than that the pool cannot be reached.
 * fix: the header links Balance only where the pool has payout terms, and the balance page is kept out of
   search.
-* feat: `build.py --host cloudflare` links the pages without `.html`.
 
 ## [0.2.5] 2026-12-02
 
