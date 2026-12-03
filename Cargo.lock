@@ -922,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "haysher"
-version = "0.2.6"
+version = "0.2.5"
 dependencies = [
  "axum",
  "binary_sv2",

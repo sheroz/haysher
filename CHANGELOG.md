@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## [0.2.6] 2026-12-03
+## [0.2.5] 2026-12-03
 
 * feat: the Round card moves from the overview to the stats page, with the group's totals above the Regions card.
 * fix: the header links the stats page as Statistics, its title.
@@ -14,9 +14,6 @@
   live figures are unavailable rather than that the pool cannot be reached.
 * fix: the header links Balance only where the pool has payout terms, and the balance page is kept out of
   search.
-
-## [0.2.5] 2026-12-02
-
 * feat: each best-share row carries the hashrate of the worker that reached it, `null` while its 10-minute
   window was filling; the stats page shows it in a Hashrate column.
 * feat: the stats page's two best-share cards become one Best Shares card with "This round" and "Last 24
