@@ -11,8 +11,9 @@
 <!--#include outage.html -->
 
 <!-- The pool's stats, from GET /api/v1/stats (API reference section 2.12), or in a group every instance's
-     together, from GET /api/v1/group/stats (section 2.14), with its regions from GET /api/v1/group (section
-     2.11), filled again every 30 s. A group's rows name the region they came from while the group names its
+     together, from GET /api/v1/group/stats (section 2.14), with the round's figures from GET /api/v1/pool
+     (section 2.1) and the group's totals and regions from GET /api/v1/group (section 2.11), all filled again
+     every 30 s. A group's rows name the region they came from while the group names its
      instances. A fleet shows by its address's first and last
      characters only, as the pool cuts it, and links nowhere.
      js/pages/stats.js shows one data-state at a time and fills the data-bind fields; js/bind.js lists what
@@ -27,15 +28,47 @@
 </template></div>
 
 <div data-state="ready" hidden>
-  <!-- This instance's round, while the group names no instance. -->
-  <section class="card" data-if="!members">
+  <!-- The round: this instance's figures from GET /api/v1/pool and, when the pool is in a group, the group's
+       totals from GET /api/v1/group, read with the stats. In a group, the hashrate row is the group's in place
+       of each pool's own, the best share the best of its instances', and blocks found their sum; the
+       connected workers and fleets are the stats'. While the group names its instances, the Regions card
+       below gives each one's round start and whether it reports, so this card leaves both out. -->
+  <section class="card" id="round">
     <h2>Round</h2>
     <dl>
-      <dt>Round started</dt>
-      <dd data-if="round.started_at"><time data-bind="round.started_at" data-format="local" data-title="round.started_at|utc" data-datetime="round.started_at|iso"></time>, <span data-bind="round.started_at" data-format="elapsed"></span> ago<span data-if="round.since_block">, block <span data-bind="round.since_block"></span></span></dd>
-      <dd data-if="!round.started_at">no shares yet</dd>
+      <div data-if="!totals" data-each="pool.pools">
+        <template>
+          <dt data-bind="name"></dt>
+          <dd data-bind="hash_rate" data-format="hashRate"></dd>
+        </template>
+      </div>
+      <div data-if="totals">
+        <dt data-bind="totals_label"></dt>
+        <dd data-bind="totals.hash_rate" data-format="hashRate"></dd>
+      </div>
       <dt>Connected</dt>
       <dd><span data-bind="workers"></span> <span data-if="workers=1">worker</span><span data-if="!workers=1">workers</span> in <span data-bind="fleets"></span> <span data-if="fleets=1">fleet</span><span data-if="!fleets=1">fleets</span></dd>
+      <dt>Mining block</dt>
+      <dd data-bind="pool.chain.tip_height" data-format="mining"></dd>
+      <dt>Best share</dt>
+      <dd data-if="!totals" data-bind="pool.round_best_share" data-format="difficulty"></dd>
+      <dd data-if="totals" data-bind="totals.round_best_share" data-format="difficulty"></dd>
+      <dt>Network difficulty</dt>
+      <dd data-bind="pool.chain.network_difficulty" data-format="difficulty"></dd>
+      <div data-if="!members">
+        <dt>Round started</dt>
+        <dd data-if="round.started_at"><time data-bind="round.started_at" data-format="local" data-title="round.started_at|utc" data-datetime="round.started_at|iso"></time>, <span data-bind="round.started_at" data-format="elapsed"></span> ago<span data-if="round.since_block">, block <span data-bind="round.since_block"></span></span></dd>
+        <dd data-if="!round.started_at">no shares yet</dd>
+      </div>
+      <div data-if="totals">
+        <div data-if="!members">
+          <dt>Instances</dt>
+          <dd><span data-bind="totals.reporting"></span> of <span data-bind="totals.instances"></span> reporting</dd>
+        </div>
+      </div>
+      <dt>Blocks found</dt>
+      <dd data-if="!totals"><a href="/blocks.html" data-bind="pool.blocks_found"></a></dd>
+      <dd data-if="totals"><a href="/blocks.html" data-bind="totals.blocks_found"></a></dd>
     </dl>
   </section>
 

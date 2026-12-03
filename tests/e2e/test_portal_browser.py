@@ -4,7 +4,7 @@ lookup opens a fleet with no username, address, worker name, or password in any 
 the fleet and worker pages fill, take live events, and draw their charts, the worker page with no address and
 no name; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
 applies: the health notice warns of an outage and says when the status is unknown, a solo pool shows no Balance
-link and no Payouts card, and the overview says its live figures are unavailable without hiding its intro. No
+link and no Payouts card, and the overview says the pool's details are unavailable without hiding its intro. No
 page logs a console error, an uncaught error, or a CSP violation, and no request fails but those a page
 expects."""
 
@@ -25,8 +25,8 @@ PHONE = {"width": 390, "height": 844}
 PASSWORD = "garage-pass-1"
 # How long a page may take to show what the pool sends, its live events included.
 SHOWN_MS = 10_000
-# A pool without [group] answers its group resources 404: the overview reads it to show its own figures, and the
-# blocks and stats pages to read the pool's own.
+# A pool without [group] answers its group resources 404: the stats page reads them to show the pool's own
+# figures, and the blocks page to read the pool's own blocks.
 NO_GROUP = (404, "/api/v1/group")
 NO_GROUP_BLOCKS = (404, "/api/v1/group/blocks")
 NO_GROUP_STATS = (404, "/api/v1/group/stats")
@@ -179,7 +179,7 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
     for url in browsing.urls:
         for secret in (address.lower(), "kitchen", "garage", "nobody", PASSWORD):
             assert secret not in url.lower(), url
-    browsing.check(NO_GROUP, (400, "/api/v1/lookup"), (404, "/api/v1/lookup"))
+    browsing.check((400, "/api/v1/lookup"), (404, "/api/v1/lookup"))
 
 
 def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtest_cluster, session):
@@ -265,14 +265,20 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
 
     page = browsing.open("/")
     ready(page)
-    expect(page.locator("#round")).to_contain_text("1 connected", timeout=SHOWN_MS)
-    expect(page.locator("#round")).to_contain_text("ago, block", timeout=SHOWN_MS)
     expect(page.locator("main")).to_contain_text(f"127.0.0.1:{pool.solo_v1_port}")
+    # The round's figures are on the stats page, not the overview.
+    expect(page.locator("#round")).to_have_count(0)
     expect(notice(page)).to_have_count(0)
 
     page = browsing.open("/stats.html")
     ready(page)
     expect(page.locator("main")).to_contain_text(listed(address), timeout=SHOWN_MS)
+    # The round: the pool's own figures, without [group], and the block its round started at.
+    card = page.locator("#round")
+    expect(card).to_contain_text("1 worker in 1 fleet", timeout=SHOWN_MS, use_inner_text=True)
+    expect(card).to_contain_text("ago, block")
+    expect(card.locator("a[href='/blocks.html']:visible")).to_have_text("1")
+    expect(card).not_to_contain_text("reporting", use_inner_text=True)
     # One Best Shares card: this round's list by default, the last 24 hours' one press away, and remembered.
     card = page.locator("#best-shares")
     expect(card.locator("h2")).to_have_text("Best Shares")
@@ -359,7 +365,7 @@ def test_payout_terms_show_balance_and_the_payouts_card_with_only_the_status_tha
     expect(page.locator("#payouts")).to_contain_text("Not enabled on this pool yet")
     expect(page.locator("#payouts dt", has_text="Status")).to_have_count(0)
     assert "Payouts are" not in text(page)
-    browsing.check(NO_GROUP)
+    browsing.check()
     # With payouts, the card holds at most one status, the one the pool reported, and no "not enabled".
     paying = start(pool_factory, fresh_node)
     browsing = session(paying)
@@ -368,7 +374,7 @@ def test_payout_terms_show_balance_and_the_payouts_card_with_only_the_status_tha
     expect(page.locator("#payouts")).to_contain_text("Schedule")
     assert page.locator("#payouts dt", has_text="Status").count() <= 1
     assert "Not enabled" not in text(page)
-    browsing.check(NO_GROUP)
+    browsing.check()
 
 
 def test_the_health_notice_warns_of_an_outage_on_each_page_and_clears_once_work_is_back(
@@ -414,10 +420,10 @@ def test_the_health_notice_says_the_status_is_unknown_after_two_failed_checks(po
     page.unroute("**/api/v1/health")
     page.clock.run_for(HEALTH_EVERY_MS)
     expect(notice(page)).to_have_count(0, timeout=SHOWN_MS)
-    browsing.check(NO_GROUP)
+    browsing.check()
 
 
-def test_the_overview_says_its_live_figures_are_unavailable_and_keeps_its_intro(pool, session):
+def test_the_overview_says_the_pools_details_are_unavailable_and_keeps_its_intro(pool, session):
     browsing = session(pool)
     browsing.context.route(
         "**/api/v1/pool",
@@ -425,11 +431,11 @@ def test_the_overview_says_its_live_figures_are_unavailable_and_keeps_its_intro(
     )
     page = browsing.open("/")
     expect(page.locator("[data-state=failed]")).to_have_text(
-        "Live figures are temporarily unavailable. Try again in a minute.", timeout=SHOWN_MS, use_inner_text=True
+        "The pool's details are temporarily unavailable. Try again in a minute.", timeout=SHOWN_MS, use_inner_text=True
     )
     expect(page.locator("h1")).to_have_count(1)
     expect(page.locator("h1")).to_be_visible()
     # The health check still answers: the pool is not said to be down.
     page.wait_for_timeout(1_000)
     expect(notice(page)).to_have_count(0)
-    browsing.check(NO_GROUP, (503, "/api/v1/pool"))
+    browsing.check((503, "/api/v1/pool"))
