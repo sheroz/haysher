@@ -45,4 +45,4 @@ for arg in "$@"; do
     targets=()
   fi
 done
-HAYSHER_BIN=$PWD/target/release/haysher exec .venv/bin/pytest "${targets[@]}" -n 4 "$@"
+HAYSHER_BIN=$PWD/target/release/haysher exec .venv/bin/pytest "${targets[@]}" -n 2 "$@"
