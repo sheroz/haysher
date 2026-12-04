@@ -4,9 +4,10 @@ This page explains how the pool tracks its miners: the opaque handles that name 
 how a fleet is recorded, open or private, the live values kept in memory, the rollups that keep their
 history, and the round behind the stats page. The code is in [src/telemetry/](../../../src/telemetry/):
 [mod.rs](../../../src/telemetry/mod.rs), [handle.rs](../../../src/telemetry/handle.rs),
-[fleet.rs](../../../src/telemetry/fleet.rs), [rollup.rs](../../../src/telemetry/rollup.rs), and
-[round.rs](../../../src/telemetry/round.rs). The guide's [Mining](../mining.md) page describes handles
-and private fleets from the miner's side; this page is about the mechanism. [Storage](storage.md) covers the
+[fleet.rs](../../../src/telemetry/fleet.rs), [rollup.rs](../../../src/telemetry/rollup.rs),
+[retention.rs](../../../src/telemetry/retention.rs), and [round.rs](../../../src/telemetry/round.rs). The
+guide's [Mining](../mining.md) page describes handles and private fleets from the miner's side; this page is
+about the mechanism. [Storage](storage.md) covers the
 tables, and [the portal](portal.md) covers the pages that read them.
 
 ## The Flow
@@ -151,6 +152,17 @@ workers, and writes the rows in one transaction:
 * `totals`: each worker's accepted and refused shares, with `through`, the boundary of the newest
   write that added to them.
 * `best_shares`: each worker's best share by UTC day.
+
+### Retention
+
+With `[retention]` ([configuration](../configuration.md#retention)), the rollup task then runs
+[retention.rs](../../../src/telemetry/retention.rs). It finds each fleet whose last activity is older than
+`fleet_days`: the end of its workers' newest rollup period, their newest block, or when its first worker
+joined. It removes the fleet's rows from `fleets`, `rollups`, `totals`, `best_shares`, and `blocks` in one
+transaction, and then the blocks' copies in `blocks/`. A fleet with a worker connected is kept, so live
+telemetry never names a worker whose fleet row is gone. After the commit, `Fleets` forgets the removed
+handles, so a worker that returns is recorded again, and telemetry and the round forget the removed workers
+and fleets.
 
 ### Counting Without Gaps
 

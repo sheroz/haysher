@@ -13,7 +13,7 @@ use haysher::{
     geo::{Geo, GeoError},
     metrics::MetricsError,
     mining::{extranonce::ExtranonceAllocator, job::JobCache},
-    node::{Bitcoind, NodeError, fleet},
+    node::{Bitcoind, NodeClient, NodeError, first, fleet},
     pool::{
         journal::{self, Journal},
         ledger::{self, Unbacked},
@@ -36,6 +36,7 @@ use haysher::{
         self, Telemetry,
         fleet::Fleets,
         handle::{self, HandleKey},
+        retention::Retention,
         rollup,
         round::Round,
     },
@@ -406,7 +407,7 @@ async fn serve(config: &Path) -> Result<(), Error> {
         fleet.members.clone(),
         fleet.status.clone(),
         store.clone(),
-        blocks_dir,
+        blocks_dir.clone(),
         answered.clone(),
         round.clone(),
     );
@@ -419,10 +420,16 @@ async fn serve(config: &Path) -> Result<(), Error> {
         config.accounting.maturity_buffer,
     );
     let telemetry = Telemetry::with_round(config.telemetry.rollup_secs, round);
+    let fleets = Fleets::new(store.clone());
     rollup::spawn(
         telemetry.clone(),
         store.clone(),
         config.telemetry.rollup_secs,
+        config.retention.map(|retention| Retention {
+            fleet_age: retention.fleet_age,
+            fleets: fleets.clone(),
+            blocks_dir: blocks_dir.clone(),
+        }),
     );
     haysher::metrics::serve(
         metrics,
@@ -509,8 +516,16 @@ async fn serve(config: &Path) -> Result<(), Error> {
         "portal site built"
     );
     let pool_wallet = config.addresses.pool_wallet.script_pubkey();
+    let mainnet_addresses = config
+        .test_chain
+        .is_some_and(|chain| chain.mainnet_addresses);
     let context = Arc::new(stratum::Context {
-        network: config.network,
+        addresses: stratum::username::Accepted {
+            network: config.network,
+            mainnet: mainnet_addresses,
+        },
+        test_chain: config.test_chain.is_some(),
+        admission: stratum::admission::Admission::new(config.admission.clone()),
         vardiff: config.vardiff,
         extranonces: Arc::new(ExtranonceAllocator::default()),
         work: work.clone(),
@@ -520,7 +535,7 @@ async fn serve(config: &Path) -> Result<(), Error> {
         authorize_timeout: config.stratum.authorize_timeout,
         handles,
         telemetry: telemetry.clone(),
-        fleets: Fleets::new(store),
+        fleets,
         journal: journal.clone(),
         geo: geo.clone(),
     });
@@ -559,6 +574,35 @@ async fn serve(config: &Path) -> Result<(), Error> {
             "group polling started"
         );
         haysher::group::spawn(group, config.network)
+    });
+    let test_chain = config.test_chain.map(|chain| {
+        tracing::info!(
+            bits = format!("{:08x}", chain.bits.to_consensus()),
+            difficulty = chain.difficulty,
+            "fixed-target test chain"
+        );
+        portal::TestChain {
+            config: chain,
+            first_block: first::spawn(fleet.members[0].client.clone(), work.clone()),
+        }
+    });
+    let outputs = portal::Outputs::new(
+        &pool_wallet,
+        config
+            .fees
+            .iter()
+            .chain(pools.iter().flat_map(|pool| pool.fees.iter())),
+    );
+    // Under retention, a block whose record went with its fleet is still in the node's chain.
+    let node_has = config.retention.map(|_| {
+        let client = fleet.members[0].client.clone();
+        let node_has: portal::NodeHas = Arc::new(move |hash| {
+            let client = client.clone();
+            Box::pin(async move {
+                matches!(client.getblockheader(hash).await, Ok(Some(header)) if header.height > 0)
+            })
+        });
+        node_has
     });
     let bind = config.portal.bind;
     portal::listen(
@@ -599,6 +643,12 @@ async fn serve(config: &Path) -> Result<(), Error> {
             country_min_workers: config.geo.as_ref().map_or(1, |geo| geo.min_workers),
             stats_limits: config.stats,
             site,
+            test_chain,
+            blocks_dir,
+            node_has,
+            outputs,
+            mainnet_addresses,
+            public_addresses: config.portal.public_addresses,
         },
     )
     .await

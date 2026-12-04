@@ -25,6 +25,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use super::{
     Portal,
     balance::{self, BalanceResource},
+    block,
     blocks::{self, Blocks, LIMIT},
     fleet, host_of,
     lookup::Refusal,
@@ -45,6 +46,7 @@ pub fn router(origins: &[String]) -> Router<Arc<Portal>> {
         .route("/group/stats", get(group_stats))
         .route("/stats", get(stats))
         .route("/blocks", get(pool_blocks))
+        .route("/blocks/{hash}", get(block))
         .route("/workers/{handle}", get(worker))
         .route("/workers/{handle}/events", get(worker_events))
         .route("/workers/{handle}/blocks", get(worker_blocks))
@@ -97,6 +99,8 @@ pub enum ApiError {
     /// The balance token is missing, or opens no balance.
     Unauthorized(&'static str),
     NotFound(&'static str),
+    /// A block the pool keeps no record of, though its node has it: under `[retention]`, its record expired.
+    Expired,
     /// Too many lookups: seconds until the next is allowed.
     RateLimited(u64),
     /// The client address holds as many streams as it may: seconds to wait.
@@ -139,6 +143,11 @@ impl IntoResponse for ApiError {
             ),
             ApiError::Unauthorized(message) => (StatusCode::UNAUTHORIZED, "unauthorized", *message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, "not_found", *message),
+            ApiError::Expired => (
+                StatusCode::GONE,
+                "expired",
+                "the pool's record of that block has expired, but its node still has the block",
+            ),
             ApiError::RateLimited(_) => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",
@@ -387,6 +396,21 @@ async fn pool_blocks(
     let limit = Limit::of(query)?;
     let blocks = portal.blocks(Finders::All, limit).await?;
     Ok(json(Cache::Public, &Blocks { blocks }))
+}
+
+async fn block(
+    State(portal): State<Arc<Portal>>,
+    Path(text): Path<String>,
+) -> Result<Response, ApiError> {
+    let not_found = ApiError::NotFound("the pool found no block with that hash");
+    let hash = block::parse_hash(&text).ok_or(not_found)?;
+    if let Some(detail) = portal.block(hash).await? {
+        return Ok(json(Cache::Public, &detail));
+    }
+    if portal.expired(hash).await {
+        return Err(ApiError::Expired);
+    }
+    Err(ApiError::NotFound("the pool found no block with that hash"))
 }
 
 async fn worker_blocks(

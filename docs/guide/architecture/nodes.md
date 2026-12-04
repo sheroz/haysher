@@ -29,9 +29,9 @@ publishes that node's work.
 ## The Node Interface
 
 The rest of the engine sees a node only through the `NodeClient` trait in
-[mod.rs](../../../src/node/mod.rs). It has six methods: `getblockchaininfo`, `getnetworkinfo`,
-`getblocktemplate` (with an optional long-poll id), `submitblock`, `getblockheader`, and `tip_events`, a
-watch channel of block hashes the node announces.
+[mod.rs](../../../src/node/mod.rs). It has seven methods: `getblockchaininfo`, `getnetworkinfo`,
+`getblocktemplate` (with an optional long-poll id), `submitblock`, `getblockheader`, `getblockhash`, and
+`tip_events`, a watch channel of block hashes the node announces.
 
 `Bitcoind` is the real implementation: an `RpcClient` plus a ZMQ subscriber. `FakeNode` in
 [fake.rs](../../../src/node/fake.rs) is an in-memory node behind the same trait, compiled only for tests. It
@@ -67,7 +67,8 @@ once, and node calls are few enough that a connection each costs little.
 
 A response's `result` is kept as raw JSON until its type is known, and then decoded straight into that type.
 A full template parsed into a generic JSON value first would cost thousands of short-lived allocations.
-`getblockheader` turns Bitcoin Core's "block not found" error (`-5`) into `None`. `RpcClient::wallet` gives a
+`getblockheader` turns Bitcoin Core's "block not found" error (`-5`) into `None`, and `getblockhash` its
+"height out of range" error (`-8`). `RpcClient::wallet` gives a
 client for one wallet's endpoint (`/wallet/<name>`), which the payout code uses on the primary.
 
 [zmq.rs](../../../src/node/zmq.rs) subscribes to the node's `hashblock` topic and publishes each block hash
@@ -105,6 +106,12 @@ reads BIP310 as OR and one that reads it as XOR then build the same header. The 
 chain work of the block the template builds on, taken from the last tip or template, or else asked of the
 node with `getblockheader`, because a template can arrive before the health check has seen its tip.
 
+On a fixed-target test chain (`[test_chain]`), the watcher checks each template's bits first. A node whose
+template carries other bits runs other consensus rules, so it is on another chain: its health becomes
+`WrongChain`, and the template is dropped. [first.rs](../../../src/node/first.rs) keeps block 1 of such a
+chain, read from the primary with `getblockhash` and `getblockheader` at each new tip, for the pool resource:
+every test chain starts from regtest's genesis, so block 1 is what names one.
+
 ## Health
 
 [health.rs](../../../src/node/health.rs) turns call outcomes into a node's `State`:
@@ -115,7 +122,7 @@ node with `getblockheader`, because a template can arrive before the health chec
 | `Healthy` | On the configured chain, out of initial block download, answering |
 | `InIbd` | In initial block download |
 | `Outage` | The last call failed: `Refused`, `Hung`, or `Failed` |
-| `WrongChain` | On another chain than `network` names |
+| `WrongChain` | On another chain than `network` names, or on a test chain, with templates of other bits |
 
 Any failed call puts the node in an outage, but only a `getblockchaininfo` answer brings it back; a
 successful call of another kind changes nothing. `WrongChain` is permanent for the life of the

@@ -1,6 +1,7 @@
 """The block lists (API reference section 2.8): `/api/v1/blocks`, a worker's, and a fleet's, newest first, in
 raw values. Each status, the nulls each pool gives, `blocks_to_maturity` counting down as the chain advances,
-`finder_name` on the fleet's list alone, and `?limit`. Unknown and malformed handles answer JSON 404. Every
+`finder_name` on the fleet's list alone, and `?limit`. Unknown and malformed handles answer JSON 404. A block's
+own resource, `/api/v1/blocks/{hash}`, adds the node's answer, confirmations, header, and coinbase by role. Every
 response passes the privacy scan."""
 
 import re
@@ -133,6 +134,35 @@ def test_limit_and_unknown_handles(pool, regtest_cluster, miner_username, soluti
         assert response.json["error"] == "bad_request", limit
     for path in ("/api/v1/workers/aaaaaaaaaaaaaaaa/blocks", "/api/v1/workers/nope/blocks",
                  "/api/v1/fleets/aaaaaaaaaaaaaaaa/blocks", "/api/v1/fleets/NOPE/blocks"):
+        response = pool.portal.api(path)
+        assert response.status == 404, path
+        assert response.json["error"] == "not_found", path
+
+
+def test_a_blocks_own_resource(pool, regtest_cluster, miner_username, solution_forcer):
+    miner = Sv1Miner(pool.solo_v1_port, miner_username)
+    _, block_hash = solution_forcer(miner)
+    miner.client.close()
+    wait_until(lambda: (b := block(pool, block_hash)) and b["status"] == "confirmed_immature", 30, "confirmed")
+
+    response = pool.portal.api(f"/api/v1/blocks/{block_hash}")
+    assert response.status == 200, response.body
+    assert response.header("cache-control") == "no-cache"
+    detail = response.json
+    assert {k: detail[k] for k in FIELDS} == block(pool, block_hash), "its row, as the lists give it"
+    assert set(detail) == FIELDS | {"found_at", "answer", "confirmations", "header", "coinbase"}
+    assert detail["answer"] == "accepted"
+    assert detail["confirmations"] >= 1
+    header = regtest_cluster.chain.call("getblockheader", block_hash)
+    assert detail["header"]["bits"] == header["bits"]
+    assert detail["header"]["previous_block_hash"] == header["previousblockhash"]
+    assert (detail["header"]["time"], detail["header"]["nonce"]) == (header["time"], header["nonce"])
+    roles = [o["role"] for o in detail["coinbase"]["outputs"]]
+    assert roles[0] == "finder" and "commitment" in roles, roles
+    assert detail["coinbase"]["outputs"][0]["sats"] == detail["finder_sats"]
+    assert all("address" not in o and "script" not in o for o in detail["coinbase"]["outputs"])
+
+    for path in (f"/api/v1/blocks/{'0' * 64}", f"/api/v1/blocks/{block_hash.upper()}", "/api/v1/blocks/nope"):
         response = pool.portal.api(path)
         assert response.status == 404, path
         assert response.json["error"] == "not_found", path

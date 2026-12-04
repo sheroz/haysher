@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+## [0.2.7] 2026-12-05
+
+* fix: a device's odds and waits take its 24-hour hashrate only once a day has filled, until then the longest
+  filled window or the 10-minute estimate, so a device back after a gap no longer reads its waits several
+  times too long.
+* feat: the worker resource's `last_refused` and the worker page give the last refused share's reason.
+* fix: the block page names the time zone of when a block was found, beside the header's UTC time.
+* fix: the overview shows the Stratum V2 authority key card only where a pool serves V2.
+* fix: Stratum connections use TCP keepalive, so a miner that vanished without closing stops holding its
+  admission slot about 90 s after its last traffic.
+* feat: `partials/block-missing.html`, a portal hook on a block page whose hash the pool does not know.
+* feat: `[retention] fleet_days`, on regtest pools that pay only finders, removes a fleet's records and blocks
+  that long after its last share.
+* feat: a block's own page and `GET /api/v1/blocks/{hash}`: the node's answer, confirmations, header, and
+  coinbase outputs by role.
+* feat: `haysher_connections_refused_total` and `haysher_connections_sent_away_total` count the connections
+  `[admission]` turns away.
+* feat: `[admission]` limits Stratum connections per address and in all, and sends away a V1 connection over a
+  hashrate ceiling.
+* feat: on a test chain, `fixed-d=N` in a V1 password holds the share difficulty for the session.
+* feat: `[test_chain] mainnet_addresses` takes mainnet addresses in usernames and lookups on a test chain.
+* feat: `[portal] public_addresses = false` keeps every address, shortened ones included, off the stats.
+* feat: `[test_chain]` serves a fixed-target regtest chain: templates must carry its bits, the share
+  difficulty is capped at its difficulty, and the pool resource gives its bits, subsidy, and block 1.
+* fix: a share that is a block is submitted even when it misses the share target.
+
 ## [0.2.6] 2026-12-04
 
 * fix: the overview's setup card gives its Stratum URLs before its payout rule and fees, and the V2 authority

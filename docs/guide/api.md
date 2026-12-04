@@ -69,7 +69,7 @@ computed, its object is replaced with a reason code, so the client can say why:
 | Reason | Meaning |
 | --- | --- |
 | `no_template` | The node gives no work right now (an outage). |
-| `no_hash_rate` | The device has no 24-hour hashrate yet, so it has no odds. |
+| `no_hash_rate` | The device has no hashrate yet, in any window, so it has no odds. |
 | `no_shares` | The pool's window holds no shares yet. |
 
 A figure that does not apply at all is `null`. For example, `solo` is `null` on a pooled device and `window`
@@ -90,6 +90,7 @@ Every error is JSON with a stable code and an English message meant for develope
 | 400 | `worker_name_required` | The lookup's username is a bare address |
 | 401 | `unauthorized` | The balance token is missing, or opens no balance |
 | 404 | `not_found` | Unknown or malformed handle; no worker under the looked-up username; unknown path |
+| 410 | `expired` | A block whose record `[retention]` removed, though the node still has it |
 | 429 | `rate_limited` | Too many lookups; `Retry-After` header and `retry_after_secs` in the body |
 | 429 | `too_many_streams` | This client address already holds `streams_per_ip` open streams; `Retry-After` |
 | 503 | `stream_capacity` | The pool already holds `max_streams` open streams; `Retry-After` |
@@ -240,7 +241,8 @@ refreshes.
   },
   "blocks_found": 4,
   "round_best_share": 3.4e9,
-  "round": { "started_at": 1792300000, "since_block": 972019 }
+  "round": { "started_at": 1792300000, "since_block": 972019 },
+  "test_chain": null
 }
 ```
 
@@ -255,6 +257,21 @@ refreshes.
 * `round_best_share` is the best share any worker reached this round, since this instance's last block, as
   `GET /api/v1/stats` lists the round; `null` before one.
 * `round` is where the round starts, as `GET /api/v1/stats` gives it (section 2.12).
+* `test_chain` is `null` unless the pool serves a fixed-target test chain (`[test_chain]` in the
+  [configuration](configuration.md)). Then it is:
+
+  ```json
+  {
+    "bits": "1b068db2",
+    "difficulty": 10000.004,
+    "subsidy_sats": 312500000,
+    "first_block": { "hash": "<block hash>", "time": 1765000000 }
+  }
+  ```
+
+  `difficulty` is what `bits` stands for. `subsidy_sats` is what a block may claim besides its fees, from the
+  current template, `null` during an outage. `first_block` is block 1 of the node's active chain, which names
+  the chain, since every test chain starts from regtest's genesis; `null` before it is mined.
 * `pools` lists the configured pools in config order. `kind` is `solo`, `pooled`, `hybrid`, or `personal`, as
   the pool's `finder` and `personal` make it, for wording only: they decide what a block pays. A Stratum URL
   is `null` for a protocol the pool does not serve.
@@ -301,9 +318,9 @@ The username is parsed as `mining.authorize` parses it, so an upper-case bech32 
 options are ignored. If that worker has mined here in any pool, the response is the handle of its fleet: the
 private fleet of its fleet password, given in `password` or after a `#` in the username, or its address's open
 fleet without one. `password` is optional; one that is empty, `x`, or shorter than 8 characters, after its `d=N`
-parts, counts as none, as a V1 device's does. A wrong password is answered as an unknown username. It returns
-`400 invalid_username`, `400 worker_name_required`, `404 not_found`, or `429 rate_limited` otherwise, under a
-per-IP limit.
+and `fixed-d=N` parts, counts as none, as a V1 device's does. A wrong password is answered as an unknown
+username. It returns `400 invalid_username`, `400 worker_name_required`, `404 not_found`, or `429 rate_limited`
+otherwise, under a per-IP limit.
 
 ### 2.3 `GET /api/v1/fleets/{fleet}`
 
@@ -444,6 +461,7 @@ handles are public (the blocks list names each finder by handle), so any of them
     "last_share_at": 1760261512,
     "accepted": 2210,
     "rejected": 1,
+    "last_refused": { "reason": "stale", "at": 1760261400 },
     "blocks": 0,
     "connected_since_at": 1760180000,
     "first_seen_at": 1759900000,
@@ -460,6 +478,9 @@ handles are public (the blocks list names each finder by handle), so any of them
 * `transports` holds the open connections' transports, or the last one's when none is open.
 * `accepted` and `rejected` count every share since the device first mined here, through restarts, as its
   fleet's row does.
+* `last_refused` is the device's last refused share since the pool started: its `reason`, `stale` (its job
+  had been replaced, such as after a block), `duplicate`, `low_difficulty`, `bad_version`, or `invalid`, and
+  its time `at`; `null` while none was refused. The worker page shows it under the shares.
 * `part` is the finder part the worker's last connection asked for, in portion form, or `null` for its pool's
   own. `finder_sats` is what a block found now would pay its address, its part clamped to the pool's range
   and the dust rules applied; `null` without a template, or in a pool that pays no finder or is no longer
@@ -541,6 +562,60 @@ portal does.
   on a block with no pool output.
 * `blocks_to_maturity` is `0` once mature, and `null` off the chain or during an outage.
 
+#### One block: `GET /api/v1/blocks/{hash}`
+
+A block the pool found, by its hash in display order, as 64 lower-case hex digits: its row, as the lists give
+it, and what its own page shows besides.
+
+```json
+{
+  "height": 1205,
+  "hash": "00000000000003a1...",
+  "pool": "solo",
+  "transport": "V1",
+  "finder": "a7b3c2d4e5f6g7h2",
+  "miner": "bitaxe",
+  "status": "confirmed_immature",
+  "finder_sats": 312500000,
+  "pool_sats": null,
+  "allocated_sats": null,
+  "blocks_to_maturity": 97,
+  "found_at": 1765000000,
+  "answer": "accepted",
+  "confirmations": 4,
+  "header": {
+    "version": 536870912,
+    "previous_block_hash": "00000000000005c2...",
+    "merkle_root": "4d2f...",
+    "time": 1765000000,
+    "bits": "1b068db2",
+    "difficulty": 10000.004,
+    "nonce": 2718281828
+  },
+  "coinbase": {
+    "tag": "/haysher/",
+    "outputs": [
+      { "role": "finder", "sats": 312500000 },
+      { "role": "commitment", "sats": 0 }
+    ]
+  }
+}
+```
+
+* `answer` is the node's answer to the block: `accepted`, or its reason for refusing it, such as
+  `time-too-new`; `null` until it answers.
+* `confirmations` counts the blocks on the active chain from this one to the tip, this one included; `null`
+  off the chain or during an outage.
+* `header` and `coinbase` are decoded from the copy of the block the pool keeps in `blocks/` under its data
+  directory, and `null` when that copy cannot be read.
+* `coinbase.tag` is the text the pool wrote after the height, non-printing bytes dropped.
+* Each output is named by its `role`, never by its address or script: `finder`, `pool` (the pool wallet),
+  `fee` with its `name`, as the pool resource names fees, or `commitment`, the witness commitment. A finder's
+  address beside its public worker handle would lead from a block to its fleet.
+* An unknown or malformed hash answers `404 not_found`. Under `[retention]`, a block the pool keeps no
+  record of but its node has, after genesis, answers `410 expired`: its record went with its fleet.
+* This is the pool's own record and its node's answer: nobody else has confirmed it.
+
 ### 2.9 `GET /api/v1/balance`
 
 The private balance view. The token goes in a header, never in a URL:
@@ -589,7 +664,8 @@ memory only, never the store, so it is cheap to poll every few seconds.
 * `tip_height` is the chain tip the current template builds on, as `GET /api/v1/pool` gives it, or `null`
   without a template. The portal refreshes its block tables when it changes, about once a block, instead
   of polling them.
-* `node` is `starting`, `healthy`, `degraded`, `ibd`, `outage`, or `wrong_chain`. With secondary nodes it is
+* `node` is `starting`, `healthy`, `degraded`, `ibd`, `outage`, or `wrong_chain`, which also covers a node
+  whose template carries other bits than `[test_chain]`'s. With secondary nodes it is
   the fleet's: `healthy` while every node is fit, `degraded` while work continues with a node out, and the
   primary's code while there is no work. The metrics endpoint's `refused`, `hung`, and `failed` all read
   `outage` here.
@@ -710,7 +786,7 @@ the model of the portal's stats page, `/stats.html`, which reads it every 30 s. 
   fleet's connected workers summed over 10 minutes, `estimating` while every one of them is.
 * `short_address` is the fleet's address cut to its first 6 and last 4 characters, and nothing else of it is
   given: no whole address, worker name, or handle. It is `null` for a private fleet, which the page
-  shows as "private fleet".
+  shows as "private fleet", and for every fleet when `[portal] public_addresses` is `false`.
 * A worker is one username in one pool, as `GET /api/v1/pool`'s `devices` counts them: devices sharing a
   username are one worker.
 * `miners` counts the connected workers, so its rows sum to the pools' `devices`: the first

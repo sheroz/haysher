@@ -125,7 +125,9 @@ def pytest_runtest_makereport(item, call):
     """Attaches the pool's stdout and the node's Compose logs to a failed test's report."""
     report = yield
     if report.failed:
-        sources = ("pool", "pool_factory", "fleet_pool", "regtest_cluster", "fresh_node", "regtest_fleet", "roles")
+        sources = (
+            "pool", "pool_factory", "fleet_pool", "regtest_cluster", "fresh_node", "regtest_fleet", "roles", "fixed_node",
+        )
         for name in sources:
             source = item.funcargs.get(name)
             if source is None:

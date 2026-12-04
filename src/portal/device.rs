@@ -228,7 +228,7 @@ impl Portal {
 pub struct Solo {
     /// The odds over a day, a month, and a year, and the waits; or why there are none.
     pub odds: Figure<Chances>,
-    /// While the day's hashrate is estimating, so are the odds.
+    /// While the day's hashrate is estimating, so are the odds: they then take a shorter window's rate.
     pub estimating: bool,
     /// The best share as a fraction of the network difficulty; None during an outage.
     pub best_vs_network: Option<f64>,
@@ -247,19 +247,37 @@ pub struct Chances {
     pub average_wait_secs: f64,
 }
 
+/// The hashrate the odds take from `rates`: the longest complete window of the day, the hour, and the last 10
+/// minutes. With none complete, the 10-minute estimate, which covers the time since the device started
+/// mining in this run, unless it is nothing, then the day's. The day's estimate alone would spread a
+/// device's work over the time since its first share, gaps included: a device back after an hour away reads
+/// a fraction of its rate, and its waits several times too long.
+pub fn odds_rate(rates: &Rates) -> Rate {
+    [rates.day, rates.hour, rates.ten_minutes]
+        .into_iter()
+        .find(|rate| !rate.estimating)
+        .unwrap_or(if rates.ten_minutes.hash_rate > 0.0 {
+            rates.ten_minutes
+        } else {
+            rates.day
+        })
+}
+
 impl Solo {
-    /// From the 24-hour hashrate `day` and the best share of a device mining in `pool`, against the current
-    /// template; None in a pool that cannot pay a finder, or one no longer configured, which mines no more.
+    /// From the hashrates `rates` (as [`odds_rate`] takes them) and the best share of a device mining in
+    /// `pool`, against the current template; None in a pool that cannot pay a finder, or one no longer
+    /// configured, which mines no more.
     pub fn of(
         pool: Option<&Pool>,
-        day: Rate,
+        rates: &Rates,
         best_share: f64,
         chain: Option<&Chain>,
     ) -> Option<Self> {
         let pool = pool.filter(|pool| pool.can_pay_finder())?;
+        let day = rates.day;
         let odds = match chain {
             None => Figure::missing(Lacking::Template),
-            Some(chain) => match Odds::new(day.hash_rate, chain.difficulty) {
+            Some(chain) => match Odds::new(odds_rate(rates).hash_rate, chain.difficulty) {
                 None => Figure::missing(Lacking::HashRate),
                 Some(odds) => Figure::Known(Chances {
                     day: odds.day,
@@ -300,6 +318,41 @@ mod tests {
         store::{DATABASE, Store},
         telemetry::{Reject, WINDOW, rollup::write},
     };
+
+    fn rate(hash_rate: f64, estimating: bool) -> Rate {
+        Rate {
+            hash_rate,
+            estimating,
+        }
+    }
+
+    fn windows(day: Rate, hour: Rate, ten_minutes: Rate) -> Rates {
+        Rates {
+            minute: ten_minutes,
+            ten_minutes,
+            hour,
+            day,
+        }
+    }
+
+    #[test]
+    fn the_odds_take_the_longest_complete_window() {
+        let complete = windows(rate(1e12, false), rate(2e12, false), rate(3e12, false));
+        assert_eq!(odds_rate(&complete), rate(1e12, false));
+        let hour = windows(rate(1e12, true), rate(2e12, false), rate(3e12, false));
+        assert_eq!(odds_rate(&hour), rate(2e12, false));
+        // A test device back after a gap: its day spreads its work over the gap, its last 10 minutes do not.
+        let back = windows(rate(0.3e12, true), rate(0.3e12, true), rate(1.06e12, false));
+        assert_eq!(odds_rate(&back), rate(1.06e12, false));
+    }
+
+    #[test]
+    fn with_no_complete_window_the_odds_take_the_ten_minute_estimate_or_the_day() {
+        let young = windows(rate(0.3e12, true), rate(0.3e12, true), rate(1.1e12, true));
+        assert_eq!(odds_rate(&young), rate(1.1e12, true));
+        let quiet = windows(rate(0.3e12, true), rate(0.3e12, true), rate(0.0, true));
+        assert_eq!(odds_rate(&quiet), rate(0.3e12, true));
+    }
 
     /// A fresh database, its writer, and a reader.
     fn database(name: &str) -> (Store, Reader) {

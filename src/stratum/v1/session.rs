@@ -34,7 +34,7 @@ use crate::{
         vardiff::Vardiff,
     },
     node::template::{BIP320_MASK, Work},
-    stratum::{Context, Rejection, Worker, username},
+    stratum::{Context, Rejection, Worker, admission::Meter, username},
     telemetry::{Reject, fleet},
 };
 
@@ -77,8 +77,12 @@ struct Session {
     version_mask: u32,
     /// A starting difficulty from mining.suggest_difficulty or a d=N password.
     hint: Option<f64>,
+    /// The share difficulty a fixed-d=N password holds the session at, on a test chain.
+    fixed: Option<f64>,
     /// Created at authorization.
     vardiff: Option<Vardiff>,
+    /// The hashrate the connection's accepted shares show, held to `[admission] max_hash_rate`.
+    meter: Meter,
     jobs: VecDeque<IssuedJob>,
     /// Header hashes of the shares accepted on the jobs since the last clean one. A header hash names the
     /// work itself, so the same header is refused whichever job id it arrives under.
@@ -110,7 +114,9 @@ pub async fn run(stream: TcpStream, peer: SocketAddr, pool: Arc<Pool>, context: 
         worker: None,
         version_mask: 0,
         hint: None,
+        fixed: None,
         vardiff: None,
+        meter: Meter::new(Instant::now()),
         jobs: VecDeque::new(),
         shares: HashSet::new(),
         next_job_id: 0,
@@ -206,11 +212,20 @@ impl Session {
                 let (reply, retarget) = self.submit(&request).await?;
                 self.send(reply).await?;
                 metrics::share_answered(&self.pool.id, TRANSPORT, read);
+                self.hold_to_ceiling(Instant::now()).await?;
                 // A new target takes effect on the next job, which goes out at once.
                 if retarget {
                     self.issue(work, false).await?;
                 }
                 Ok(())
+            }
+            "mining.suggest_difficulty" if self.fixed.is_some() => {
+                let reply = message::error(
+                    &request.id,
+                    StratumError::Other,
+                    "The share difficulty is fixed by fixed-d= in the password",
+                );
+                self.send(reply).await
             }
             "mining.suggest_difficulty" => {
                 self.send(message::result(&request.id, json!(true))).await?;
@@ -257,7 +272,7 @@ impl Session {
             return Err((StratumError::Unauthorized, "No username".into()));
         };
         let password = request.param(1).as_str().unwrap_or_default();
-        let username = username::parse(name, self.context.network)
+        let username = username::parse(name, self.context.addresses)
             .and_then(|username| username.with_password(password))
             .map_err(|e| {
                 (
@@ -265,8 +280,30 @@ impl Session {
                     format!("Unauthorized worker: {e}"),
                 )
             })?;
-        if let Some(hint) = request.param(1).as_str().and_then(password_difficulty) {
-            self.hint = Some(hint);
+        let unauthorized = |reason: String| {
+            (
+                StratumError::Unauthorized,
+                format!("Unauthorized worker: {reason}"),
+            )
+        };
+        match password_difficulty(password).map_err(unauthorized)? {
+            Requested::Start(hint) => self.hint = Some(hint),
+            Requested::Fixed(fixed) => {
+                let bounds = &self.context.vardiff;
+                if !self.context.test_chain {
+                    return Err(unauthorized(
+                        "fixed-d= is taken only on a test chain".into(),
+                    ));
+                }
+                if !(bounds.floor..=bounds.ceiling).contains(&fixed) {
+                    return Err(unauthorized(format!(
+                        "fixed-d={fixed} is outside this pool's share difficulty range, {} to {}",
+                        bounds.floor, bounds.ceiling
+                    )));
+                }
+                self.fixed = Some(fixed);
+            }
+            Requested::None => {}
         }
         let worker = self.context.worker(
             username,
@@ -283,15 +320,21 @@ impl Session {
             transport = %TRANSPORT,
             "V1 authorized"
         );
+        if let Some(fixed) = self.fixed {
+            tracing::info!(handle = %worker.handle, difficulty = fixed, "fixed share difficulty");
+        }
         self.worker = Some((name.to_owned(), worker));
-        if self.vardiff.is_none() {
+        if self.vardiff.is_none() || self.fixed.is_some() {
             self.vardiff = Some(self.new_vardiff());
         }
         Ok(())
     }
 
     fn new_vardiff(&self) -> Vardiff {
-        Vardiff::new(&self.context.vardiff, self.hint, Instant::now())
+        match self.fixed {
+            Some(fixed) => Vardiff::fixed(&self.context.vardiff, fixed, Instant::now()),
+            None => Vardiff::new(&self.context.vardiff, self.hint, Instant::now()),
+        }
     }
 
     /// BIP310: grants version rolling within BIP320's bits, and declines every other extension.
@@ -478,12 +521,44 @@ impl Session {
             share_difficulty = target::difficulty(Target::from_le_bytes(checked.hash.to_byte_array())),
             "V1 share accepted"
         );
+        let now = Instant::now();
+        self.meter.record(now, difficulty * 2f64.powi(32));
         let retarget = self
             .vardiff
             .as_mut()
-            .and_then(|vardiff| vardiff.on_share(difficulty, Instant::now()))
+            .and_then(|vardiff| vardiff.on_share(difficulty, now))
             .is_some();
         Ok((message::result(&request.id, json!(true)), retarget))
+    }
+
+    /// Sends the connection away when its shares show more hashrate than `[admission]` admits: a message
+    /// saying why, then the close, and its address refused for a while. A block it found is already with the
+    /// submitter, which the share check gave it before the share was credited.
+    async fn hold_to_ceiling(&mut self, now: Instant) -> Result<(), Close> {
+        let Some((ceiling, message)) = self.context.admission.ceiling() else {
+            return Ok(());
+        };
+        let message = message.to_owned();
+        match self.meter.rate(now) {
+            Some(rate) if rate > ceiling => {
+                self.send(message::notification(
+                    "client.show_message",
+                    json!([message]),
+                ))
+                .await?;
+                self.context.admission.send_away(self.peer.ip(), now);
+                crate::metrics::connection_sent_away(&self.pool.id, TRANSPORT);
+                tracing::warn!(
+                    peer = %self.peer,
+                    pool = %self.pool.id,
+                    rate,
+                    ceiling,
+                    "V1 connection over the hashrate ceiling: sent away"
+                );
+                Err(Close(format!("over the hashrate ceiling: {rate:.3e} H/s")))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Lets vardiff ease a miner that submits too rarely, issuing a job at the new target.
@@ -544,12 +619,38 @@ fn difficulty(value: &Value) -> Option<f64> {
     (difficulty.is_finite() && difficulty > 0.0).then_some(difficulty)
 }
 
-/// The d=N starting difficulty in a password such as `x`, `d=512`, or `x,d=512`.
-fn password_difficulty(password: &str) -> Option<f64> {
-    password
-        .split(',')
-        .find_map(|part| part.trim().strip_prefix("d="))
-        .and_then(|d| difficulty(&Value::String(d.into())))
+/// The share difficulty a V1 password asks for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Requested {
+    None,
+    /// A starting difficulty, `d=N`, which vardiff adjusts from.
+    Start(f64),
+    /// A difficulty held for the session, `fixed-d=N`.
+    Fixed(f64),
+}
+
+/// The difficulty a password such as `x`, `d=512`, `x,d=512`, or `fixed-d=10000` asks for. A `d=N` that is
+/// not a positive number is ignored, as it always was; a `fixed-d=N` that is not one, a second `fixed-d=`,
+/// or one beside a `d=` is refused with the reason, so a miner never mines at a difficulty it did not ask
+/// for.
+fn password_difficulty(password: &str) -> Result<Requested, String> {
+    let parts: Vec<&str> = password.split(',').map(str::trim).collect();
+    let start = parts.iter().any(|part| part.starts_with("d="));
+    let mut fixed = parts
+        .iter()
+        .filter_map(|part| part.strip_prefix("fixed-d="));
+    match (fixed.next(), fixed.next()) {
+        (Some(_), Some(_)) => Err("fixed-d= is given twice".into()),
+        (Some(_), None) if start => Err("give d= or fixed-d=, not both".into()),
+        (Some(text), None) => difficulty(&Value::String(text.into()))
+            .map(Requested::Fixed)
+            .ok_or_else(|| format!("fixed-d={text} is not a positive number")),
+        (None, _) => Ok(parts
+            .iter()
+            .find_map(|part| part.strip_prefix("d="))
+            .and_then(|d| difficulty(&Value::String(d.into())))
+            .map_or(Requested::None, Requested::Start)),
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -562,10 +663,32 @@ mod tests {
 
     #[test]
     fn reads_a_difficulty_from_the_password() {
-        assert_eq!(password_difficulty("d=512"), Some(512.0));
-        assert_eq!(password_difficulty("x, d=0.001"), Some(0.001));
-        assert_eq!(password_difficulty("x"), None);
-        assert_eq!(password_difficulty("d=-1"), None);
-        assert_eq!(password_difficulty("d=abc"), None);
+        let read = |password: &str| password_difficulty(password).unwrap();
+        assert_eq!(read("d=512"), Requested::Start(512.0));
+        assert_eq!(read("x, d=0.001"), Requested::Start(0.001));
+        assert_eq!(read("x"), Requested::None);
+        assert_eq!(read("d=-1"), Requested::None, "ignored, as always");
+        assert_eq!(read("d=abc"), Requested::None);
+        assert_eq!(read("garage-pass,d=512,d=64"), Requested::Start(512.0));
+    }
+
+    #[test]
+    fn reads_a_fixed_difficulty_and_refuses_one_that_is_unclear() {
+        let read = |password: &str| password_difficulty(password);
+        assert_eq!(read("fixed-d=10000"), Ok(Requested::Fixed(10_000.0)));
+        assert_eq!(read("x, fixed-d=1e4"), Ok(Requested::Fixed(10_000.0)));
+        assert_eq!(
+            read("garage-pass,fixed-d=10000"),
+            Ok(Requested::Fixed(10_000.0))
+        );
+        for (password, reason) in [
+            ("fixed-d=0", "fixed-d=0 is not a positive number"),
+            ("fixed-d=abc", "fixed-d=abc is not a positive number"),
+            ("fixed-d=inf", "fixed-d=inf is not a positive number"),
+            ("fixed-d=1,fixed-d=1", "fixed-d= is given twice"),
+            ("d=512,fixed-d=1000", "give d= or fixed-d=, not both"),
+        ] {
+            assert_eq!(read(password), Err(reason.into()), "{password}");
+        }
     }
 }

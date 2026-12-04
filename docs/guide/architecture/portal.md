@@ -87,7 +87,7 @@ privacy flag, and its ranks on the stats lists; a worker's handle, pool, miner t
 
 Shared shapes live in [api.rs](../../../src/portal/api.rs). `Rates` sends a hashrate over 1 minute,
 10 minutes, 1 hour, and 24 hours, each with its `estimating` flag. `Figure<T>` sends either the figure or
-`{"unavailable": reason}`, where `Lacking` names the reason: no template, no 24-hour hashrate, or no shares
+`{"unavailable": reason}`, where `Lacking` names the reason: no template, no hashrate, or no shares
 in the window. `Portion` sends a fee or part as parts per million or as satoshis. The API sends raw values
 only; wording and units are the app's.
 
@@ -99,8 +99,9 @@ restarts. Hashrates are never blended across the two: 1 and 10 minutes come from
 24 hours from the rollups.
 
 [figures.rs](../../../src/portal/figures.rs) gives a solo device's odds: the chance of a block over a day,
-a month, and a year, and the median and average waits, from its 24-hour hashrate against the current
-network difficulty. `Solo` carries them in any pool that can pay a finder, with `finder_payout` set where
+a month, and a year, and the median and average waits, from its hashrate against the current network
+difficulty: the 24-hour rate once a day has filled, until then the longest filled window, or the 10-minute
+estimate (`device::odds_rate`). `Solo` carries them in any pool that can pay a finder, with `finder_payout` set where
 the finder gets only part of the reward. [window.rs](../../../src/portal/window.rs) gives a device's or a
 fleet's part of its pool's current PPLNS window, and the estimate a block found now would credit it. It
 walks the window at the current template's difficulty and keeps each pool's walk for 5 seconds, so pages
@@ -196,6 +197,7 @@ The portal names miners only by opaque handles, and the code keeps these rules:
 | `/worker.html#<handle>` | `/workers/{handle}`, its `events`, `series`, and `blocks` | [worker.rs](../../../src/portal/worker.rs) |
 | `/stats.html` | `/stats` every 30 s | [stats.rs](../../../src/portal/stats.rs) |
 | `/blocks.html` | `/blocks`, again when the tip moves | [blocks.rs](../../../src/portal/blocks.rs) |
+| `/block.html#<hash>` | `/blocks/{hash}`, again when the tip moves | [block.rs](../../../src/portal/block.rs) |
 | `/balance.html` | `/balance`, with a token | [balance.rs](../../../src/portal/balance.rs) |
 
 Every page also polls `/health` every 30 seconds for the outage banner, and a page with a block table
@@ -207,7 +209,7 @@ fees, the share difficulty's floor and ceiling, the payout terms and standing, b
 best share. The Stratum URLs name
 `[public] host`, or a `stratum.` host under a configured domain the request's `Host` falls in, or that
 `Host` itself. The SV2 URL carries the authority key, and an announced rotation adds the next key and its
-day.
+day. The overview shows the key's card only where a pool serves Stratum V2.
 
 **Fleet.** Every device seen in the last `keep_offline_days`, by 10-minute hashrate, with a summary per
 pool: devices online, the four hashrates, best share, shares, blocks, and the odds or window part. Share
@@ -215,8 +217,8 @@ and block counts take every device the fleet ever had in the pool, shown or not.
 fleet's devices per pool from the rollups, over `1h`, `24h`, or `7d`; the 7-day range buckets to about a
 thousand points. The block list names each finder by worker name, since the fleet knows them.
 
-**Worker.** One device's status, the four hashrates, difficulty, shares, session times, odds or window
-part, and, from its last connection, the finder part it asked for and what a block found now would pay it
+**Worker.** One device's status, the four hashrates, difficulty, shares and its last refusal's reason
+(`last_refused`, from telemetry, since the pool started), session times, odds or window part, and, from its last connection, the finder part it asked for and what a block found now would pay it
 (`finder_sats`, computed through the same `Rewards` split the coinbase uses).
 
 **Stats.** `Portal::stats` reads memory only: the round since this instance's last block, the top fleets

@@ -275,7 +275,7 @@
               <td data-bind="pool_sats" data-format="btc"></td>
               <td data-bind="allocated_sats" data-format="btc"></td>
               <td data-bind="blocks_to_maturity" data-format="maturity"></td>
-              <td class="hash" data-bind="hash" data-format="shortHash" data-title="hash"></td>
+              <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
             </tr>
           </template>
         </tbody>

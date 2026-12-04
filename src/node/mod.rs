@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 pub mod fake;
+pub mod first;
 pub mod fleet;
 pub mod health;
 mod rpc;
@@ -45,6 +46,12 @@ pub trait NodeClient: Send + Sync + 'static {
         hash: BlockHash,
     ) -> impl Future<Output = Result<Option<BlockHeaderInfo>, NodeError>> + Send;
 
+    /// The hash of the block at `height` on the node's active chain, or None above its tip.
+    fn getblockhash(
+        &self,
+        height: u32,
+    ) -> impl Future<Output = Result<Option<BlockHash>, NodeError>> + Send;
+
     /// The hash of each new block the node announces, latest first. It only wakes the node's watcher.
     fn tip_events(&self) -> watch::Receiver<Option<BlockHash>>;
 }
@@ -84,6 +91,10 @@ impl NodeClient for Bitcoind {
 
     async fn getblockheader(&self, hash: BlockHash) -> Result<Option<BlockHeaderInfo>, NodeError> {
         self.rpc.getblockheader(hash).await
+    }
+
+    async fn getblockhash(&self, height: u32) -> Result<Option<BlockHash>, NodeError> {
+        self.rpc.getblockhash(height).await
     }
 
     fn tip_events(&self) -> watch::Receiver<Option<BlockHash>> {
@@ -140,6 +151,8 @@ pub struct BlockHeaderInfo {
     /// The work of the chain up to this block, this one included.
     #[serde(deserialize_with = "work")]
     pub chainwork: Work,
+    /// The header's timestamp, in Unix seconds.
+    pub time: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]

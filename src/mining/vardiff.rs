@@ -47,6 +47,19 @@ impl Vardiff {
         }
     }
 
+    /// Holds `difficulty` for the session, whatever its shares: a floor and a ceiling both at it. The caller
+    /// checks it against the configured bounds.
+    pub fn fixed(config: &config::Vardiff, difficulty: f64, now: Instant) -> Self {
+        Vardiff {
+            floor: difficulty,
+            ceiling: difficulty,
+            interval: config.share_interval,
+            difficulty,
+            window_start: now,
+            window_work: 0.0,
+        }
+    }
+
     pub fn difficulty(&self) -> f64 {
         self.difficulty
     }
@@ -136,6 +149,19 @@ mod tests {
         assert!(!emitted.is_empty());
         let off = (interval.as_secs_f64() - 10.0).abs() / 10.0;
         assert!(off < DEADBAND, "last share interval {interval:?}");
+    }
+
+    #[test]
+    fn a_fixed_difficulty_never_moves() {
+        let mut vardiff = Vardiff::fixed(&config(1.0, 1e6), 10_000.0, Instant::now());
+        // A Bitaxe at 1.2 TH/s would aim near 2794; then a quiet miner would be eased.
+        let (emitted, _) = simulate(&mut vardiff, 1.2e12, 200);
+        assert!(emitted.is_empty());
+        assert_eq!(
+            vardiff.on_tick(Instant::now() + Duration::from_secs(3600)),
+            None
+        );
+        assert_eq!(vardiff.difficulty(), 10_000.0);
     }
 
     #[test]

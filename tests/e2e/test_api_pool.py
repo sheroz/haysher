@@ -27,9 +27,10 @@ def test_every_field_in_its_units(pool, regtest_cluster):
     assert set(body) == {
         "network", "version", "started_at", "uptime_secs", "outage", "chain", "authority_key",
         "next_authority_key", "share_difficulty", "pools",
-        "reward", "accounting", "payouts", "blocks_found", "round_best_share", "round",
+        "reward", "accounting", "payouts", "blocks_found", "round_best_share", "round", "test_chain",
     }
     assert body["network"] == "regtest"
+    assert body["test_chain"] is None, "no [test_chain]"
     logged = re.search(r'\bstarting version="([^"]+)"', pool.logs())[1]
     assert body["version"] == f"v{logged}", "the running version"
     assert isinstance(body["started_at"], int) and 0 <= body["uptime_secs"] < 600

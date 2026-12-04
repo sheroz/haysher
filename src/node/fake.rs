@@ -37,6 +37,8 @@ struct State {
     /// Every block submitted while the node answered, in hex.
     submitted: Vec<String>,
     headers: HashMap<BlockHash, BlockHeaderInfo>,
+    /// The active chain's block hashes by height, as tests set them.
+    hashes: HashMap<u32, BlockHash>,
 }
 
 impl FakeNode {
@@ -58,6 +60,7 @@ impl FakeNode {
                 submit_hang: None,
                 submitted: Vec::new(),
                 headers: HashMap::new(),
+                hashes: HashMap::new(),
             }),
             changed: Notify::new(),
             tips: watch::Sender::new(None),
@@ -166,6 +169,15 @@ impl FakeNode {
             None => state.headers.remove(&hash),
         };
     }
+
+    /// Puts `hash` at `height` on the active chain, or takes the block there off it.
+    pub fn set_block_hash(&self, height: u32, hash: Option<BlockHash>) {
+        let mut state = self.state.lock().unwrap();
+        match hash {
+            Some(hash) => state.hashes.insert(height, hash),
+            None => state.hashes.remove(&height),
+        };
+    }
 }
 
 impl NodeClient for FakeNode {
@@ -233,8 +245,17 @@ impl NodeClient for FakeNode {
                 height: state.template.height - 1,
                 confirmations: 1,
                 chainwork: state.template_chainwork,
+                time: state.template.curtime,
             })
         }))
+    }
+
+    async fn getblockhash(&self, height: u32) -> Result<Option<BlockHash>, NodeError> {
+        let state = self.state.lock().unwrap();
+        if let Some(failure) = &state.failure {
+            return Err(failure.clone());
+        }
+        Ok(state.hashes.get(&height).copied())
     }
 
     fn tip_events(&self) -> watch::Receiver<Option<BlockHash>> {

@@ -21,14 +21,26 @@ Each pool has a listener per protocol it serves, bound in [v1/mod.rs](../../../s
 means reconnecting to another port. Each accepted connection gets a task of its own, and a failure in it
 ends that connection and no other. Both listeners set `TCP_NODELAY`, since replies and acknowledgements are
 small, and back off 100 ms when an accept fails, most likely for want of file descriptors, rather than
-spin.
+spin. Both also turn on TCP keepalive ([mod.rs](../../../src/stratum/mod.rs)): after 60 s with no traffic
+either way, the kernel probes the miner every 10 s, and closes the connection after 3 unanswered probes. A
+miner that vanished without closing, such as a device that lost power or restarted, is gone about 90 s after
+its last traffic, even on a pool that sends no new work meanwhile, as on a test chain with no blocks
+coming; until then it would hold its place under `[admission]`.
+
+Before a connection gets its task, [admission.rs](../../../src/stratum/admission.rs) admits it or closes it
+at once: `[admission]` may cap the connections per client address and in all, and refuses for a while the
+address of a connection sent away for its hashrate. An admitted connection holds a `Permit`, which gives its
+place back when the task ends. A V1 session keeps a `Meter` of its accepted shares' work over the last
+minute; over `max_hash_rate`, it sends `client.show_message` and closes, after the share's reply and so after
+any block in it reached the submitter.
 
 ## The Shared Core
 
 [stratum/mod.rs](../../../src/stratum/mod.rs) holds `Context`, what every session on every listener
-shares: the network, the vardiff bounds, the extranonce allocator, the work watch, the `JobCache`, the
-pool wallet, the channel to the block submitter, the authorize timeout, the handle key, telemetry, fleets,
-the journal, and the optional geo lookup.
+shares: the addresses a username may name, whether the chain is a fixed-target test chain, admission, the
+vardiff bounds, the extranonce allocator, the work watch, the `JobCache`, the pool wallet, the channel to the
+block submitter, the authorize timeout, the handle key, telemetry, fleets, the journal, and the optional geo
+lookup.
 
 `Context::worker` turns a parsed username into a `Worker`, the identity a V1 session or a V2 channel mines
 for. It derives the worker's handle and its fleet's handle, records it in its fleet, opens its telemetry
@@ -41,12 +53,15 @@ protocol's own checks:
 
 1. **`Context::check_share`** rebuilds the header, hashes it, and refuses a duplicate or a miss of the
    share target. A share that passes joins the session's set of seen header hashes. If it is a block, the
-   block is assembled and sent to the submitter at once, before the share is credited.
+   block is assembled and sent to the submitter at once, before the share is credited. A block is never
+   refused as low difficulty: on mainnet it always meets the share target, but on a test chain whose block
+   target is easier than the share target it may not, and it is submitted all the same.
 2. **`Context::credit`** accepts it. When its job pays a pool output, the share first goes to the journal
    and is credited only once the commit is written, so a share is in the journal before the miner hears
    it was accepted. The journal refuses a proof it already holds as a duplicate; a failed commit refuses
    the share as `Unavailable`. When the job pays no pool output, as on a solo pool, the share earns from
-   no window and is credited at once. Either way, telemetry counts it at the work of its target.
+   no window and is credited at once. Either way, telemetry counts it at the work of its target, or of the
+   block's target for a block that missed its share target.
 
 Duplicates are keyed by the header hash, which names the work itself, so the same header is refused
 whichever job id it arrives under. The seen set clears whenever the session, or V2 channel, drops its

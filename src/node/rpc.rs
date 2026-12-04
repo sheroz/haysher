@@ -131,10 +131,25 @@ impl RpcClient {
             result => result.map(Some),
         }
     }
+
+    pub async fn getblockhash(&self, height: u32) -> Result<Option<BlockHash>, NodeError> {
+        match self
+            .call("getblockhash", json!([height]), self.timeout)
+            .await
+        {
+            Err(NodeError::Rpc {
+                code: OUT_OF_RANGE, ..
+            }) => Ok(None),
+            result => result.map(Some),
+        }
+    }
 }
 
 /// bitcoind's RPC_INVALID_ADDRESS_OR_KEY, which getblockheader answers for an unknown block.
 const BLOCK_NOT_FOUND: i64 = -5;
+
+/// bitcoind's RPC_INVALID_PARAMETER, which getblockhash answers for a height above the tip.
+const OUT_OF_RANGE: i64 = -8;
 
 fn credentials(auth: &RpcAuth) -> Result<(String, String), NodeError> {
     match auth {
@@ -336,7 +351,7 @@ mod tests {
     #[test]
     fn reads_a_block_header() {
         let body = concat!(
-            r#"{"jsonrpc":"2.0","result":{"hash":"00","confirmations":-1,"height":7,"version":1,"#,
+            r#"{"jsonrpc":"2.0","result":{"hash":"00","confirmations":-1,"height":7,"version":1,"time":1700000000,"#,
             r#""chainwork":"0000000000000000000000000000000000000000000000000000000000000010"},"id":0}"#,
         );
         let header: BlockHeaderInfo = parse(body);
@@ -345,6 +360,7 @@ mod tests {
             BlockHeaderInfo {
                 height: 7,
                 confirmations: -1,
+                time: 1_700_000_000,
                 chainwork: Work::from_be_bytes({
                     let mut bytes = [0; 32];
                     bytes[31] = 0x10;

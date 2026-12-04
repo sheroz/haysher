@@ -117,38 +117,69 @@ pub fn list(
         Finders::Worker(handle) => (Some(handle.to_string()), None),
         Finders::Fleet(handle) => (None, Some(handle.to_string())),
     };
-    let mut statement = connection.prepare(
-        "SELECT hash, height, pool, transport, handle, status, finder_sats, pool_sats, \
-         (SELECT amount FROM snapshots WHERE block = hash), \
-         (SELECT vendor FROM fleets f WHERE f.handle = blocks.handle) FROM blocks \
+    let mut statement = connection.prepare(&format!(
+        "SELECT {LISTED} FROM blocks \
          WHERE (?1 IS NULL OR handle = ?1) \
          AND (?2 IS NULL OR handle IN (SELECT handle FROM fleets WHERE fleet = ?2)) \
-         ORDER BY found_at DESC, height DESC LIMIT ?3",
-    )?;
+         ORDER BY found_at DESC, height DESC LIMIT ?3"
+    ))?;
     statement
-        .query_map(params![worker, fleet, limit], |row| {
-            let text = |index: usize| row.get::<_, Option<String>>(index);
-            let status = text(5)?.unwrap_or_default();
-            Ok(Listed {
-                hash: hash(row, 0)?,
-                height: row.get(1)?,
-                pool: row.get(2)?,
-                transport: text(3)?.as_deref().and_then(Transport::parse),
-                handle: text(4)?.and_then(|h| h.parse().ok()),
-                status: Status::parse(&status).ok_or_else(|| conversion(5, status))?,
-                finder_sats: row
-                    .get::<_, Option<i64>>(6)?
-                    .map(|sats| Amount::from_sat(sats as u64)),
-                pool_sats: row
-                    .get::<_, Option<i64>>(7)?
-                    .map(|sats| Amount::from_sat(sats as u64)),
-                allocated: row
-                    .get::<_, Option<i64>>(8)?
-                    .map(|sats| Amount::from_sat(sats as u64)),
-                vendor: text(9)?,
-            })
-        })?
+        .query_map(params![worker, fleet, limit], listed)?
         .collect()
+}
+
+/// The columns [`listed`] reads, in its order, from `blocks`.
+const LISTED: &str = "hash, height, pool, transport, handle, status, finder_sats, pool_sats, \
+     (SELECT amount FROM snapshots WHERE block = hash), \
+     (SELECT vendor FROM fleets f WHERE f.handle = blocks.handle)";
+
+/// A block from a row of [`LISTED`]'s columns.
+fn listed(row: &Row) -> rusqlite::Result<Listed> {
+    let text = |index: usize| row.get::<_, Option<String>>(index);
+    let sats = |index: usize| {
+        row.get::<_, Option<i64>>(index)
+            .map(|sats| sats.map(|sats| Amount::from_sat(sats as u64)))
+    };
+    let status = text(5)?.unwrap_or_default();
+    Ok(Listed {
+        hash: hash(row, 0)?,
+        height: row.get(1)?,
+        pool: row.get(2)?,
+        transport: text(3)?.as_deref().and_then(Transport::parse),
+        handle: text(4)?.and_then(|h| h.parse().ok()),
+        status: Status::parse(&status).ok_or_else(|| conversion(5, status))?,
+        finder_sats: sats(6)?,
+        pool_sats: sats(7)?,
+        allocated: sats(8)?,
+        vendor: text(9)?,
+    })
+}
+
+/// A block with what its own page adds to its row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detail {
+    pub listed: Listed,
+    /// Unix seconds.
+    pub found_at: u64,
+    /// The node's answer to submitblock, `accepted` or its reason; None until it answers.
+    pub answer: Option<String>,
+}
+
+/// Block `hash`, if the pool found it.
+pub fn detail(connection: &Connection, hash: BlockHash) -> rusqlite::Result<Option<Detail>> {
+    connection
+        .query_row(
+            &format!("SELECT {LISTED}, found_at, result FROM blocks WHERE hash = ?1"),
+            [hash.to_string()],
+            |row| {
+                Ok(Detail {
+                    listed: listed(row)?,
+                    found_at: row.get::<_, i64>(10)? as u64,
+                    answer: row.get(11)?,
+                })
+            },
+        )
+        .optional()
 }
 
 /// How many blocks the pool found, the node's refusals aside.

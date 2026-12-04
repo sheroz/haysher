@@ -22,7 +22,7 @@ SSE_BOUND = 2.0
 FAST_TIMEOUTS = {"node": {"rpc_timeout_secs": 1.0, "longpoll_timeout_secs": 2.0}}
 LIVE = {
     "status", "last_seen_at", "connections", "hash_rate", "difficulty", "best_share", "chain", "last_share_at",
-    "accepted", "rejected", "blocks", "connected_since_at", "first_seen_at", "solo", "window",
+    "accepted", "rejected", "last_refused", "blocks", "connected_since_at", "first_seen_at", "solo", "window",
 }
 NAME = "porch-rig-7"
 
@@ -73,6 +73,7 @@ def test_every_field_of_a_solo_worker_and_its_nulls(pool, regtest_cluster):
     assert set(live["chain"]) == {"tip_height", "network_difficulty"}, "as the pool resource gives it"
     assert live["chain"]["tip_height"] in (tip, tip + 1) and live["chain"]["network_difficulty"] > 0
     assert live["last_share_at"] is None
+    assert live["last_refused"] is None, "none refused yet"
     assert isinstance(live["connected_since_at"], int) and isinstance(live["first_seen_at"], int)
     assert set(live["hash_rate"]) == {"1m", "10m", "1h", "24h"}
     for rate in live["hash_rate"].values():

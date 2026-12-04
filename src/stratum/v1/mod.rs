@@ -3,7 +3,11 @@
 mod message;
 mod session;
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use tokio::net::TcpListener;
 
@@ -31,9 +35,23 @@ async fn accept(listener: TcpListener, pool: Arc<Pool>, context: Arc<Context>) {
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
+                let permit = match context.admission.admit(peer.ip(), Instant::now()) {
+                    Ok(permit) => permit,
+                    Err(refusal) => {
+                        // Dropping the stream closes it.
+                        tracing::debug!(%peer, pool = %pool.id, %refusal, "V1 connection refused");
+                        crate::metrics::connection_refused(&pool.id, TRANSPORT, refusal);
+                        continue;
+                    }
+                };
                 // Replies are single small lines; do not hold them back for coalescing.
                 let _ = stream.set_nodelay(true);
-                tokio::spawn(session::run(stream, peer, pool.clone(), context.clone()));
+                super::keep_alive(&stream, peer);
+                let (pool, context) = (pool.clone(), context.clone());
+                tokio::spawn(async move {
+                    session::run(stream, peer, pool, context).await;
+                    drop(permit);
+                });
             }
             Err(e) => {
                 // Out of file descriptors, most likely: back off rather than spin.

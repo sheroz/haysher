@@ -77,7 +77,7 @@ bind = "127.0.0.1:9100"              # keep on loopback
 A config must have `network`, `[node]`, at least one `[[pools]]` entry, `[stratum]`, `[metrics]`,
 `[portal]`, `[vardiff]`, `[telemetry]`, `[addresses]`, and `[accounting]`. Every other section is
 optional: `[[secondary_nodes]]`, `[public]`, `[api]`, `[coinbase]`, `[[fees]]`, `[payouts]`, `[group]`,
-`[geo]`, `[stats]`, and `[backup]`.
+`[geo]`, `[stats]`, `[backup]`, `[test_chain]`, `[admission]`, and `[retention]`.
 
 Durations are in seconds and take any positive number, such as `10` or `0.5`; zero is refused. Where the
 tables below say "integer", a fraction is refused.
@@ -356,6 +356,7 @@ The portal, [web/](../../web/), and the JSON API, `/api/v1`, on one listener ([t
 | `keep_offline_days` | integer | 7 | Days an offline device stays on its fleet's page. Positive. |
 | `site` | path | none | The `site.json` of the portal's brand: its name, description, and optional title and origin. Unset, Haysher's own. |
 | `overlay` | path | none | A directory laid over the portal's files, `web/src/`: each file replaces the one of the same path, or is added. |
+| `public_addresses` | boolean | true | Whether the stats show each open fleet by its shortened address. With `false`, no public page or resource shows an address, whole or shortened; a fleet's own page, which only its link opens, still shows its address. |
 
 Behind a reverse proxy, set `trusted_proxy` to its address, such as `127.0.0.1`. Only a request from that
 address has its `X-Forwarded-For` read, so the limits key on each visitor; without it, they key on the
@@ -470,6 +471,97 @@ Snapshots of the database. Without `[backup]`, the pool takes none.
 The pool takes a snapshot when it starts, every `interval_secs`, and at once after a block with a pool
 output is allocated or a payout batch is broadcast, so the records that move money wait for no interval.
 [Operations](operations.md#snapshots) says how to copy them off the host and restore one.
+
+## `[test_chain]`
+
+A fixed-target test chain: a regtest chain whose node holds every block after genesis to one target, so that
+finding a block takes real work at a difficulty you choose. Use it to let miners see their hardware find a
+block, and the node accept it, in seconds or minutes rather than years. Stock Bitcoin Core has no such
+option: the node must be built to enforce the bits, and the pool checks that it does. Accepted only with
+`network = "regtest"`.
+
+The node is Bitcoin Core with two regtest-only options from a public fork: `-fixedbits=<bits>`, and
+`-fixedsubsidy=<sats>`, which pays one subsidy at every height, with no halving.
+[Dockerfile.bitcoind-fixedbits](../../tests/e2e/Dockerfile.bitcoind-fixedbits) builds it. Start it with
+`-maxtipage=2000000000` too: a fresh chain's tip is regtest's genesis, from 2011, so without it the node
+reports initial block download, the pool gives no work while it does, and no block is ever found.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `bits` | 8 hex digits | required | The compact target every block after genesis carries, such as `"1b068db2"`, difficulty 10,000. Canonical, and no easier than regtest's limit, `207fffff`. |
+| `mainnet_addresses` | boolean | false | Whether usernames and lookups take mainnet addresses too. A coinbase pays an address's output script, which is the same on every network, so a tester keeps the username they mine with. Refused beside `[payouts]`, which pays addresses on the node's own chain. |
+
+* A node whose template carries other bits runs other consensus rules, so the pool treats it as on another
+  chain: it is quarantined and gives no work until restarted with the right config, and the health check
+  reads `wrong_chain`.
+* `[vardiff] ceiling` is capped at the chain's difficulty, and a `floor` above it is refused. Firmware working
+  to a share target harder than the block target would never send the blocks it finds.
+* A V1 miner may hold its share difficulty with `fixed-d=N` in its password, within the vardiff bounds
+  ([Mining](mining.md#stratum-v1)). The pool refuses it on any other chain.
+* A share that is a block is always submitted, even when it misses the share target, and credited at the
+  block's target.
+* With `mainnet_addresses`, every address is read in its mainnet form, a regtest one included, so either form
+  of one script names one fleet. A fleet page shows the mainnet form.
+* `GET /api/v1/pool` gives the chain under `test_chain` ([API](api.md)): its bits, its difficulty, the
+  subsidy, and block 1, which tells one chain from another, since every test chain starts from regtest's
+  genesis.
+
+At a hashrate of H hashes a second, a block takes `difficulty × 2^32 / H` seconds on average: difficulty
+10,000 gives about 43 s at 1 TH/s.
+
+## `[admission]`
+
+The Stratum connections the pool admits. Without `[admission]`, or for a key left out, there is no limit.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `connections_per_ip` | integer | none | Connections each client address may hold open, over every listener, V1 and V2. At least 1. |
+| `max_connections` | integer | none | Connections the pool holds open in all. At least 1. |
+| `max_hash_rate` | number | none | The hashrate a V1 connection may show, in hashes a second, such as `5e12` for 5 TH/s. Positive. |
+| `over_message` | text | "This pool is for slower miners: connect to one for your hashrate" | What a connection over `max_hash_rate` is told before it is closed. |
+| `refusal_secs` | integer | 3600 | How long the address of a connection over `max_hash_rate` is then refused. Positive. |
+
+* A connection over a limit is closed as soon as it is accepted, before anything is read.
+* A connection counts until it closes. One whose miner vanished without closing, such as a device that
+  restarted, is closed by TCP keepalive about 90 s after its last traffic.
+* A V1 connection's hashrate is measured from its accepted shares over the last minute, first once it has
+  been open a minute and then at each share. Over `max_hash_rate`, it is sent `over_message` by
+  `client.show_message`, which firmware such as AxeOS shows, and closed, and its address is refused for
+  `refusal_secs`. A block it found is never lost: the pool submits it before the share is credited.
+* `max_hash_rate` is refused while a pool serves Stratum V2, since one V2 channel may carry a whole farm.
+* A connection sent away is logged as a warning. One refused when accepted is logged at debug only, since
+  firmware retries every minute or so; `haysher_connections_refused_total` counts them by reason
+  ([Operations](operations.md)).
+* Use them on a test chain whose difficulty suits slower miners ([`[test_chain]`](#test_chain)): one miner
+  far faster than the chain would take every block, and above about a block a second it runs the chain's
+  clock ahead until the node refuses blocks as too new. Name the right pool for faster miners in
+  `over_message`.
+
+## `[retention]`
+
+How long the pool keeps a fleet's records. Without `[retention]` they are kept for good.
+
+```toml
+[retention]
+fleet_days = 30
+```
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `fleet_days` | number | required | Days after its workers' last share that a fleet's records are removed. A fraction of a day is taken; it must last at least two `[telemetry] rollup_secs` periods. |
+
+* A fleet, open or private, whose workers have had no share for `fleet_days` is removed in one transaction:
+  its fleet rows, its workers' rollups, totals, and best shares, and the blocks they found, with the copies
+  of those blocks in `blocks/` under the data directory. It is counted from the fleet's last share, not each
+  block's age, so an active fleet's history stays whole. A fleet with a worker connected is kept.
+* Lookups and pages then find nothing of it. A worker that returns gets the same handle, and its old links
+  work again, with a fresh history.
+* A removed block's page and resource say its record has expired while the node still has the block. Its
+  coinbase, and the address it pays, stay in the node's chain.
+* The rollup task runs the removal at each period's end.
+* It is taken only with `network = "regtest"`, and refused beside `[payouts]` or where any pool can pay a
+  pool output or a fee: the accounting needs the record of every block whose coinbase the pool wallet holds,
+  so removing one would stop payouts.
 
 ### Solo connection names and coinbase limits
 

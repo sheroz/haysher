@@ -37,8 +37,10 @@ A miner's username is its payout address, a dot, and a worker name:
 such as `bc1q….bitaxe1`. The whole form is `<address>[.<worker>][#<password>][+<option>]...`.
 
 * **The address** is a Bitcoin address on the pool's network: a mainnet address on a mainnet pool, a
-  regtest one on regtest. Any standard type parses. A block a solo or hybrid device finds pays its
-  finder's part to this address in the coinbase, and pooled balances are credited to it.
+  regtest one on regtest. On a test chain with `mainnet_addresses`, a mainnet address works too, so a
+  device keeps the username it mines with and changes only the pool URL. Any standard type parses. A
+  block a solo or hybrid device finds pays its finder's part to this address in the coinbase, and pooled
+  balances are credited to it.
 * **The worker name** is everything after the first dot, up to the options: at most 64 letters,
   digits, `.`, `-`, and `_`, so `rack.1` is one name. It may be left out, but give every device a
   name of its own, and not the one it came with: the portal finds a fleet only by a full username,
@@ -77,8 +79,8 @@ open its fleet page, by mining under it and looking that username up. A fleet pa
 fleet private. Set the same one on every device that should share the page:
 
 * **Over V1**, in the password field, as most firmware offers it: `garage-pass` or
-  `garage-pass,d=512`. A `d=N` part is a difficulty hint, not the password. What is left counts as no
-  password when it is empty, `x`, or shorter than 8 characters, as most devices ship.
+  `garage-pass,d=512`. A `d=N` or `fixed-d=N` part is a difficulty option, not the password. What is
+  left counts as no password when it is empty, `x`, or shorter than 8 characters, as most devices ship.
 * **Over V2**, which has no password field, after a `#` in the username, before any options:
   `<address>.<worker>#garage-pass+name`. It takes at least 8 characters and no `+`, which starts the
   options. It works over V1 too, but a V1 device may not set both forms.
@@ -101,6 +103,12 @@ V1 is line-delimited JSON over plain TCP. The pool handles `mining.subscribe`, `
   checks nothing else. A `d=N` in it sets the starting difficulty, as `d=512` or `x,d=512`.
   `mining.suggest_difficulty` does the same, and also re-seeds the difficulty once work has started.
   Either is held within the pool's difficulty bounds.
+* **Fixed difficulty, on a test chain only:** `fixed-d=N` in the password, as `fixed-d=10000` or
+  `x,fixed-d=10000`, holds the share difficulty at N for the session: vardiff never moves it, and
+  `mining.suggest_difficulty` is answered with an error while it holds. N must lie within the pool's
+  difficulty bounds; a value outside them, one that is not a positive number, a second `fixed-d=`, or one
+  beside a `d=` refuses the authorization with the reason. On any other chain the pool refuses it, so no
+  miner can hold a difficulty far below its rate. A reconnect applies the password again.
 * **Version rolling:** `mining.configure` grants BIP 310 version rolling within BIP 320's bits,
   which ESP-Miner firmware such as AxeOS uses.
 * A connection that has not authorized within the pool's `authorize_timeout_secs` is closed.
@@ -199,7 +207,9 @@ The fleet and worker pages are kept out of search engines, since each is persona
 Solo mining is a lottery. A block takes, on average, the network difficulty times 2^32 hashes, so a
 device of hashrate H finds one in t seconds with probability 1 − e^(−H·t / (D·2^32)). The worker
 page quotes these odds from the device's 24-hour hashrate, marked "estimating" until a day's
-history has filled. They are odds, not a forecast: a small miner may never find a block, and nothing
+history has filled. Until then they take the longest window that has filled, the last hour's or the last
+10 minutes', or, before any has, the 10-minute estimate: a device back after a gap would otherwise read its
+work spread over the gap. They are odds, not a forecast: a small miner may never find a block, and nothing
 guarantees one, or any reward, ever.
 
 The window figure on a pooled or hybrid pool is an estimate too. It is credited only if the pool

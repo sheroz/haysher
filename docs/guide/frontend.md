@@ -125,12 +125,15 @@ Paths here are in `web/`.
   `--site` reads your `site.json`. `--overlay` takes a directory shaped like `web/src/`: each of its
   files replaces the file of the same path, partials included, and a file `web/src/` lacks, such as
   a page of your own, is added. `serve.py` takes both options too.
-* **Hooks:** three partials are there for an overlay to fill:
+* **Hooks:** five partials are there for an overlay to fill, each empty in `web/` but the intro:
   * `partials/intro.html`, the overview's first content, outside its data-bound parts, so it reads
     while the pool cannot be reached. It holds the page's one `h1`, the pool's name
     in `web/`; an overlay's intro keeps one.
   * `partials/about.html`, below the overview, likewise.
   * `partials/nav-extra.html`, links at the end of the header's navigation.
+  * `partials/footer-extra.html`, the end of every page's footer.
+  * `partials/block-missing.html`, on a block's page when the pool has no block with its hash, such as
+    one from a chain the node no longer holds: where to read what happened to it.
 
 ## Hosting It
 

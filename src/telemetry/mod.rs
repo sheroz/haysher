@@ -10,11 +10,12 @@
 
 pub mod fleet;
 pub mod handle;
+pub mod retention;
 pub mod rollup;
 pub mod round;
 
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime},
 };
@@ -124,6 +125,8 @@ pub struct Live {
     pub last_seen: SystemTime,
     /// When its current session began: the first of the connections open now. None while disconnected.
     pub connected_since: Option<SystemTime>,
+    /// Its last refused share's class and time since the pool started; None while none was refused.
+    pub last_refused: Option<(Reject, SystemTime)>,
     /// What its last connection chose.
     pub choices: Choices,
     /// What the stats lists know of it; None until its connection describes it.
@@ -259,6 +262,7 @@ struct Worker {
     seen: SystemTime,
     /// When the first of the connections open now opened.
     session: Option<SystemTime>,
+    last_refused: Option<(Reject, SystemTime)>,
     /// What the connection opened last chose.
     choices: Choices,
     listing: Option<Listing>,
@@ -278,6 +282,7 @@ impl Worker {
             active: now,
             seen: at,
             session: None,
+            last_refused: None,
             choices: Choices::default(),
             listing: None,
         }
@@ -338,6 +343,7 @@ impl Worker {
             difficulty: self.difficulty.filter(|_| connections > 0),
             last_seen: self.seen,
             connected_since: self.session,
+            last_refused: self.last_refused,
             choices: self.choices,
             listing: self.listing.clone(),
         }
@@ -529,6 +535,33 @@ impl Telemetry {
         });
     }
 
+    /// The handles of the workers with a connection open.
+    pub fn connected_handles(&self) -> HashSet<Handle> {
+        let state = self.state.lock().unwrap();
+        state
+            .workers
+            .iter()
+            .filter(|(_, worker)| worker.connections() > 0)
+            .map(|(handle, _)| *handle)
+            .collect()
+    }
+
+    /// Forgets `fleets` and their workers `handles`, whose records retention removed. None of them has a
+    /// connection.
+    pub fn forget(&self, fleets: &[Handle], handles: &[Handle]) {
+        self.round.forget(fleets);
+        let mut state = self.state.lock().unwrap();
+        for handle in handles {
+            if state
+                .workers
+                .get(handle)
+                .is_some_and(|w| w.connections() == 0)
+            {
+                state.workers.remove(handle);
+            }
+        }
+    }
+
     /// Runs `f` on the workers and announces a change to `handle`.
     fn update(&self, handle: Handle, f: impl FnOnce(&mut State)) {
         f(&mut self.state.lock().unwrap());
@@ -595,6 +628,7 @@ impl Telemetry {
             };
             worker.active = now;
             worker.seen = at;
+            worker.last_refused = Some((class, at));
             if let Some(row) = state.row(period, handle, transport, at) {
                 row.rejected[class.index()] += 1;
             }
@@ -748,6 +782,33 @@ mod tests {
         );
         assert!(!live.minute_estimating);
         drop(link);
+    }
+
+    #[test]
+    fn a_worker_keeps_its_last_refusal_and_when() {
+        let telemetry = Telemetry::new(60);
+        let now = Instant::now();
+        let unix = |secs: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+        let _link = telemetry.connect_at(handle('a'), id("solo"), Transport::V1, now, unix(600));
+        assert_eq!(telemetry.live(handle('a')).unwrap().last_refused, None);
+        telemetry.reject(handle('a'), Transport::V1, Reject::Stale, now, unix(630));
+        telemetry.accept(handle('a'), Transport::V1, 10.0, 5.0, None, now, unix(640));
+        assert_eq!(
+            telemetry.live(handle('a')).unwrap().last_refused,
+            Some((Reject::Stale, unix(630))),
+            "an accepted share leaves it"
+        );
+        telemetry.reject(
+            handle('a'),
+            Transport::V1,
+            Reject::Duplicate,
+            now,
+            unix(650),
+        );
+        assert_eq!(
+            telemetry.live(handle('a')).unwrap().last_refused,
+            Some((Reject::Duplicate, unix(650)))
+        );
     }
 
     #[test]

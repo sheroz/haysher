@@ -298,7 +298,7 @@ impl Portal {
             .into_iter()
             .take(max)
             .map(|entry| BestRow {
-                short_address: entry.short_address,
+                short_address: entry.short_address.filter(|_| self.public_addresses),
                 best: entry.best.best,
                 miner: entry.best.miner,
                 hash_rate: entry.best.hash_rate,
@@ -335,7 +335,10 @@ impl Portal {
             hash_rates: rates
                 .into_iter()
                 .take(limits.hash_rates)
-                .map(|(_, row)| row)
+                .map(|(_, row)| RateRow {
+                    short_address: row.short_address.filter(|_| self.public_addresses),
+                    ..row
+                })
                 .collect(),
             miners: miners(&connected, &round.types(), limits.miner_types),
             countries: self
