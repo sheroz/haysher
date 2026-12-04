@@ -4,6 +4,8 @@
 
 ## [0.2.6] 2026-12-04
 
+* fix: the overview's setup card gives its Stratum URLs before its payout rule and fees, and the V2 authority
+  key card its key before the note on key changes.
 * feat: with two or more fleets saved, the fleet page alone shows "My fleets", each one's workers online,
   hashrate, and best share, read every 30 s; the tabs start with All fleets.
 * fix: the fleet page's tabs keep the order the fleets were saved in; opening one no longer moves it.
