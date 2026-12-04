@@ -54,6 +54,18 @@
     <template>
       <article class="card">
         <h2><span data-bind="name"></span> setup</h2>
+        <p class="muted">The port you connect to picks the pool, and each pool takes Stratum V1, V2, or both.</p>
+        <dl class="settings">
+          <div data-if="stratum_v1">
+            <dt>Stratum V1</dt>
+            <dd class="copy"><code data-bind="stratum_v1"></code> <button type="button" data-copy>Copy</button></dd>
+          </div>
+          <div data-if="stratum_v2">
+            <dt>Stratum V2</dt>
+            <dd class="copy"><code data-bind="stratum_v2"></code> <button type="button" data-copy>Copy</button></dd>
+          </div>
+        </dl>
+
         <div data-if="rule=solo">
           <p class="muted">The device that finds a block is paid <span data-if="miner"><span data-bind="miner" data-format="portion"></span> of its reward</span><span data-if="!miner">its reward, less the fees below,</span> to your address in that block's coinbase: the pool never holds it.</p>
         </div>
@@ -75,18 +87,6 @@
 
         <p class="muted" data-if="!fees">The pool takes no fee.</p>
         <p class="muted" data-if="fees">Each block's reward also pays <span data-bind="fees" data-format="fees"></span>.</p>
-
-        <p class="muted">The port you connect to picks the pool, and each pool takes Stratum V1, V2, or both.</p>
-        <dl class="settings">
-          <div data-if="stratum_v1">
-            <dt>Stratum V1</dt>
-            <dd class="copy"><code data-bind="stratum_v1"></code> <button type="button" data-copy>Copy</button></dd>
-          </div>
-          <div data-if="stratum_v2">
-            <dt>Stratum V2</dt>
-            <dd class="copy"><code data-bind="stratum_v2"></code> <button type="button" data-copy>Copy</button></dd>
-          </div>
-        </dl>
       </article>
     </template>
   </section>
@@ -154,12 +154,12 @@
   <section class="card">
     <h2>Stratum V2 authority key</h2>
     <p class="muted">Pin this key in your miner to trust the pool's V2 certificate. The V2 URLs above carry it already.</p>
-    <p class="muted">A change of key is announced here, with the new key and the day it takes over, ahead of the switch. Keep the current key until then: a V2 device pinned to the new key cannot connect before the switch, and one pinned to the old key cannot connect after it, until you enter the new key or the new V2 URL. Stratum V1 devices are not affected.</p>
     <p class="copy"><code class="key" data-bind="authority_key"></code> <button type="button" data-copy>Copy</button></p>
     <div data-if="next_authority_key" hidden>
       <p>On <strong data-bind="next_authority_key.switch_on"></strong> (UTC) the pool switches to a new key:</p>
       <p class="copy"><code class="key" data-bind="next_authority_key.key"></code> <button type="button" data-copy>Copy</button></p>
     </div>
+    <p class="muted">A change of key is announced here, with the new key and the day it takes over, ahead of the switch. Keep the current key until then: a V2 device pinned to the new key cannot connect before the switch, and one pinned to the old key cannot connect after it, until you enter the new key or the new V2 URL. Stratum V1 devices are not affected.</p>
   </section>
 </div>
 <!--#include about.html -->
