@@ -1,7 +1,9 @@
-// The fleet page, fleet.html: reads the fleet its address names, or the saved fleet this browser opened last,
-// fills the page from its resource and then its stream, and starts its chart and blocks. A lookup saves a fleet
-// for "My fleet"; the page keeps each saved fleet's label and each device's name, which the worker page shows:
-// the pool never sends a worker's name with the worker. A fleet opened from a link is not saved unless asked.
+// The fleet page, fleet.html: reads the fleet its address names, fills the page from its resource and then its
+// stream, and starts its chart and blocks. Without a fleet in its address, it shows "My fleets", a summary of the
+// fleets this browser saved, when there are two or more, and opens the one when there is one. A lookup saves a
+// fleet for "My fleet"; the page keeps each saved fleet's label and each device's name, which the worker page
+// shows: the pool never sends a worker's name with the worker. A fleet opened from a link is not saved unless
+// asked.
 
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
@@ -30,18 +32,24 @@ function label(resource, fleet) {
   return resource.private ? `${name} · private` : name;
 }
 
-// The page's head: the saved fleets' tabs, with two or more, the title, and "Forget" or "Save to my fleets".
-function head(resource, fleet) {
-  const saved = store.fleets();
-  const isSaved = saved.some((entry) => entry.handle === fleet);
-  const fleets = saved.map((entry) => ({
+// The saved fleets' tabs, with two or more: "All fleets", then each saved fleet in the order it was saved. The
+// one `fleet` names is marked, or "All fleets" on the summary, where `fleet` is null.
+function tabs(fleet) {
+  const fleets = store.fleets().map((entry) => ({
     handle: entry.handle,
     label: entry.label || entry.handle.slice(0, 6),
     current: entry.handle === fleet ? "current" : null,
   }));
-  const tabs = document.getElementById("fleets");
-  bind(tabs, { many: fleets.length > 1, fleets });
-  tabs.querySelector("a.current")?.setAttribute("aria-current", "page");
+  const nav = document.getElementById("fleets");
+  bind(nav, { many: fleets.length > 1, all: fleet === null ? "current" : null, fleets });
+  for (const link of nav.querySelectorAll("a")) link.removeAttribute("aria-current");
+  nav.querySelector("a.current")?.setAttribute("aria-current", "page");
+}
+
+// The page's head: the tabs, the title, and "Forget" or "Save to my fleets".
+function head(resource, fleet) {
+  const isSaved = store.saved(fleet);
+  tabs(fleet);
   bind(document.getElementById("fleet-title"), { saved: isSaved });
   bind(document.getElementById("fleet-head"), { ...resource, saved: isSaved });
   myFleet();
@@ -49,8 +57,8 @@ function head(resource, fleet) {
 
 async function open(fleet) {
   const resource = await api.get(`/fleets/${fleet}`);
-  // A fleet a lookup saved moves first, its label set; one opened from a link is shown, not saved.
-  store.touchFleet(fleet, label(resource, fleet));
+  // A saved fleet gets its label, in its place among the tabs; one opened from a link is shown, not saved.
+  store.labelFleet(fleet, label(resource, fleet));
 
   // The resource, then each stream event: the same figures, without the fleet's handle and address. The
   // devices this browser forgot are left out of the table, and a note under it says how many. A row that
@@ -91,12 +99,13 @@ async function open(fleet) {
     store.addFleet(fleet, label(resource, fleet));
     head(resource, fleet);
   });
-  // "Forget" removes this fleet alone and opens the next saved one, or the overview when none is left, out of
-  // the tab's history too, so Back cannot show the forgotten fleet as saved.
+  // "Forget" removes this fleet alone and opens the summary while two or more fleets remain, the one left when
+  // one does, or the overview when none is left, out of the tab's history too, so Back cannot show the forgotten
+  // fleet as saved.
   document.getElementById("forget").addEventListener("click", () => {
     store.removeFleet(fleet);
-    const next = store.fleets()[0];
-    location.replace(next ? `/fleet.html#${next.handle}` : "/");
+    const left = store.fleets();
+    location.replace(left.length > 1 ? "/fleet.html" : left.length === 1 ? `/fleet.html#${left[0].handle}` : "/");
   });
 
   attachChart(document.getElementById("chart"), `/fleets/${fleet}/series`);
@@ -104,10 +113,76 @@ async function open(fleet) {
   api.stream(`/fleets/${fleet}/events`, "fleet", draw);
 }
 
+// One saved fleet's figures for the summary, from its fleet resource: its workers online and its 10-minute
+// hashrate, summed over its pools, "–" while any pool's window is still filling, and the best of its pools' best
+// shares. A fleet with no worker online is greyed.
+function figures(resource) {
+  const pools = resource.pools;
+  const online = pools.reduce((sum, p) => sum + p.online, 0);
+  const total = pools.reduce((sum, p) => sum + p.total, 0);
+  const windows = pools.map((p) => p.hash_rate["10m"]);
+  const bests = pools.map((p) => p.best_share).filter((best) => best !== null);
+  return {
+    workers: `${online} of ${total} online`,
+    hash_rate: pools.length
+      ? { hash_rate: windows.reduce((sum, w) => sum + w.hash_rate, 0), estimating: windows.some((w) => w.estimating) }
+      : null,
+    best_share: bests.length ? Math.max(...bests) : null,
+    status: online === 0 ? "offline" : null,
+  };
+}
+
+// "My fleets": the saved fleets in their order, each read from its fleet resource at once and again every 30 s,
+// with no stream, since a client address may hold only a few. Each read also sets the fleet's label, in place.
+// A read that fails keeps the row's last figures; a fleet the pool does not know reads "not found".
+const SUMMARY_EVERY_MS = 30_000;
+function summary() {
+  const read = new Map();
+  const draw = () => {
+    tabs(null);
+    const fleets = store.fleets().map((entry) => ({
+      handle: entry.handle,
+      label: entry.label || entry.handle.slice(0, 6),
+      workers: null,
+      hash_rate: null,
+      best_share: null,
+      status: null,
+      ...read.get(entry.handle),
+    }));
+    bind(document.getElementById("summary"), { fleets });
+  };
+  const refresh = async () => {
+    const saved = store.fleets();
+    const answers = await Promise.allSettled(saved.map((entry) => api.get(`/fleets/${entry.handle}`)));
+    answers.forEach((answer, i) => {
+      const fleet = saved[i].handle;
+      if (answer.status === "fulfilled") {
+        read.set(fleet, figures(answer.value));
+        store.labelFleet(fleet, label(answer.value, fleet));
+      } else if (answer.reason instanceof api.ApiError && answer.reason.code === "not_found") {
+        read.set(fleet, { workers: "not found", hash_rate: null, best_share: null, status: "offline" });
+      }
+    });
+    draw();
+  };
+  draw();
+  state(page, "fleets");
+  refresh();
+  setInterval(refresh, SUMMARY_EVERY_MS);
+  // Back from a fleet page can show this page from the browser's cache, without running this script again.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) refresh();
+  });
+}
+
 reloadOnHandleChange();
-// fleet.html alone opens the saved fleet opened last, under its own address, so it can be bookmarked or shared.
-const fleet = location.hash ? handle() : store.fleets()[0]?.handle;
-if (!fleet || !/^[a-z2-7]{16}$/.test(fleet)) {
+// fleet.html alone shows the summary with two or more saved fleets, and opens the one saved fleet under its own
+// address, so it can be bookmarked or shared.
+const saved = store.fleets();
+const fleet = location.hash ? handle() : saved.length === 1 ? saved[0].handle : null;
+if (!location.hash && saved.length > 1) {
+  summary();
+} else if (!fleet || !/^[a-z2-7]{16}$/.test(fleet)) {
   state(page, location.hash ? "not-found" : "none");
 } else {
   if (!location.hash) history.replaceState(null, "", `#${fleet}`);

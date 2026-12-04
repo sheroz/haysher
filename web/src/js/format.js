@@ -79,6 +79,10 @@ export function difficulty(value) {
   return prefix ? `${number.toFixed(2)} ${prefix}` : number.toFixed(2);
 }
 
+// A number as configured, unrounded and without thousands separators, in the form a miner types it: 8192,
+// 1000000, 0.000001.
+export const exact = (value) => String(value);
+
 // The height of the block being mined on the tip at `tipHeight`: the next one.
 export const mining = (tipHeight) => tipHeight + 1;
 

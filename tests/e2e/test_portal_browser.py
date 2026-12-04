@@ -1,7 +1,8 @@
 """The portal's pages in a browser: headless Chrome, driven
 through Playwright on the host's own install, opens the pages the binary serves against a regtest pool. The
 lookup opens a fleet with no username, address, worker name, or password in any URL, and shows its refusals;
-the fleet and worker pages fill, take live events, and draw their charts, the worker page with no address and
+the saved fleets' tabs keep their order, and the fleet page alone lists the saved fleets; the fleet and worker
+pages fill, take live events, and draw their charts, the worker page with no address and
 no name; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
 applies: the health notice warns of an outage and says when the status is unknown, a solo pool shows no Balance
 link and no Payouts card, and the overview says the pool's details are unavailable without hiding its intro. No
@@ -23,6 +24,7 @@ from wait import wait_until
 PHONE = {"width": 390, "height": 844}
 # A fleet password: 8 characters or more.
 PASSWORD = "garage-pass-1"
+SECOND_PASSWORD = "shed-pass-22"
 # How long a page may take to show what the pool sends, its live events included.
 SHOWN_MS = 10_000
 # A pool without [group] answers its group resources 404: the stats page reads them to show the pool's own
@@ -140,8 +142,11 @@ def lookup(pool, username, password=""):
 def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cluster, session):
     address = regtest_cluster.miner_address(0)
     pool.portal.secrets.append(PASSWORD)
-    Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
-    Sv1Miner(pool.solo_v1_port, f"{address}.garage", password=PASSWORD)
+    pool.portal.secrets.append(SECOND_PASSWORD)
+    kitchen = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
+    garage = Sv1Miner(pool.solo_v1_port, f"{address}.garage", password=PASSWORD)
+    for miner in (kitchen, garage):
+        assert miner.submit(miner.share()) is True
     open_fleet, private_fleet = lookup(pool, f"{address}.kitchen"), lookup(pool, f"{address}.garage", PASSWORD)
     assert open_fleet != private_fleet
     browsing = session(pool)
@@ -158,13 +163,68 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
         ready(page)
         expect(page.locator("#live")).to_contain_text(device, timeout=SHOWN_MS)
         expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
-    # The second lookup kept the first fleet: a tab each, by shortened address, the private one marked.
+    # The second lookup saved its fleet first and kept the first one: All fleets, then a tab each, by shortened
+    # address, the private one shown.
+    open_tab = f"{address[:6]}…{address[-4:]}"
+    private_tab = f"{open_tab} · private"
+    order = ["All fleets", private_tab, open_tab]
     tabs = page.locator("#fleets a")
-    expect(tabs).to_have_count(2)
-    expect(tabs.nth(0)).to_have_text(f"{address[:6]}…{address[-4:]} · private")
+    expect(tabs).to_have_text(order)
+    expect(tabs.nth(1)).to_have_attribute("aria-current", "page")
+    # Opening the open fleet by its tab, or looking it up again, moves no tab.
+    tabs.nth(2).click()
+    expect(tabs.nth(2)).to_have_attribute("aria-current", "page", timeout=SHOWN_MS)
+    expect(tabs).to_have_text(order)
+    page.goto(browsing.base + "/")
+    page.fill("input[name=username]", f"{address}.kitchen")
+    page.click("#lookup-form button")
+    page.wait_for_url(f"**/fleet.html#{open_fleet}", timeout=SHOWN_MS)
+    ready(page)
+    expect(tabs).to_have_text(order)
+
+    # The fleet page alone lists the saved fleets in that order, All fleets marked, each linking to its fleet:
+    # a worker online each, connected under 10 minutes, so with no hashrate yet.
+    page.goto(browsing.base + "/fleet.html")
+    summary = page.locator("[data-state=fleets]")
+    expect(summary.locator("h1")).to_have_text("My fleets", timeout=SHOWN_MS)
+    expect(tabs).to_have_text(order)
     expect(tabs.nth(0)).to_have_attribute("aria-current", "page")
-    expect(tabs.nth(1)).to_have_text(f"{address[:6]}…{address[-4:]}")
-    # Forget removes the fleet shown alone, and opens the other.
+    rows = summary.locator("tbody tr")
+    expect(rows).to_have_count(2)
+    for row, fleet, tab in [(rows.nth(0), private_fleet, private_tab), (rows.nth(1), open_fleet, open_tab)]:
+        expect(row.locator("a")).to_have_text(tab)
+        expect(row.locator("a")).to_have_attribute("href", f"/fleet.html#{fleet}")
+        expect(row.locator("td").nth(1)).to_have_text("1 of 1 online", timeout=SHOWN_MS)
+        expect(row.locator("td").nth(2)).to_have_text("–")
+        expect(row).not_to_have_class(re.compile("offline"))
+    # A fleet with no worker online is greyed.
+    kitchen.client.close()
+    wait_until(
+        lambda: pool.portal.api(f"/api/v1/fleets/{open_fleet}").json["pools"][0]["online"] == 0,
+        10,
+        "the open fleet's worker offline",
+    )
+    page.reload()
+    expect(rows.nth(1).locator("td").nth(1)).to_have_text("0 of 1 online", timeout=SHOWN_MS)
+    expect(rows.nth(1)).to_have_class(re.compile("offline"))
+    expect(rows.nth(0)).not_to_have_class(re.compile("offline"))
+
+    # A fleet saved with "Save to my fleets" goes first. Forget on it opens the summary of the two left.
+    Sv1Miner(pool.solo_v1_port, f"{address}.shed", password=SECOND_PASSWORD)
+    third = lookup(pool, f"{address}.shed", SECOND_PASSWORD)
+    page.goto(browsing.base + f"/fleet.html#{third}")
+    ready(page)
+    page.click("#save")
+    expect(tabs).to_have_text(["All fleets", private_tab, private_tab, open_tab])
+    expect(tabs.nth(1)).to_have_attribute("aria-current", "page")
+    page.click("#forget")
+    page.wait_for_url("**/fleet.html", timeout=SHOWN_MS)
+    expect(summary.locator("h1")).to_be_visible(timeout=SHOWN_MS)
+    expect(rows).to_have_count(2)
+    expect(rows.nth(0).locator("a")).to_have_attribute("href", f"/fleet.html#{private_fleet}")
+    # Forget on one of two opens the other, with no tabs.
+    rows.nth(0).locator("a").click()
+    ready(page)
     page.click("#forget")
     page.wait_for_url(f"**/fleet.html#{open_fleet}", timeout=SHOWN_MS)
     ready(page)
@@ -177,7 +237,7 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
         page.click("#lookup-form button")
         expect(page.locator(f"#lookup-answer [data-if={refusal}]")).to_be_visible(timeout=SHOWN_MS)
     for url in browsing.urls:
-        for secret in (address.lower(), "kitchen", "garage", "nobody", PASSWORD):
+        for secret in (address.lower(), "kitchen", "garage", "shed", "nobody", PASSWORD, SECOND_PASSWORD):
             assert secret not in url.lower(), url
     browsing.check((400, "/api/v1/lookup"), (404, "/api/v1/lookup"))
 
@@ -266,6 +326,24 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     page = browsing.open("/")
     ready(page)
     expect(page.locator("main")).to_contain_text(f"127.0.0.1:{pool.solo_v1_port}")
+    # Headings in sentence case, the pool's name keeping its capital.
+    expect(page.locator("section.card:has(#lookup-form) h2")).to_have_text("Look up")
+    expect(page.locator("article.card h2").first).to_have_text("Solo setup", use_inner_text=True)
+    # The share difficulty floor and ceiling, as configured, in a form d=N takes: 1000000, not 1,000,000 or 1.00 M.
+    floor, ceiling = (repr(pool.config["vardiff"][bound]).removesuffix(".0") for bound in ("floor", "ceiling"))
+    expect(page.locator("#share-difficulty")).to_contain_text(
+        f"The pool's floor is currently {floor} and its ceiling {ceiling}."
+    )
+    # A long value keeps its Copy button beside it, level with its first line, at phone and desktop width.
+    for viewport in (PHONE, {"width": 1280, "height": 900}):
+        page.set_viewport_size(viewport)
+        v2 = page.locator("article.card dd.copy").nth(1)
+        code, button = v2.locator("code").bounding_box(), v2.locator("button").bounding_box()
+        assert button["x"] >= code["x"] + code["width"], (viewport, code, button)
+        assert button["y"] < code["y"] + code["height"] and code["y"] < button["y"] + button["height"], (
+            viewport, code, button,
+        )
+    page.set_viewport_size(PHONE)
     # The round's figures are on the stats page, not the overview.
     expect(page.locator("#round")).to_have_count(0)
     expect(notice(page)).to_have_count(0)
@@ -279,9 +357,9 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     expect(card).to_contain_text("ago, block")
     expect(card.locator("a[href='/blocks.html']:visible")).to_have_text("1")
     expect(card).not_to_contain_text("reporting", use_inner_text=True)
-    # One Best Shares card: this round's list by default, the last 24 hours' one press away, and remembered.
+    # One Best shares card: this round's list by default, the last 24 hours' one press away, and remembered.
     card = page.locator("#best-shares")
-    expect(card.locator("h2")).to_have_text("Best Shares")
+    expect(card.locator("h2")).to_have_text("Best shares")
     expect(card.locator("button[data-list=round]")).to_have_attribute("aria-pressed", "true")
     expect(card.locator("div[data-list=last_24h]")).to_be_hidden()
     card.locator("button[data-list=last_24h]").click()

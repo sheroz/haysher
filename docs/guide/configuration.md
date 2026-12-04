@@ -333,7 +333,8 @@ The share difficulty each connection is held to, adjusted to aim at one share pe
 | `ceiling` | number | required | The highest. At least `floor`. |
 | `share_interval_secs` | seconds | required | The time between shares the difficulty aims at. |
 
-[config/mainnet.toml](../../config/mainnet.toml) keeps the floor at 1; a floor below 1 is accepted.
+[config/mainnet.toml](../../config/mainnet.toml) keeps the floor at 1; a floor below 1 is accepted. The
+overview's miner settings give miners the floor and ceiling, from the pool resource's `share_difficulty` ([API](api.md)).
 
 ## `[telemetry]`
 

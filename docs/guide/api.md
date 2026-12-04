@@ -163,6 +163,7 @@ refreshes.
   "chain": { "tip_height": 967926, "network_difficulty": 1.27e14 },
   "authority_key": "<base58check key>",
   "next_authority_key": null,
+  "share_difficulty": { "floor": 1.0, "ceiling": 1000000.0 },
   "pools": [
     {
       "id": "solo",
@@ -247,6 +248,10 @@ refreshes.
 * `next_authority_key` is `null` unless the operator has announced a new authority key:
   `{ "key": "<base58check key>", "switch_on": "YYYY-MM-DD" }`, the key V2 miners pin from that day, in UTC.
   Until then they keep `authority_key`: a miner pinned to the new key is refused before that day.
+* `share_difficulty` is the range every V1 and V2 session's share difficulty is held within, `[vardiff]`
+  `floor` and `ceiling`. A session starts at its hint, clamped to the range: a V1 device's `d=N` in its
+  password or `mining.suggest_difficulty`, or a V2 channel's nominal hashrate. Without one, it starts at the
+  floor.
 * `round_best_share` is the best share any worker reached this round, since this instance's last block, as
   `GET /api/v1/stats` lists the round; `null` before one.
 * `round` is where the round starts, as `GET /api/v1/stats` gives it (section 2.12).

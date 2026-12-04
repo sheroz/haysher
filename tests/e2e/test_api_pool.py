@@ -26,7 +26,7 @@ def test_every_field_in_its_units(pool, regtest_cluster):
     body = pool_of(pool, "pool.example")
     assert set(body) == {
         "network", "version", "started_at", "uptime_secs", "outage", "chain", "authority_key",
-        "next_authority_key", "pools",
+        "next_authority_key", "share_difficulty", "pools",
         "reward", "accounting", "payouts", "blocks_found", "round_best_share", "round",
     }
     assert body["network"] == "regtest"
@@ -40,6 +40,8 @@ def test_every_field_in_its_units(pool, regtest_cluster):
     key = pool.authority_key()
     assert body["authority_key"] == key
     assert body["next_authority_key"] is None, "no rotation announced"
+    vardiff = pool.config["vardiff"]
+    assert body["share_difficulty"] == {"floor": vardiff["floor"], "ceiling": vardiff["ceiling"]}
     fees = [
         {"name": "operator", "portion": {"ppm": 9_000}},
         {"name": "partner", "portion": {"ppm": 6_000}},

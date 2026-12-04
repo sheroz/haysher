@@ -128,9 +128,11 @@ button:disabled { opacity: 0.6; cursor: wait; }
 /* A button that looks and points like a link. */
 button.link { padding: 0; background: none; color: var(--accent); text-decoration: underline; }
 
-/* A value with its copy button; the value wraps, the button keeps its size. */
-.copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.copy code { min-width: 0; }
+/* A value with its copy button: a long value wraps within its own column, and the button keeps its size and
+   stays beside the value's first line. */
+.copy { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 0.5rem; }
+.copy code { flex: 0 1 auto; min-width: 0; }
+.copy button { flex: none; }
 .copy button, .tabs button, .tabs a {
   padding: 0.25rem 0.75rem;
   font-size: 0.875rem;
@@ -142,6 +144,8 @@ button.link { padding: 0; background: none; color: var(--accent); text-decoratio
 
 /* A row of tabs: buttons that pick what a card shows, or links between pages, such as the saved fleets. */
 .tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
+/* The fleet page's saved fleets sit in a span after "All fleets", laid out as tabs of the row. */
+.tabs > span { display: contents; }
 .tabs a { border-radius: var(--radius); text-decoration: none; }
 .tabs button[aria-pressed="true"], .tabs a.current {
   background: var(--accent);
@@ -153,6 +157,8 @@ button.link { padding: 0; background: none; color: var(--accent); text-decoratio
 .online { color: var(--good); }
 .idle { color: var(--warn); }
 .offline { color: var(--muted); }
+/* A greyed row's link, such as a saved fleet with no worker online, is greyed with it. */
+tr.offline a { color: inherit; }
 .outage {
   border: 1px solid var(--warn);
   border-radius: var(--radius);

@@ -44,7 +44,8 @@ function lookup() {
     bind(answer, {});
     try {
       const { fleet } = await api.lookup(form.elements.username.value.trim(), form.elements.password.value);
-      // A lookup saves the fleet it opens, beside any saved before; a fleet opened from a link saves nothing.
+      // A lookup saves the fleet it opens first, beside any saved before, and leaves a saved one in its place; a
+      // fleet opened from a link saves nothing.
       store.addFleet(fleet);
       location.assign(`/fleet.html#${fleet}`);
     } catch (e) {

@@ -25,6 +25,13 @@ pub struct NextAuthorityKey {
     pub switch_on: String,
 }
 
+/// The share difficulty every V1 and V2 session is held within, whatever its hint (`[vardiff]`).
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ShareDifficulty {
+    pub floor: f64,
+    pub ceiling: f64,
+}
+
 /// The pool resource.
 #[derive(Debug, Serialize)]
 pub struct Overview {
@@ -40,6 +47,7 @@ pub struct Overview {
     pub authority_key: String,
     /// The key it changes to, and when; None unless a rotation is announced.
     pub next_authority_key: Option<NextAuthorityKey>,
+    pub share_difficulty: ShareDifficulty,
     /// The configured pools, in config order.
     pub pools: Vec<PoolSetup>,
     pub reward: Reward,
@@ -260,6 +268,7 @@ impl Portal {
             chain: chain.as_ref().map(Chain::of),
             authority_key: self.authority_key.clone(),
             next_authority_key: self.next_authority_key.clone(),
+            share_difficulty: self.share_difficulty,
             pools,
             reward: Reward {
                 miner: miner(self.fees.iter().map(|fee| &fee.portion)),
