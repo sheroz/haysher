@@ -48,7 +48,7 @@ pub struct Block {
 
 impl Block {
     /// `block`, its maturity counted from `tip`, the current tip's height.
-    fn new(block: Listed, tip: Option<i64>) -> Self {
+    pub(super) fn new(block: Listed, tip: Option<i64>) -> Self {
         let blocks_to_maturity = match (block.status, tip) {
             (Status::ConfirmedImmature | Status::Mature, Some(tip)) => {
                 // Mature with more than COINBASE_MATURITY confirmations, as the lifecycle task counts.

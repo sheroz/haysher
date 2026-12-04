@@ -91,7 +91,11 @@ impl Portal {
         let username = username
             .split_once('+')
             .map_or(username, |(identity, _)| identity);
-        let username = username::parse(username, self.network)
+        let accepted = username::Accepted {
+            network: self.network,
+            mainnet: self.mainnet_addresses,
+        };
+        let username = username::parse(username, accepted)
             .and_then(|username| username.with_password(password))
             .map_err(|_| Refusal::Invalid)?;
         if username.worker.is_empty() {

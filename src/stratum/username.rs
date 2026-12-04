@@ -13,9 +13,30 @@ const MAX_WORKER_LEN: usize = 64;
 /// The fewest characters a fleet secret takes.
 pub const MIN_SECRET_LEN: usize = 8;
 
+/// The addresses a username may name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Accepted {
+    /// The configured network, whose addresses every pool takes.
+    pub network: Network,
+    /// On a test chain, mainnet's too (`[test_chain] mainnet_addresses`). An address pays its output script,
+    /// which is the same on every network, so a tester keeps the username they mine with. Every address is
+    /// then read in its mainnet form, so either form of one script names one fleet.
+    pub mainnet: bool,
+}
+
+impl From<Network> for Accepted {
+    fn from(network: Network) -> Self {
+        Accepted {
+            network,
+            mainnet: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Username {
-    /// The payout address, checked against the configured network.
+    /// The payout address, checked against the configured network, and in its mainnet form where mainnet's
+    /// are accepted.
     pub address: Address,
     /// Everything after the first dot, up to the secret or the options; empty when the username is the
     /// address alone.
@@ -33,12 +54,15 @@ pub struct Username {
 pub struct Secret(String);
 
 impl Secret {
-    /// The secret a V1 password carries, once its comma-separated `d=N` hints are taken out: none
-    /// when what is left is empty, `x`, or shorter than [`MIN_SECRET_LEN`], as most firmware ships it.
+    /// The secret a V1 password carries, once its comma-separated `d=N` and `fixed-d=N` options are taken out:
+    /// none when what is left is empty, `x`, or shorter than [`MIN_SECRET_LEN`], as most firmware ships it.
     pub fn from_password(password: &str) -> Option<Secret> {
         let rest: Vec<&str> = password
             .split(',')
-            .filter(|part| !part.trim().starts_with("d="))
+            .filter(|part| {
+                let part = part.trim();
+                !(part.starts_with("d=") || part.starts_with("fixed-d="))
+            })
             .collect();
         let rest = rest.join(",");
         let rest = rest.trim();
@@ -90,7 +114,9 @@ pub enum UsernameError {
     TwoSecrets,
 }
 
-pub fn parse(username: &str, network: Network) -> Result<Username, UsernameError> {
+pub fn parse(username: &str, accepted: impl Into<Accepted>) -> Result<Username, UsernameError> {
+    let accepted = accepted.into();
+    let network = accepted.network;
     // Neither an address nor a worker name holds '+', and a part such as 12.5 holds a dot, so the options are
     // cut off before the address and worker are split. The secret, before them, holds no '+' either.
     let (username, options) = match username.split_once('+') {
@@ -107,9 +133,19 @@ pub fn parse(username: &str, network: Network) -> Result<Username, UsernameError
     };
     let (address, worker) = username.split_once('.').unwrap_or((username, ""));
     let address: Address<NetworkUnchecked> = address.parse().map_err(|_| UsernameError::Address)?;
-    let address = address
-        .require_network(network.bitcoin())
-        .map_err(|_| UsernameError::Network(network.chain()))?;
+    let mainnet = bitcoin::Network::Bitcoin;
+    let address = if accepted.mainnet && address.is_valid_for_network(mainnet) {
+        address.assume_checked()
+    } else {
+        let address = address
+            .require_network(network.bitcoin())
+            .map_err(|_| UsernameError::Network(network.chain()))?;
+        match accepted.mainnet {
+            true => Address::from_script(&address.script_pubkey(), mainnet)
+                .map_err(|_| UsernameError::Address)?,
+            false => address,
+        }
+    };
     let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
     if worker.len() > MAX_WORKER_LEN || !worker.chars().all(valid) {
         return Err(UsernameError::Worker);
@@ -224,6 +260,43 @@ mod tests {
         let dotted = parse(&format!("{regtest}.rack.1"), Network::Regtest).unwrap();
         assert_eq!(dotted.worker, "rack.1");
         assert_eq!(parse(&regtest, Network::Regtest).unwrap().worker, "");
+    }
+
+    #[test]
+    fn a_test_chain_takes_mainnet_addresses_in_their_mainnet_form() {
+        let mainnet = address("mainnet");
+        let test_chain = Accepted {
+            network: Network::Regtest,
+            mainnet: true,
+        };
+        let parsed = parse(&format!("{mainnet}.bitaxe"), test_chain).unwrap();
+        assert_eq!(parsed.address.to_string(), mainnet);
+        assert_eq!(
+            parse(&format!("{mainnet}.bitaxe"), Network::Regtest),
+            Err(UsernameError::Network("regtest")),
+            "not without mainnet_addresses"
+        );
+
+        // A regtest address reads as the mainnet address of its script, so either form names one fleet.
+        let regtest = address("regtest");
+        let read = parse(&format!("{regtest}.bitaxe"), test_chain).unwrap();
+        assert!(read.address.to_string().starts_with("bc1"));
+        assert_eq!(
+            read.address.script_pubkey(),
+            parse(&regtest, Network::Regtest)
+                .unwrap()
+                .address
+                .script_pubkey()
+        );
+        let again = parse(&format!("{}.bitaxe", read.address), test_chain).unwrap();
+        assert_eq!(again, read);
+
+        // Testnet's are still refused.
+        let testnet = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+        assert_eq!(
+            parse(&format!("{testnet}.bitaxe"), test_chain),
+            Err(UsernameError::Network("regtest"))
+        );
     }
 
     #[test]
@@ -351,11 +424,24 @@ mod tests {
     #[test]
     fn a_v1_password_carries_a_secret_without_its_hints() {
         let secret = |password: &str| Secret::from_password(password).map(|s| s.0);
-        for none in ["", "x", "1234567", "d=512", "x,d=512", " , d=0.5"] {
+        for none in [
+            "",
+            "x",
+            "1234567",
+            "d=512",
+            "x,d=512",
+            " , d=0.5",
+            "fixed-d=10000",
+            "x, fixed-d=1e4",
+        ] {
             assert_eq!(secret(none), None, "{none:?}");
         }
         assert_eq!(secret("12345678"), Some("12345678".into()));
         assert_eq!(secret("garage-pass,d=512"), Some("garage-pass".into()));
+        assert_eq!(
+            secret("garage-pass,fixed-d=10000"),
+            Some("garage-pass".into())
+        );
         assert_eq!(secret("d=512, my+fleet+pass"), Some("my+fleet+pass".into()));
 
         let regtest = address("regtest");

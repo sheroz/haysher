@@ -196,7 +196,12 @@ impl Portal {
                 // Counts take every device the fleet ever had in the pool, shown or not.
                 let every = || fleet.devices.iter().filter(|d| d.pool() == pool);
                 let rate = |f: fn(&Device) -> Rate| Rate::sum(devices.iter().map(|(d, _)| f(d)));
-                let day = rate(|d| d.windows.day);
+                let rates = Rates {
+                    minute: rate(Device::minute_rate),
+                    ten_minutes: rate(Device::rate),
+                    hour: rate(|d| d.windows.hour),
+                    day: rate(|d| d.windows.day),
+                };
                 let best_share = devices
                     .iter()
                     .map(|(d, _)| d.best_share())
@@ -209,12 +214,7 @@ impl Portal {
                         .filter(|(_, status)| *status == Status::Online)
                         .count(),
                     total: devices.len(),
-                    hash_rate: Rates {
-                        minute: rate(Device::minute_rate),
-                        ten_minutes: rate(Device::rate),
-                        hour: rate(|d| d.windows.hour),
-                        day,
-                    },
+                    hash_rate: rates,
                     best_share,
                     accepted: every().map(Device::accepted).sum(),
                     rejected: every().map(Device::rejected).sum(),
@@ -222,7 +222,7 @@ impl Portal {
                     blocks: every().map(|d| d.blocks).sum(),
                     solo: Solo::of(
                         self.configured(pool).map(|pool| &**pool),
-                        day,
+                        &rates,
                         best_share,
                         chain.as_ref(),
                     ),

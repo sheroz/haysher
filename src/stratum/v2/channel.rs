@@ -172,7 +172,7 @@ impl Channel {
         now: Instant,
     ) -> Result<(Channel, MiningOwned), Refusal> {
         let refuse = |error_code, reason: String| Refusal { error_code, reason };
-        let username = username::parse(&open.user_identity, context.network)
+        let username = username::parse(&open.user_identity, context.addresses)
             .map_err(|e| refuse(ERROR_CODE_OPEN_MINING_CHANNEL_UNKNOWN_USER, e.to_string()))?;
         if open.kind == Kind::Extended
             && usize::from(open.min_extranonce_size) > MINER_EXTRANONCE_LEN
@@ -569,7 +569,7 @@ mod tests {
         /// The regtest config's solo pool.
         solo: Arc<Pool>,
         template: Template,
-        _blocks: mpsc::UnboundedReceiver<FoundBlock>,
+        blocks: mpsc::UnboundedReceiver<FoundBlock>,
     }
 
     /// A store of the fixture's own, for the fleet rows channels write.
@@ -617,7 +617,9 @@ mod tests {
         let store = store();
         let pools = config.pools.clone();
         let context = Context {
-            network: config.network,
+            addresses: config.network.into(),
+            test_chain: false,
+            admission: crate::stratum::admission::Admission::new(config.admission.clone()),
             vardiff: config::Vardiff {
                 floor,
                 ceiling,
@@ -651,15 +653,18 @@ mod tests {
             context,
             solo: pools[0].clone(),
             template,
-            _blocks: receiver,
+            blocks: receiver,
         }
     }
 
     /// A username on the test config's pool wallet address, standing in for a miner's.
     fn user(fixture: &Fixture) -> String {
         let context = &fixture.context;
-        let address =
-            bitcoin::Address::from_script(&context.pool_wallet, context.network.bitcoin()).unwrap();
+        let address = bitcoin::Address::from_script(
+            &context.pool_wallet,
+            context.addresses.network.bitcoin(),
+        )
+        .unwrap();
         format!("{address}.rig")
     }
 
@@ -1059,6 +1064,54 @@ mod tests {
             submit(&fixture, &mut channel, &only_easy, Instant::now())
                 .await
                 .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_block_that_misses_the_share_target_is_submitted_and_credited() {
+        // A share target far harder than regtest's block target, as on a test chain whose blocks are easier
+        // than its shares.
+        let mut fixture = fixture(1.0, 1.0);
+        let mut channel = opened(&fixture, Kind::Extended);
+        channel.issue(&fixture.context, &fixture.template, 0, false);
+        let target = channel.assigned().0;
+        let block = grind(
+            &channel,
+            [5; 8],
+            0,
+            |c| c.is_block && !c.meets_target,
+            target,
+        );
+
+        assert!(
+            submit(&fixture, &mut channel, &block, Instant::now())
+                .await
+                .is_ok()
+        );
+        let found = fixture
+            .blocks
+            .try_recv()
+            .expect("the block reached the submitter");
+        assert_eq!(found.height, fixture.template.block.height);
+        assert_eq!(
+            fixture
+                .context
+                .telemetry
+                .unflushed(channel.worker.handle, 0),
+            (1, 0)
+        );
+
+        // A share that is no block still answers to the share target.
+        let low = grind(
+            &channel,
+            [6; 8],
+            0,
+            |c| !c.is_block && !c.meets_target,
+            target,
+        );
+        assert_eq!(
+            submit(&fixture, &mut channel, &low, Instant::now()).await,
+            Err(ERROR_CODE_SUBMIT_SHARES_DIFFICULTY_TOO_LOW)
         );
     }
 

@@ -56,18 +56,25 @@ class ShareGenerator:
 
     def share(self, notify, difficulty, meets=True, version_bits=0):
         """Submit params after the username for a share on `notify` that meets `difficulty`'s target and is
-        not a block, or that misses the target."""
+        not a block, or that misses the target and is no block either."""
         goal, block = target(difficulty), network_target(notify[6])
         if meets:
             assert goal > block, f"every share at difficulty {difficulty} is a block"
             return self._grind(notify, block, goal, version_bits)[0]
-        return self._grind(notify, goal, 2**256, version_bits)[0]
+        return self._grind(notify, max(goal, block), 2**256, version_bits)[0]
 
     def block(self, notify, difficulty, version_bits=0):
         """A share on `notify` that meets `difficulty`'s target and is also a block: its submit params, and
         the block's hash in display order."""
         goal, block = target(difficulty), network_target(notify[6])
         return self._grind(notify, -1, min(goal, block), version_bits)
+
+    def block_below(self, notify, difficulty, version_bits=0):
+        """A block on `notify` that misses `difficulty`'s target, which must be harder than the block target:
+        its submit params, and the block's hash in display order."""
+        goal, block = target(difficulty), network_target(notify[6])
+        assert goal < block, f"every block meets difficulty {difficulty}"
+        return self._grind(notify, goal, block, version_bits)
 
     def _grind(self, notify, above, up_to, version_bits):
         """The params and hash of the first header whose hash value v has above < v <= up_to."""

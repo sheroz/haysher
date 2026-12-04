@@ -110,13 +110,18 @@ pytest with two workers. `E2E_PYTHON` names the Python that makes `.venv` where 
 | `tests/e2e/run.sh tests/e2e/test_reports.py` | One file's tests alone |
 | `tests/e2e/run.sh tests/e2e/<file>::<test>` | One test alone |
 | `tests/e2e/run.sh -m load` | A marked group in place of the default run |
-| `E2E_JOBS=2 tests/e2e/run.sh` | The default run, with cargo building on 2 jobs, for a host that runs hot |
+| `E2E_JOBS=2 tests/e2e/run.sh` | The default run, with cargo and the fixed-target node building on 2 jobs, for a host that runs hot |
 
 * CI does not run the suite: run it yourself before you send a change.
 * Each test has 120 seconds ([pytest.ini](../../tests/e2e/pytest.ini)).
 * The default run leaves out two marked groups. `-m load` runs 1,000 simulated workers against a pool, and
   `-m hardware` checks a Bitaxe on your LAN against a running pool; each file's docstring gives its
   settings.
+* [test_fixed_chain.py](../../tests/e2e/test_fixed_chain.py) runs on a fixed-target test chain
+  ([`[test_chain]`](configuration.md#test_chain)): a node built with `-fixedbits` and `-fixedsubsidy` from a
+  public fork of Bitcoin Core, pinned by commit ([Dockerfile](../../tests/e2e/Dockerfile.bitcoind-fixedbits)).
+  The first `run.sh` builds it from source, which takes many minutes; every other test uses the official
+  release.
 * A test that fails under `-n` but passes alone is likely timing on a loaded machine; one that fails alone
   is a real failure.
 * [failpoint.rs](../../src/failpoint.rs) gives the crash-recovery tests points where the release binary

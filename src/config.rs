@@ -10,12 +10,13 @@ use std::{
     time::Duration,
 };
 
-use bitcoin::{Address, Amount, ScriptBuf, address::NetworkUnchecked};
+use bitcoin::{Address, Amount, CompactTarget, ScriptBuf, Target, address::NetworkUnchecked};
 use serde::Deserialize;
 
 use crate::mining::{
     coinbase::{DEFAULT_TAG, MAX_TAG_LEN, max_script_sig_len},
     pool::{Personal, Pool, PoolId},
+    target,
 };
 
 #[derive(Debug)]
@@ -55,6 +56,62 @@ pub struct Config {
     pub stats: Stats,
     /// The database's snapshots, which other hosts pull; None without `[backup]`.
     pub backup: Option<Backup>,
+    /// The fixed-target test chain the node serves; None without `[test_chain]`.
+    pub test_chain: Option<TestChain>,
+    /// What every Stratum connection is admitted under; no limit without `[admission]`.
+    pub admission: Admission,
+    /// How long a fleet's records are kept after its last share; kept for good without `[retention]`.
+    pub retention: Option<Retention>,
+}
+
+/// How long the pool keeps a fleet's records: its fleet rows, its workers' rollups, totals, and best shares,
+/// and the blocks they found, all removed once its workers have had no share for `fleet_age`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Retention {
+    pub fleet_age: Duration,
+}
+
+/// The Stratum connections the pool admits: no limit where a value is None.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Admission {
+    /// Connections each client address may hold open, over every listener.
+    pub connections_per_ip: Option<u32>,
+    /// Connections the pool holds open in all.
+    pub max_connections: Option<u32>,
+    /// The hashrate a V1 connection may show over a minute, in hashes a second.
+    pub max_hash_rate: Option<f64>,
+    /// What a connection over `max_hash_rate` is told, by `client.show_message`, before it is closed.
+    pub over_message: String,
+    /// How long its address is then refused.
+    pub refusal: Duration,
+}
+
+impl Default for Admission {
+    fn default() -> Self {
+        Admission {
+            connections_per_ip: None,
+            max_connections: None,
+            max_hash_rate: None,
+            over_message: DEFAULT_OVER_MESSAGE.into(),
+            refusal: Duration::from_secs(DEFAULT_REFUSAL_SECS),
+        }
+    }
+}
+
+const DEFAULT_OVER_MESSAGE: &str =
+    "This pool is for slower miners: connect to one for your hashrate";
+const DEFAULT_REFUSAL_SECS: u64 = 3600;
+
+/// A fixed-target test chain: a regtest chain whose node holds every block after genesis to one target, so
+/// a block takes real work at a difficulty the operator chooses.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TestChain {
+    /// The bits every block after genesis carries.
+    pub bits: CompactTarget,
+    /// The difficulty the bits stand for.
+    pub difficulty: f64,
+    /// Whether usernames and lookups take mainnet addresses too, paid the same output script.
+    pub mainnet_addresses: bool,
 }
 
 /// The database's snapshots: one every `interval`, and one at once after a block
@@ -318,12 +375,15 @@ pub struct Node {
     pub longpoll_timeout: Duration,
 }
 
-/// How long a node may lag before it is stuck, and how long one out of a fault waits before it sources
-/// templates again.
+/// How long a node may lag before it is stuck, how long one out of a fault waits before it sources
+/// templates again, and on a test chain the bits its templates must carry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeChecks {
     pub stuck: Duration,
     pub recovery: Duration,
+    /// The bits every template must carry, on a fixed-target test chain (`[test_chain]`). A node whose
+    /// template carries others runs other consensus rules, so it is on another chain.
+    pub bits: Option<CompactTarget>,
 }
 
 #[derive(Clone)]
@@ -388,6 +448,14 @@ pub struct Portal {
     /// A directory laid over `web/src/`, as `web/build.py --overlay` reads it: its files replace the app's of
     /// the same path, or are added.
     pub overlay: Option<PathBuf>,
+    /// Whether the stats show each open fleet by its shortened address. A fleet's own page shows its address
+    /// either way.
+    #[serde(default = "default_public_addresses")]
+    pub public_addresses: bool,
+}
+
+fn default_public_addresses() -> bool {
+    true
 }
 
 /// The JSON API's settings.
@@ -605,7 +673,11 @@ impl FromStr for Config {
         let raw: RawConfig = toml::from_str(text)?;
         let network = raw.network;
 
-        let vardiff = raw.vardiff;
+        let test_chain = raw
+            .test_chain
+            .map(|raw| self::test_chain(raw, network))
+            .transpose()?;
+        let mut vardiff = raw.vardiff;
         if !(vardiff.floor.is_finite() && vardiff.floor > 0.0) {
             return Err(invalid("vardiff.floor", "must be a positive number"));
         }
@@ -620,6 +692,20 @@ impl FromStr for Config {
                     vardiff.floor, vardiff.ceiling
                 ),
             ));
+        }
+        if let Some(chain) = test_chain {
+            // Firmware working to a share target harder than the block target never sends the blocks it
+            // finds, so no share difficulty may exceed the chain's.
+            if vardiff.floor > chain.difficulty {
+                return Err(invalid(
+                    "vardiff.floor",
+                    format!(
+                        "{} is above the test chain's difficulty {}",
+                        vardiff.floor, chain.difficulty
+                    ),
+                ));
+            }
+            vardiff.ceiling = vardiff.ceiling.min(chain.difficulty);
         }
 
         let portal = raw.portal;
@@ -697,6 +783,7 @@ impl FromStr for Config {
         let node_checks = NodeChecks {
             stuck: seconds("node.stuck_secs", raw.node.stuck_secs)?,
             recovery: seconds("node.recovery_secs", raw.node.recovery_secs)?,
+            bits: test_chain.map(|chain| chain.bits),
         };
         let primary = Node {
             name: PRIMARY.to_owned(),
@@ -723,6 +810,28 @@ impl FromStr for Config {
         let backup = raw
             .backup
             .map(|backup| self::backup(backup, &data_dir))
+            .transpose()?;
+
+        let payouts = raw
+            .payouts
+            .map(|payouts| self::payouts(payouts, network))
+            .transpose()?;
+        if payouts.is_some() && test_chain.is_some_and(|chain| chain.mainnet_addresses) {
+            return Err(invalid(
+                "test_chain.mainnet_addresses",
+                "cannot be set beside [payouts], which pays addresses on the node's own chain",
+            ));
+        }
+
+        let admission = raw
+            .admission
+            .map(|raw| self::admission(raw, &pools))
+            .transpose()?
+            .unwrap_or_default();
+        let raw_rollup_secs = raw.telemetry.rollup_secs;
+        let retention = raw
+            .retention
+            .map(|raw| self::retention(raw, network, &pools, payouts.is_some(), raw_rollup_secs))
             .transpose()?;
 
         Ok(Config {
@@ -762,10 +871,7 @@ impl FromStr for Config {
             coinbase,
             fees,
             accounting,
-            payouts: raw
-                .payouts
-                .map(|payouts| self::payouts(payouts, network))
-                .transpose()?,
+            payouts,
             group: raw.group.map(group).transpose()?,
             geo: match raw.geo {
                 Some(geo) if geo.min_workers == 0 => {
@@ -775,8 +881,174 @@ impl FromStr for Config {
             },
             stats: stats(raw.stats)?,
             backup,
+            test_chain,
+            admission,
+            retention,
         })
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAdmission {
+    connections_per_ip: Option<u32>,
+    max_connections: Option<u32>,
+    max_hash_rate: Option<f64>,
+    over_message: Option<String>,
+    #[serde(default = "default_refusal_secs")]
+    refusal_secs: u64,
+}
+
+fn default_refusal_secs() -> u64 {
+    DEFAULT_REFUSAL_SECS
+}
+
+fn admission(raw: RawAdmission, pools: &[Arc<Pool>]) -> Result<Admission, InvalidConfig> {
+    for (key, value) in [
+        ("admission.connections_per_ip", raw.connections_per_ip),
+        ("admission.max_connections", raw.max_connections),
+    ] {
+        if value == Some(0) {
+            return Err(invalid(key, "must be 1 or more"));
+        }
+    }
+    if let Some(rate) = raw.max_hash_rate {
+        if !(rate.is_finite() && rate > 0.0) {
+            return Err(invalid(
+                "admission.max_hash_rate",
+                "must be a positive number",
+            ));
+        }
+        if let Some(pool) = pools.iter().find(|pool| pool.v2.is_some()) {
+            return Err(invalid(
+                "admission.max_hash_rate",
+                format!(
+                    "measures V1 connections alone, but pool {} serves Stratum V2, whose channels may \
+                     each carry a farm",
+                    pool.id
+                ),
+            ));
+        }
+    }
+    if raw.refusal_secs == 0 {
+        return Err(invalid("admission.refusal_secs", "must be positive"));
+    }
+    let over_message = raw
+        .over_message
+        .unwrap_or_else(|| DEFAULT_OVER_MESSAGE.into());
+    if over_message.trim().is_empty() {
+        return Err(invalid("admission.over_message", "must not be empty"));
+    }
+    Ok(Admission {
+        connections_per_ip: raw.connections_per_ip,
+        max_connections: raw.max_connections,
+        max_hash_rate: raw.max_hash_rate,
+        over_message,
+        refusal: Duration::from_secs(raw.refusal_secs),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRetention {
+    /// Days, a fraction of one taken, so a test can run the removal in seconds.
+    fleet_days: f64,
+}
+
+/// `[retention]`, taken only on regtest and where no pool's block pays anyone but its finder: the startup
+/// reconciliation expects a record of every block whose coinbase the pool wallet holds, and a fee or
+/// payout needs its block's record, so removing one would stop payouts.
+fn retention(
+    raw: RawRetention,
+    network: Network,
+    pools: &[Arc<Pool>],
+    payouts: bool,
+    rollup_secs: u64,
+) -> Result<Retention, InvalidConfig> {
+    if network != Network::Regtest {
+        return Err(invalid("retention", "is for network = \"regtest\" only"));
+    }
+    let reward = |why: String| {
+        invalid(
+            "retention",
+            format!(
+                "removes blocks, so it is refused where {why}, whose records the accounting needs"
+            ),
+        )
+    };
+    if payouts {
+        return Err(reward("[payouts] is set".into()));
+    }
+    if let Some(pool) = pools
+        .iter()
+        .find(|pool| pool.can_pay_pool() || !pool.fees.is_empty())
+    {
+        return Err(reward(format!("pool {} takes part of the reward", pool.id)));
+    }
+    let seconds = raw.fleet_days * 86_400.0;
+    if !(seconds.is_finite() && seconds >= 1.0) {
+        return Err(invalid(
+            "retention.fleet_days",
+            "must be a positive number of days",
+        ));
+    }
+    // A fleet's last share is known to the rollup period, so a shorter age could remove one still mining.
+    if seconds < 2.0 * rollup_secs as f64 {
+        return Err(invalid(
+            "retention.fleet_days",
+            format!(
+                "must last two telemetry.rollup_secs periods, {} seconds, or more",
+                2 * rollup_secs
+            ),
+        ));
+    }
+    Ok(Retention {
+        fleet_age: Duration::from_secs_f64(seconds),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTestChain {
+    bits: String,
+    #[serde(default)]
+    mainnet_addresses: bool,
+}
+
+fn test_chain(raw: RawTestChain, network: Network) -> Result<TestChain, InvalidConfig> {
+    if network != Network::Regtest {
+        return Err(invalid("test_chain", "is for network = \"regtest\" only"));
+    }
+    let bits = match raw.bits.len() {
+        8 => u32::from_str_radix(&raw.bits, 16).ok(),
+        _ => None,
+    }
+    .map(CompactTarget::from_consensus)
+    .ok_or_else(|| {
+        invalid(
+            "test_chain.bits",
+            "must be 8 hex digits, such as \"1b068db2\"",
+        )
+    })?;
+    let target = Target::from_compact(bits);
+    // A negative, overflowing, or non-canonical encoding decodes to a target that encodes otherwise.
+    if target == Target::ZERO || target.to_compact_lossy() != bits {
+        return Err(invalid(
+            "test_chain.bits",
+            format!("{} is not a valid compact target", raw.bits),
+        ));
+    }
+    if target > Target::MAX_ATTAINABLE_REGTEST {
+        return Err(invalid(
+            "test_chain.bits",
+            format!("{} is easier than regtest allows", raw.bits),
+        ));
+    }
+    Ok(TestChain {
+        bits,
+        difficulty: target::difficulty(target),
+        mainnet_addresses: raw.mainnet_addresses,
+    })
 }
 
 #[derive(Deserialize)]
@@ -845,6 +1117,9 @@ struct RawConfig {
     #[serde(default)]
     stats: Stats,
     backup: Option<RawBackup>,
+    test_chain: Option<RawTestChain>,
+    admission: Option<RawAdmission>,
+    retention: Option<RawRetention>,
 }
 
 #[derive(Deserialize)]
@@ -2751,6 +3026,219 @@ mod tests {
     }
 
     #[test]
+    fn a_test_chain_fixes_the_bits_and_caps_the_share_difficulty() {
+        let mut config = table("regtest.toml");
+        let mut chain = toml::Table::new();
+        chain.insert("bits".into(), "1b068db2".into());
+        config.insert("test_chain".into(), chain.into());
+        let parsed = parse(&config).unwrap();
+        let test_chain = parsed.test_chain.unwrap();
+        assert_eq!(test_chain.bits.to_consensus(), 0x1b06_8db2);
+        assert!((test_chain.difficulty - 10_000.004).abs() < 0.001);
+        assert_eq!(parsed.node_checks.bits, Some(test_chain.bits));
+        assert_eq!(
+            parsed.vardiff.ceiling, test_chain.difficulty,
+            "the ceiling, 1,000,000 in the file, is capped"
+        );
+        assert!(
+            table("regtest.toml")
+                .to_string()
+                .parse::<Config>()
+                .unwrap()
+                .test_chain
+                .is_none()
+        );
+
+        let floor = section(&mut config, "vardiff");
+        floor.insert("floor".into(), 20_000.0.into());
+        assert_eq!(rejected_key(parse(&config)), "vardiff.floor");
+    }
+
+    #[test]
+    fn mainnet_addresses_are_refused_beside_payouts_and_addresses_public_by_default() {
+        let mut config = table("regtest.toml");
+        assert!(parse(&config).unwrap().portal.public_addresses);
+        let mut chain = toml::Table::new();
+        chain.insert("bits".into(), "1b068db2".into());
+        chain.insert("mainnet_addresses".into(), true.into());
+        config.insert("test_chain".into(), chain.into());
+        assert_eq!(
+            rejected_key(parse(&config)),
+            "test_chain.mainnet_addresses",
+            "the file has [payouts]"
+        );
+        config.remove("payouts");
+        assert!(
+            parse(&config)
+                .unwrap()
+                .test_chain
+                .unwrap()
+                .mainnet_addresses
+        );
+    }
+
+    #[test]
+    fn retention_is_for_regtest_pools_that_pay_only_finders() {
+        // The solo pool alone, without fees or payouts.
+        let solo = || {
+            let mut config = table("regtest.toml");
+            config["pools"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|pool| pool["id"].as_str() == Some("solo"));
+            config.remove("fees");
+            config.remove("payouts");
+            config
+        };
+        let with = |mut config: toml::Table, days: toml::Value| {
+            let mut retention = toml::Table::new();
+            retention.insert("fleet_days".into(), days);
+            config.insert("retention".into(), retention.into());
+            parse(&config)
+        };
+        assert_eq!(parse(&solo()).unwrap().retention, None);
+        assert_eq!(
+            with(solo(), 0.5.into()).unwrap().retention,
+            Some(Retention {
+                fleet_age: Duration::from_secs(43_200)
+            })
+        );
+        assert_eq!(
+            with(solo(), 30.into())
+                .unwrap()
+                .retention
+                .unwrap()
+                .fleet_age,
+            Duration::from_secs(30 * 86_400)
+        );
+        assert_eq!(rejected_key(with(solo(), 0.into())), "retention.fleet_days");
+        assert_eq!(
+            rejected_key(with(solo(), (-1.0).into())),
+            "retention.fleet_days"
+        );
+        let rollup_secs = parse(&solo()).unwrap().telemetry.rollup_secs as f64;
+        assert_eq!(
+            rejected_key(with(solo(), (1.5 * rollup_secs / 86_400.0).into())),
+            "retention.fleet_days",
+            "shorter than two rollup periods"
+        );
+
+        let mut paid = solo();
+        paid.insert("payouts".into(), table("regtest.toml")["payouts"].clone());
+        assert_eq!(rejected_key(with(paid, 30.into())), "retention");
+        let mut fee = solo();
+        fee.insert("fees".into(), table("regtest.toml")["fees"].clone());
+        assert_eq!(rejected_key(with(fee, 30.into())), "retention");
+        assert_eq!(
+            rejected_key(with(table("regtest.toml"), 30.into())),
+            "retention"
+        );
+        assert_eq!(
+            rejected_key(with(table("mainnet.toml"), 30.into())),
+            "retention"
+        );
+    }
+
+    #[test]
+    fn admission_limits_are_optional_and_checked() {
+        let without_v2 = || {
+            let mut config = table("regtest.toml");
+            for pool in config["pools"].as_array_mut().unwrap() {
+                let pool = pool.as_table_mut().unwrap();
+                pool.remove("v2");
+                pool.remove("public_v2");
+            }
+            config
+        };
+        assert_eq!(
+            parse(&table("regtest.toml")).unwrap().admission,
+            Admission::default()
+        );
+
+        let with = |config: &mut toml::Table, pairs: &[(&str, toml::Value)]| {
+            let mut admission = toml::Table::new();
+            for (key, value) in pairs {
+                admission.insert((*key).into(), value.clone());
+            }
+            config.insert("admission".into(), admission.into());
+            parse(config)
+        };
+        let mut config = without_v2();
+        let admission = with(
+            &mut config,
+            &[
+                ("connections_per_ip", 4.into()),
+                ("max_connections", 500.into()),
+                ("max_hash_rate", 5e12.into()),
+                ("over_message", "Over 5 TH/s: use the next pool".into()),
+            ],
+        )
+        .unwrap()
+        .admission;
+        assert_eq!(admission.connections_per_ip, Some(4));
+        assert_eq!(admission.max_connections, Some(500));
+        assert_eq!(admission.max_hash_rate, Some(5e12));
+        assert_eq!(admission.refusal, Duration::from_secs(3600));
+
+        for (key, value, rejected) in [
+            (
+                "connections_per_ip",
+                toml::Value::from(0),
+                "admission.connections_per_ip",
+            ),
+            ("max_connections", 0.into(), "admission.max_connections"),
+            ("max_hash_rate", 0.0.into(), "admission.max_hash_rate"),
+            ("refusal_secs", 0.into(), "admission.refusal_secs"),
+            ("over_message", " ".into(), "admission.over_message"),
+        ] {
+            let mut config = without_v2();
+            assert_eq!(
+                rejected_key(with(&mut config, &[(key, value)])),
+                rejected,
+                "{key}"
+            );
+        }
+        // The shipped config's pools serve V2.
+        let mut config = table("regtest.toml");
+        assert_eq!(
+            rejected_key(with(&mut config, &[("max_hash_rate", 5e12.into())])),
+            "admission.max_hash_rate"
+        );
+    }
+
+    #[test]
+    fn refuses_a_bad_test_chain() {
+        let with = |network: &str, bits: &str| {
+            let mut config = table("regtest.toml");
+            if network == "main" {
+                config = table("mainnet.toml");
+            }
+            let mut chain = toml::Table::new();
+            chain.insert("bits".into(), bits.into());
+            config.insert("test_chain".into(), chain.into());
+            parse(&config)
+        };
+        assert_eq!(rejected_key(with("main", "1b068db2")), "test_chain");
+        for bits in ["1b068db", "1b068db2a", "0x068db2", "zzzzzzzz"] {
+            assert_eq!(
+                rejected_key(with("regtest", bits)),
+                "test_chain.bits",
+                "{bits}"
+            );
+        }
+        // Negative, zero, not canonical, and easier than regtest's limit.
+        for bits in ["1b868db2", "1b000000", "1c0068db", "21008000"] {
+            assert_eq!(
+                rejected_key(with("regtest", bits)),
+                "test_chain.bits",
+                "{bits}"
+            );
+        }
+        // Regtest's own limit passes as bits; the config's floor of 1 is above its difficulty.
+        assert_eq!(rejected_key(with("regtest", "207fffff")), "vardiff.floor");
+    }
+
+    #[test]
     fn accepts_floor_below_1() {
         let mut config = table("regtest.toml");
         let vardiff = section(&mut config, "vardiff");
@@ -3100,6 +3588,7 @@ mod tests {
             NodeChecks {
                 stuck: Duration::from_secs(30),
                 recovery: Duration::from_secs(60),
+                bits: None,
             }
         );
     }

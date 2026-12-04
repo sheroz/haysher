@@ -1,0 +1,41 @@
+# One fixed-target regtest node for test_fixed_chain.py: docker-compose.yml's node, built with -fixedbits and
+# -fixedsubsidy (Dockerfile.bitcoind-fixedbits). Each run picks its own project name, ports, and bits:
+#   FIXED_BITS=1f0ffff0 RPC_PORT=18453 ZMQ_PORT=28453 docker compose -p <name> -f tests/e2e/docker-compose.fixedbits.yml up -d --wait
+# The datadir is tmpfs, so every `up` starts a fresh chain.
+
+services:
+  bitcoind:
+    build:
+      context: .
+      dockerfile: Dockerfile.bitcoind-fixedbits
+      args:
+        JOBS: ${JOBS:-2}
+    image: haysher-bitcoind-fixedbits:32.1
+    command:
+      - -regtest
+      - -fixedbits=${FIXED_BITS:-1f0ffff0}
+      # Mainnet's subsidy since its 2024 halving, at every height.
+      - -fixedsubsidy=312500000
+      # A fresh chain's tip is regtest's genesis, from 2011: without this the node is in initial block
+      # download until a block is mined, and a pool gives no work while it is, so none ever is.
+      - -maxtipage=2000000000
+      - -datadir=/data
+      - -printtoconsole
+      - -listen=0
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=0.0.0.0/0
+      # The credentials in config/regtest.toml; they guard a throwaway chain.
+      - -rpcuser=haysher
+      - -rpcpassword=haysher
+      - -zmqpubhashblock=tcp://0.0.0.0:28332
+      - -rpcthreads=64
+    tmpfs:
+      - /data:mode=1777
+    ports:
+      - 127.0.0.1:${RPC_PORT:-18453}:18443
+      - 127.0.0.1:${ZMQ_PORT:-28453}:28332
+    healthcheck:
+      test: [CMD, bitcoin-cli, -regtest, -rpcuser=haysher, -rpcpassword=haysher, getblockchaininfo]
+      interval: 1s
+      timeout: 5s
+      retries: 30

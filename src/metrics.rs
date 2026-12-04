@@ -2,11 +2,12 @@
 //!
 //! It carries each node's state and standing in the fleet, tip, lag, chainwork, RPC latency, whether it sources
 //! the work, and moves of the work between nodes; the tip and age of the current template; shares and refusals
-//! by pool and transport; how long a share waits for its answer, by pool and transport; block submission
-//! latency, overall and per node; connected workers by pool and transport, a series for each configured
-//! pool; and whether each group member counts in the group's totals. No metric has a per-worker label: the
-//! portal owns worker stats, and a label is where an address would leak. Values that change with the clock
-//! or the tip are read when the endpoint is scraped, so a tip hash never outlives its tip as a series.
+//! by pool and transport; connections admission refused or sent away, by pool and transport; how long a share
+//! waits for its answer, by pool and transport; block submission latency, overall and per node; connected
+//! workers by pool and transport, a series for each configured pool; and whether each group member counts in
+//! the group's totals. No metric has a per-worker label: the portal owns worker stats, and a label is where an
+//! address would leak. Values that change with the clock or the tip are read when the endpoint is scraped, so
+//! a tip hash never outlives its tip as a series.
 
 use std::{
     fmt::Write,
@@ -27,7 +28,7 @@ use crate::{
     node::template::Work,
     pool::ledger,
     store::{Reader, SyncStatus},
-    stratum::Transport,
+    stratum::{Transport, admission::Refusal},
     telemetry::{Reject, Telemetry, unix},
 };
 
@@ -45,6 +46,8 @@ const TIP: &str = "haysher_tip";
 const TEMPLATE_AGE: &str = "haysher_template_age_seconds";
 const SHARES_ACCEPTED: &str = "haysher_shares_accepted_total";
 const SHARES_REJECTED: &str = "haysher_shares_rejected_total";
+const CONNECTIONS_REFUSED: &str = "haysher_connections_refused_total";
+const CONNECTIONS_SENT_AWAY: &str = "haysher_connections_sent_away_total";
 const SHARE_RESPONSE: &str = "haysher_share_response_seconds";
 const SUBMISSION: &str = "haysher_block_submission_seconds";
 const NODE_SUBMISSION: &str = "haysher_node_submission_seconds";
@@ -180,6 +183,15 @@ pub async fn install(bind: SocketAddr) -> Result<Endpoint, MetricsError> {
     metrics::describe_counter!(
         SHARES_REJECTED,
         "Shares refused, by pool, transport, and class"
+    );
+    metrics::describe_counter!(
+        CONNECTIONS_REFUSED,
+        "Connections closed by [admission] as soon as accepted, by pool, transport, and reason: address, pool, \
+         or sent_away"
+    );
+    metrics::describe_counter!(
+        CONNECTIONS_SENT_AWAY,
+        "Connections sent away for a hashrate over [admission] max_hash_rate, by pool and transport"
     );
     metrics::describe_histogram!(
         SHARE_RESPONSE,
@@ -433,6 +445,21 @@ pub fn share_rejected(pool: &PoolId, transport: Transport, class: Reject) {
         "class" => class.as_str()
     )
     .increment(1);
+}
+
+pub fn connection_refused(pool: &PoolId, transport: Transport, refusal: Refusal) {
+    metrics::counter!(
+        CONNECTIONS_REFUSED,
+        "pool" => pool.to_string(),
+        "transport" => transport.as_str(),
+        "reason" => refusal.as_str()
+    )
+    .increment(1);
+}
+
+pub fn connection_sent_away(pool: &PoolId, transport: Transport) {
+    metrics::counter!(CONNECTIONS_SENT_AWAY, "pool" => pool.to_string(), "transport" => transport.as_str())
+        .increment(1);
 }
 
 /// Records a submit answered, from `read`, when it was read.

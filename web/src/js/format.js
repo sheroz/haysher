@@ -148,6 +148,9 @@ export const elapsed = (at) => span(Math.max(0, now() - at));
 
 // Unix time `at` in the viewer's own time zone, and in UTC to the minute.
 export const local = (at) => new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+// The same with its time zone named, where a UTC time stands beside it: Dec 5, 2026, 1:24 AM GMT+3.
+export const localZone = (at) =>
+  new Date(at * 1000).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 export const utc = (at) => new Date(at * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 // ...and as a <time> element's datetime: 2026-10-17T02:29:00.000Z.
 export const iso = (at) => new Date(at * 1000).toISOString();
@@ -167,6 +170,16 @@ const WHY = {
   no_shares: "no shares in the window yet",
 };
 export const why = (reason) => WHY[reason] || reason;
+
+// Why a share was refused, from its class (API reference section 2.5).
+const REFUSAL = {
+  stale: "stale: its job had been replaced by new work, such as after a block",
+  duplicate: "a duplicate of a share already sent",
+  low_difficulty: "under the share difficulty",
+  bad_version: "version bits outside the pool's mask",
+  invalid: "malformed",
+};
+export const refusal = (reason) => REFUSAL[reason] || reason;
 
 // A device's status: "offline, last seen 3 h ago" from `last_seen_at`.
 export const status = (status, lastSeenAt) => (status === "offline" ? `offline, last seen ${ago(lastSeenAt)}` : status);

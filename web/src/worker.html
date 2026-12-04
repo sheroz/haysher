@@ -115,7 +115,9 @@
           <td data-bind="accepted"></td>
           <td data-bind="rejected"></td>
         </tr>
-      </table></dd>
+      </table>
+      <p class="muted" data-if="last_refused">Last refused <span data-bind="last_refused.at" data-format="ago"></span>,
+        <span data-bind="last_refused.reason" data-format="refusal"></span>.</p></dd>
 
       <!-- The odds of a block, worded as odds and never as a forecast. A pool that also pays a pool output
            pays its finder only a part, so there they are the odds of that payout. -->
@@ -221,7 +223,7 @@
               <td data-bind="pool_sats" data-format="btc"></td>
               <td data-bind="allocated_sats" data-format="btc"></td>
               <td data-bind="blocks_to_maturity" data-format="maturity"></td>
-              <td class="hash" data-bind="hash" data-format="shortHash" data-title="hash"></td>
+              <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
             </tr>
           </template>
         </tbody>

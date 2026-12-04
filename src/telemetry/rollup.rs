@@ -11,17 +11,18 @@ use std::{
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
-use super::{Reject, Row, Telemetry, handle::Handle};
+use super::{Reject, Row, Telemetry, handle::Handle, retention::Retention};
 use crate::{mining::pool::PoolId, store::Store, stratum::Transport};
 
 const DAY: u64 = 86_400;
 
-/// Starts the task, writing rows of `period` seconds. It runs for the life of the process.
-pub fn spawn(telemetry: Arc<Telemetry>, store: Store, period: u64) {
-    tokio::spawn(run(telemetry, store, period));
+/// Starts the task, writing rows of `period` seconds and then running `retention`, if any. It runs for the
+/// life of the process.
+pub fn spawn(telemetry: Arc<Telemetry>, store: Store, period: u64, retention: Option<Retention>) {
+    tokio::spawn(run(telemetry, store, period, retention));
 }
 
-async fn run(telemetry: Arc<Telemetry>, store: Store, period: u64) {
+async fn run(telemetry: Arc<Telemetry>, store: Store, period: u64, retention: Option<Retention>) {
     loop {
         let now = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -32,13 +33,15 @@ async fn run(telemetry: Arc<Telemetry>, store: Store, period: u64) {
         // next write adds to this one.
         let rows = telemetry.finished(boundary);
         telemetry.evict(Instant::now());
-        if rows.is_empty() {
-            continue;
+        if !rows.is_empty() {
+            let count = rows.len();
+            match store.commit(move |t| write(t, boundary, &rows)).await {
+                Ok(()) => tracing::debug!(rows = count, "rollups written"),
+                Err(e) => tracing::error!("cannot write rollups: {e}"),
+            }
         }
-        let count = rows.len();
-        match store.commit(move |t| write(t, boundary, &rows)).await {
-            Ok(()) => tracing::debug!(rows = count, "rollups written"),
-            Err(e) => tracing::error!("cannot write rollups: {e}"),
+        if let Some(retention) = &retention {
+            retention.run(&telemetry, &store, boundary, period).await;
         }
     }
 }

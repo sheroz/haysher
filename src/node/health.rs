@@ -1,6 +1,7 @@
 //! Whether a node may source templates, from getblockchaininfo and the outcome of every call to it (a node on
 //! another chain is quarantined, and a hard fault takes it out). The selector (`fleet.rs`) weighs the nodes against each other.
 
+use bitcoin::CompactTarget;
 use tokio::sync::watch;
 
 use super::{BlockchainInfo, NodeClient, NodeError};
@@ -32,17 +33,20 @@ pub struct NodeHealth {
     /// The node's name, for the log.
     name: String,
     network: Network,
+    /// The bits every template must carry, on a fixed-target test chain.
+    bits: Option<CompactTarget>,
     state: State,
     /// The state, published for the portal's health check.
     published: watch::Sender<State>,
 }
 
 impl NodeHealth {
-    pub fn new(name: String, network: Network) -> Self {
+    pub fn new(name: String, network: Network, bits: Option<CompactTarget>) -> Self {
         crate::metrics::set_node_state(&name, State::Starting.label());
         NodeHealth {
             name,
             network,
+            bits,
             state: State::Starting,
             published: watch::Sender::new(State::Starting),
         }
@@ -79,6 +83,37 @@ impl NodeHealth {
             Ok(info) if info.initialblockdownload => self.set(State::InIbd, None),
             Ok(_) => self.set(State::Healthy, None),
             Err(e) => self.observe_error(e),
+        }
+    }
+
+    /// Feeds the bits of a template. On a fixed-target test chain, a node whose template carries other bits
+    /// runs other consensus rules, so it is on another chain: quarantined like one. Returns whether it was.
+    pub fn observe_bits(&mut self, bits: CompactTarget) -> bool {
+        if self.bits.is_none_or(|expected| expected == bits) {
+            return false;
+        }
+        self.set(
+            State::WrongChain {
+                chain: format!(
+                    "{} with bits {:08x}",
+                    self.network.chain(),
+                    bits.to_consensus()
+                ),
+            },
+            None,
+        );
+        true
+    }
+
+    /// The chain the config names, as the log gives it.
+    fn expected(&self) -> String {
+        match self.bits {
+            Some(bits) => format!(
+                "{} with bits {:08x}",
+                self.network.chain(),
+                bits.to_consensus()
+            ),
+            None => self.network.chain().to_owned(),
         }
     }
 
@@ -124,7 +159,7 @@ impl NodeHealth {
                 node,
                 "node is on chain {chain}, but the config names {}; quarantined until restarted with \
                  the right config",
-                self.network.chain()
+                self.expected()
             ),
         }
         crate::metrics::set_node_state(&self.name, next.label());
@@ -162,7 +197,7 @@ mod tests {
 
     fn healthy() -> (FakeNode, NodeHealth) {
         let node = FakeNode::regtest();
-        let health = NodeHealth::new(PRIMARY.into(), Network::Regtest);
+        let health = NodeHealth::new(PRIMARY.into(), Network::Regtest, None);
         assert!(!health.may_issue_work(), "no work before the chain check");
         (node, health)
     }
@@ -181,7 +216,7 @@ mod tests {
     #[tokio::test]
     async fn wrong_chain_issues_no_work_for_the_life_of_the_process() {
         let (node, _) = healthy();
-        let mut health = NodeHealth::new(PRIMARY.into(), Network::Main);
+        let mut health = NodeHealth::new(PRIMARY.into(), Network::Main, None);
         assert!(!checked(&node, &mut health).await);
         assert_eq!(
             health.state(),
@@ -196,6 +231,35 @@ mod tests {
         assert!(
             !checked(&node, &mut health).await,
             "a matching chain later does not clear it"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_template_with_other_bits_quarantines_a_test_chain_node() {
+        let node = FakeNode::regtest();
+        let fixed = CompactTarget::from_consensus(0x1b06_8db2);
+        let mut health = NodeHealth::new(PRIMARY.into(), Network::Regtest, Some(fixed));
+        assert!(checked(&node, &mut health).await);
+        assert!(!health.observe_bits(fixed));
+        assert!(health.may_issue_work());
+
+        assert!(health.observe_bits(node.template().bits));
+        assert_eq!(
+            health.state(),
+            &State::WrongChain {
+                chain: "regtest with bits 207fffff".into()
+            }
+        );
+        assert!(
+            !checked(&node, &mut health).await,
+            "a healthy chain check does not clear it"
+        );
+
+        let mut plain = NodeHealth::new(PRIMARY.into(), Network::Regtest, None);
+        assert!(checked(&node, &mut plain).await);
+        assert!(
+            !plain.observe_bits(fixed),
+            "any bits pass without a test chain"
         );
     }
 

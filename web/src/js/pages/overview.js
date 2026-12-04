@@ -20,6 +20,8 @@ const view = (pool) => ({
   ...pool,
   pools: pool.pools.map((p) => ({ ...p, rule: rule(p) })),
   payout_terms: payoutTerms(pool),
+  // The authority key card only where a pool serves Stratum V2: a V1-only pool has no key to pin.
+  serves_v2: pool.pools.some((p) => p.stratum_v2),
 });
 
 // The formats the page's HTML names beyond format.js's: a pool's fees as a list, "0.9% to the operator and

@@ -2,7 +2,10 @@
 //! worker handle, pool, worker name, miner type, and the address, which the fleet page and its workers' pages
 //! show. A worker joins its fleet when it authorizes over V1 or opens a channel over V2.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -48,19 +51,20 @@ pub fn shortened(address: &str) -> String {
     format!("{head}…{tail}")
 }
 
-/// Records each worker in its fleet through the store's writer thread.
+/// Records each worker in its fleet through the store's writer thread. Clones share what they recorded.
+#[derive(Clone)]
 pub struct Fleets {
     store: Store,
     /// The workers recorded since the pool started, with the miner type recorded, so a reconnect from the
     /// same miner writes nothing.
-    recorded: Mutex<HashMap<Handle, Option<String>>>,
+    recorded: Arc<Mutex<HashMap<Handle, Option<String>>>>,
 }
 
 impl Fleets {
     pub fn new(store: Store) -> Self {
         Fleets {
             store,
-            recorded: Mutex::new(HashMap::new()),
+            recorded: Arc::default(),
         }
     }
 
@@ -79,6 +83,16 @@ impl Fleets {
         self.store.write("a fleet row", move |t| {
             insert(t, fleet, &address, private, &member)
         });
+    }
+}
+
+impl Fleets {
+    /// Forgets `handles`, whose rows retention removed, so each is recorded again when it returns.
+    pub fn forget(&self, handles: &[Handle]) {
+        let mut recorded = self.recorded.lock().unwrap();
+        for handle in handles {
+            recorded.remove(handle);
+        }
     }
 }
 

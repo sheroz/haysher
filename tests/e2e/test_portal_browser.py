@@ -306,8 +306,14 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool, r
     expect(live).to_contain_text("online", timeout=SHOWN_MS)
     accepted = live.locator("[data-bind=accepted]").first
     expect(accepted).to_have_text("1", timeout=SHOWN_MS)
-    assert miner.submit(miner.share()) is True
+    share = miner.share()
+    assert miner.submit(share) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
+    refused = live.locator("[data-if=last_refused]")
+    expect(refused).to_be_hidden()
+    assert miner.rejection(share) is not None
+    expect(live.locator("[data-bind=rejected]").first).to_have_text("1", timeout=SHOWN_MS)
+    expect(refused).to_contain_text("a duplicate of a share already sent", timeout=SHOWN_MS)
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
     expect(live.locator(".found")).to_be_hidden()
     text = page.locator("body").inner_text()
@@ -391,10 +397,17 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     page = browsing.open("/blocks.html")
     expect(page.locator("#blocks tbody tr").first).to_be_visible(timeout=SHOWN_MS)
     expect(page.locator("#blocks")).to_contain_text(f"{block_hash[:8]}…")
-    # The finder links to its worker's page on this portal.
+    # The finder links to its worker's page on this portal, and the hash to the block's page.
     expect(page.locator("#blocks tbody a.hash").first).to_have_attribute(
         "href", re.compile(rf"^{re.escape(browsing.base)}/worker\.html#\w+$")
     )
+    expect(page.locator(f"#blocks tbody td.hash a[href='{browsing.base}/block.html#{block_hash}']")).to_have_count(1)
+
+    page = browsing.open(f"/block.html#{block_hash}")
+    expect(page.locator("#block")).to_contain_text("The node accepted the block.", timeout=SHOWN_MS)
+    expect(page.locator("#block")).to_contain_text("The finder")
+    # When the block was found, in the browser's zone, named, with UTC in its tooltip, as the header's time is.
+    expect(page.locator("#block time").first).to_have_attribute("title", re.compile(r" UTC$"))
 
     page = browsing.open("/balance.html")
     page.fill("input[name=token]", token)
@@ -430,6 +443,24 @@ def test_a_healthy_solo_pool_shows_no_state_text_no_balance_and_no_payouts(pool_
         shown = text(page).lower()
         assert not [phrase for phrase in STATE_PHRASES if phrase.lower() in shown], path
     browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
+
+
+def test_the_authority_key_card_shows_only_where_a_pool_serves_v2(pool_factory, session):
+    card = "section.card:has(h2:text-is('Stratum V2 authority key'))"
+    for overrides, shown in [
+        (SOLO_ONLY, True),
+        ({"pools": {"solo": {"v2": None}, "pooled": None, "hybrid": None}}, False),
+    ]:
+        pool = pool_factory(overrides=overrides)
+        browsing = session(pool)
+        page = browsing.open("/")
+        ready(page)
+        if shown:
+            expect(page.locator(card)).to_be_visible()
+            expect(page.locator(f"{card} code.key").first).not_to_have_text("–")
+        else:
+            expect(page.locator(card)).to_be_hidden()
+        browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
 
 
 def test_payout_terms_show_balance_and_the_payouts_card_with_only_the_status_that_applies(

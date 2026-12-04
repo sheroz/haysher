@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use bitcoin::BlockHash;
+use bitcoin::{BlockHash, CompactTarget};
 use tokio::{
     sync::{Notify, watch},
     time::{Instant, MissedTickBehavior},
@@ -59,6 +59,7 @@ pub fn spawn<N: NodeClient>(
     let checks = NodeChecks {
         stuck: Duration::from_secs(30),
         recovery: Duration::from_secs(60),
+        bits: None,
     };
     let fleet = fleet::spawn(vec![(PRIMARY.to_owned(), node)], network, checks);
     (fleet.work, fleet.primary_state)
@@ -93,14 +94,16 @@ pub struct Sourced {
 }
 
 /// Starts the watcher of node `name`, and returns its view and its state as they change. Each change to the
-/// view notifies `changed`. It runs while any receiver of the view is alive.
+/// view notifies `changed`. On a fixed-target test chain, every template must carry `bits`. It runs while any
+/// receiver of the view is alive.
 pub(super) fn watch<N: NodeClient>(
     name: String,
     node: Arc<N>,
     network: Network,
+    bits: Option<CompactTarget>,
     changed: Arc<Notify>,
 ) -> (watch::Receiver<View>, watch::Receiver<State>) {
-    let health = NodeHealth::new(name.clone(), network);
+    let health = NodeHealth::new(name.clone(), network, bits);
     let state = health.watch();
     let (view, receiver) = watch::channel(View {
         state: State::Starting,
@@ -227,6 +230,7 @@ impl<N: NodeClient> Watcher<N> {
                 }
             };
             let result = match result {
+                Ok(block) if self.wrong_bits(&block) => continue,
                 Ok(block) => self.source(block).await,
                 Err(e) => Err(e),
             };
@@ -308,6 +312,23 @@ impl<N: NodeClient> Watcher<N> {
             block: Arc::new(block),
             chainwork,
         })
+    }
+
+    /// Whether `block` carries other bits than the test chain's, which quarantines the node.
+    fn wrong_bits(&self, block: &BlockTemplate) -> bool {
+        let state = {
+            let mut health = self.health.lock().unwrap();
+            if !health.observe_bits(block.bits) {
+                return false;
+            }
+            health.state().clone()
+        };
+        self.view.send_modify(|view| {
+            view.state = state;
+            view.template = None;
+        });
+        self.changed.notify_one();
+        true
     }
 
     /// Records a failed call: the node is out until a health check shows it back.

@@ -196,6 +196,7 @@ mod tests {
             height: 0,
             confirmations,
             chainwork: bitcoin::Work::from_be_bytes([0; 32]),
+            time: 0,
         })
     }
 

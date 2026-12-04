@@ -9,6 +9,7 @@
 
 mod api;
 mod balance;
+mod block;
 mod blocks;
 mod device;
 mod figures;
@@ -37,9 +38,10 @@ use axum::{
 use tokio::{net::TcpListener, sync::watch};
 
 pub use self::{
+    block::{NodeHas, Outputs},
     fleet::FleetSnapshots,
     lookup::Lookups,
-    pool::{NextAuthorityKey, ShareDifficulty},
+    pool::{NextAuthorityKey, ShareDifficulty, TestChain},
     site::{Site, SiteError},
     streams::StreamCaps,
     window::Windows,
@@ -122,6 +124,19 @@ pub struct Portal {
     pub stats_limits: config::Stats,
     /// The portal's pages and their files, `web/` as the operator brands it.
     pub site: Site,
+    /// The fixed-target test chain the node serves; None without `[test_chain]`.
+    pub test_chain: Option<TestChain>,
+    /// Where the submitter keeps a copy of each block found, which a block's page decodes.
+    pub blocks_dir: std::path::PathBuf,
+    /// Asks the node about a block the pool keeps no record of; None without `[retention]`.
+    pub node_has: Option<NodeHas>,
+    /// The coinbase outputs the pool knows, by role.
+    pub outputs: Outputs,
+    /// Whether lookups take mainnet addresses too, on a test chain (`[test_chain] mainnet_addresses`).
+    pub mainnet_addresses: bool,
+    /// Whether the stats show each open fleet by its shortened address (`[portal] public_addresses`). A fleet's
+    /// own page shows its address either way.
+    pub public_addresses: bool,
 }
 
 /// The payout terms the overview publishes, and where payouts stand.

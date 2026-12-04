@@ -138,6 +138,8 @@ No series carries a worker or an address label; per-worker figures are the porta
 | `haysher_workers_connected` | `pool`, `transport` | Workers with a connection open, a series for each configured pool. |
 | `haysher_shares_accepted_total` | `pool`, `transport` | Shares accepted. |
 | `haysher_shares_rejected_total` | `pool`, `transport`, `class` | Shares refused: `stale`, `duplicate`, `low_difficulty`, `bad_version`, `unauthorized`, or `invalid`. |
+| `haysher_connections_refused_total` | `pool`, `transport`, `reason` | Connections `[admission]` closed as soon as accepted: `address`, at `connections_per_ip`; `pool`, at `max_connections`; or `sent_away`, from an address sent away for its hashrate. |
+| `haysher_connections_sent_away_total` | `pool`, `transport` | Connections sent away for a hashrate over `[admission] max_hash_rate`. |
 | `haysher_share_response_seconds` | `pool`, `transport` | Histogram: from a share read to its answer written. |
 | `haysher_block_submission_seconds` | | Histogram: from a found block's submission to the first node's success. |
 | `haysher_node_submission_seconds` | `node`, `answer` | Histogram: each node's answer to a found block, `success`, `reject`, or `unanswered`. |

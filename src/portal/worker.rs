@@ -77,6 +77,8 @@ pub struct Live {
     pub last_share_at: Option<u64>,
     pub accepted: u64,
     pub rejected: u64,
+    /// The last refused share's reason and time, since the pool started; None while none was refused.
+    pub last_refused: Option<Refused>,
     /// Blocks found, the node's refusals aside.
     pub blocks: u64,
     /// When the current session began; None while disconnected.
@@ -87,6 +89,14 @@ pub struct Live {
     pub solo: Option<Solo>,
     /// Its part of its pool's current window; None in a pool that cannot pay a pool output.
     pub window: Option<Figure<Window>>,
+}
+
+/// Why and when a share was refused.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Refused {
+    /// The rejection class: `stale`, `duplicate`, `low_difficulty`, `bad_version`, or `invalid`.
+    pub reason: &'static str,
+    pub at: u64,
 }
 
 /// A `live` event of the API's stream: the live values and whether the node gives no work.
@@ -102,23 +112,30 @@ impl Portal {
         let now = unix(SystemTime::now());
         let best_share = device.best_share();
         let chain = self.chain();
+        let rates = device::rates(device);
         Live {
             status: device.status(now).as_str(),
             last_seen_at: device.last_seen(),
             connections: device.connections(),
-            hash_rate: device::rates(device),
+            hash_rate: rates,
             difficulty: device.live.as_ref().and_then(|live| live.difficulty),
             best_share,
             chain: chain.as_ref().map(Chain::of),
             last_share_at: device.last_share(),
             accepted: device.accepted(),
             rejected: device.rejected(),
+            last_refused: device.live.as_ref().and_then(|live| live.last_refused).map(
+                |(class, at)| Refused {
+                    reason: class.as_str(),
+                    at: unix(at),
+                },
+            ),
             blocks: device.blocks,
             connected_since_at: device.connected_since(),
             first_seen_at: device.first_seen(),
             solo: Solo::of(
                 self.configured(device.pool()).map(|pool| &**pool),
-                device.windows.day,
+                &rates,
                 best_share,
                 chain.as_ref(),
             ),

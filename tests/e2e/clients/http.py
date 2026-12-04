@@ -61,6 +61,10 @@ class Http:
         # Fleet secrets a test set on its devices, which no response may carry.
         self.secrets = []
 
+    def forbid(self, *texts):
+        """Adds `texts` that no response may carry, such as an address's shortened forms."""
+        self.addresses = sorted(set(self.addresses) | {t.lower() for t in texts})
+
     def scan(self, text, where):
         lowered = text.lower()
         for address in self.addresses:

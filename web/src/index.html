@@ -151,7 +151,7 @@
     <p class="muted" id="share-difficulty">Each device's share difficulty stays between the pool's floor and ceiling, over V1 and V2, so a small device at the floor shares less often than the pool aims for. A V1 device can start higher with <code>d=N</code> in its password, such as <code>x,d=262144</code>; a V2 device starts from the hashrate it reports. The pool's floor is currently <span data-bind="share_difficulty.floor" data-format="exact"></span> and its ceiling <span data-bind="share_difficulty.ceiling" data-format="exact"></span>.</p>
   </section>
 
-  <section class="card">
+  <section class="card" data-if="serves_v2" hidden>
     <h2>Stratum V2 authority key</h2>
     <p class="muted">Pin this key in your miner to trust the pool's V2 certificate. The V2 URLs above carry it already.</p>
     <p class="copy"><code class="key" data-bind="authority_key"></code> <button type="button" data-copy>Copy</button></p>

@@ -195,6 +195,14 @@ impl Round {
         });
     }
 
+    /// Forgets `fleets`, whose records retention removed.
+    pub fn forget(&self, fleets: &[Handle]) {
+        let mut state = self.state.lock().unwrap();
+        for fleet in fleets {
+            state.fleets.remove(fleet);
+        }
+    }
+
     /// Forgets the hours that left the [`HOURS`] up to the one holding Unix time `now`, and the fleets left
     /// with no share this round or in them, so fleets that stopped mining do not stay in memory.
     pub fn prune(&self, now: u64) {

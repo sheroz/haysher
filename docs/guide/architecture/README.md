@@ -98,7 +98,7 @@ Each long-running part is a Tokio task, or a thread where it blocks, and they ta
 | Store writer | [store/mod.rs](../../../src/store/mod.rs) | One thread owns the database | each commit answered over a `oneshot` |
 | Block submitter | [pool/submitter.rs](../../../src/pool/submitter.rs) | One task | `mpsc` of found blocks, fanned out to every node |
 | Block lifecycle | [pool/lifecycle.rs](../../../src/pool/lifecycle.rs) | One task | watches `Work` and the fleet's status for new tips |
-| Rollups | [telemetry/rollup.rs](../../../src/telemetry/rollup.rs) | One task, each period | reads telemetry, writes the store |
+| Rollups | [telemetry/rollup.rs](../../../src/telemetry/rollup.rs) | One task, each period | reads telemetry, writes the store; with `[retention]`, removes stale fleets |
 | Payouts | [pool/payouts.rs](../../../src/pool/payouts.rs) | One task, each interval, with `[payouts]` | the store and the payout wallet |
 | Snapshots | [store/backup.rs](../../../src/store/backup.rs) | One task, each interval, with `[backup]` | its own read of the database |
 | Country database | [geo.rs](../../../src/geo.rs) | One task, hourly, with `[geo]` | reopens the file when it changes |

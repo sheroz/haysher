@@ -51,6 +51,11 @@ GitHub Pages, an S3 bucket, or anything else.
   row with its region, and each region's figures and round start.
 * `/blocks.html`: the pool's blocks, or in a group every instance's, each with
   its region, refreshed when the chain tip moves.
+* `/block.html#<hash>`: one block the pool found, linked from each block
+  table's hash: the node's answer, its confirmations, its header, and its
+  coinbase's text and outputs, each named by role, never by address, read again
+  when the chain tip moves; or, for a block whose record retention removed,
+  that its record has expired.
 * `/balance.html`: a miner's balances, opened with the token the operator gave
   them. The header links it only where the pool has payout terms: a solo pool
   holds no balance.

@@ -1,6 +1,7 @@
 //! The Stratum front-ends and what they share: one context, one username parser, and one share check, so V1
 //! and V2 are wire-format adapters over the same core.
 
+pub mod admission;
 pub mod username;
 pub mod v1;
 pub mod v2;
@@ -18,7 +19,7 @@ use tokio::sync::{mpsc, watch};
 
 use self::username::Username;
 use crate::{
-    config::{self, Network},
+    config,
     geo::{Country, Geo},
     metrics,
     mining::{
@@ -41,9 +42,35 @@ use crate::{
     },
 };
 
+/// How long a connection may be silent both ways before TCP probes the miner, how often it probes, and how many
+/// probes may go unanswered: a miner that vanished without closing, such as a device that lost power or
+/// restarted, is closed about 90 seconds after its last traffic. Without it, a pool that sends no new work
+/// for a while, such as a test chain with no blocks coming, would hold the connection, and its admission slot,
+/// until it next wrote to it.
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const KEEPALIVE_PROBES: u32 = 3;
+
+/// Turns on TCP keepalive for an accepted miner connection. A failure is logged and the connection kept.
+pub(crate) fn keep_alive(stream: &tokio::net::TcpStream, peer: SocketAddr) {
+    let keepalive = socket2::TcpKeepalive::new()
+        .with_time(KEEPALIVE_IDLE)
+        .with_interval(KEEPALIVE_INTERVAL)
+        .with_retries(KEEPALIVE_PROBES);
+    if let Err(e) = socket2::SockRef::from(stream).set_tcp_keepalive(&keepalive) {
+        tracing::warn!(%peer, "TCP keepalive not set: {e}");
+    }
+}
+
 /// What every session, on every listener of either protocol, shares.
 pub struct Context {
-    pub network: Network,
+    /// The addresses a username may name.
+    pub addresses: username::Accepted,
+    /// The connections every listener admits, and the hashrate a V1 connection may show.
+    pub admission: Arc<admission::Admission>,
+    /// Whether the pool serves a fixed-target test chain, where a V1 miner may fix its share difficulty with
+    /// `fixed-d=N`. Elsewhere vardiff always holds, so no miner can fix a difficulty far below its rate.
+    pub test_chain: bool,
     pub vardiff: config::Vardiff,
     pub extranonces: Arc<ExtranonceAllocator>,
     pub work: watch::Receiver<Work>,
@@ -197,6 +224,10 @@ impl Context {
     /// checks: hash the header, refuse a duplicate or a miss of `target`, and send a block to the submitter
     /// before anything else. `seen` holds the header hashes the session accepted since its last clean
     /// job; a share that passes joins it. It is not yet accepted: [`Context::credit`] does that.
+    ///
+    /// A block is never refused as low difficulty. On mainnet the network target is far harder than any
+    /// share target, so a block always meets its share target; on a test chain whose block target is easier
+    /// than the share target, a block that misses the share target is still submitted and passes.
     pub fn check_share(
         &self,
         worker: &Worker,
@@ -216,7 +247,7 @@ impl Context {
             );
             return Err(Rejection::Duplicate);
         }
-        if !checked.meets_target {
+        if !checked.meets_target && !checked.is_block {
             self.rejected(
                 &worker.pool.id,
                 worker.transport,
@@ -258,7 +289,8 @@ impl Context {
 
     /// Accepts a share that passed [`Context::check_share`] on job `job_id`, at `target`: at once when its job
     /// pays no pool output, so it earns from no window, and otherwise once its
-    /// journal commit is written, so it is in the journal before the miner hears it was accepted.
+    /// journal commit is written, so it is in the journal before the miner hears it was accepted. A block
+    /// that missed `target` is credited at its job's network target, the one it met.
     pub async fn credit(
         &self,
         worker: &Worker,
@@ -267,6 +299,11 @@ impl Context {
         target: Target,
         checked: &Checked,
     ) -> Result<(), Rejection> {
+        let target = if checked.meets_target {
+            target
+        } else {
+            Target::from_compact(job.bits)
+        };
         if job.paid().1 > Amount::ZERO {
             let entry = Entry {
                 pool: worker.pool.id.clone(),
@@ -311,6 +348,27 @@ impl Context {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_accepted_connection_is_probed_after_a_minute_of_silence() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let _client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (stream, peer) = listener.accept().await.unwrap();
+        keep_alive(&stream, peer);
+        let socket = socket2::SockRef::from(&stream);
+        assert!(socket.keepalive().unwrap());
+        assert_eq!(
+            socket.tcp_keepalive_time().unwrap(),
+            Duration::from_secs(60)
+        );
+        assert_eq!(
+            socket.tcp_keepalive_interval().unwrap(),
+            Duration::from_secs(10)
+        );
+        assert_eq!(socket.tcp_keepalive_retries().unwrap(), 3);
+    }
 
     #[test]
     fn transports_carry_the_c1_labels() {

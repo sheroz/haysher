@@ -8,8 +8,9 @@
 #   tests/e2e/run.sh tests/e2e/test_pplns.py::test_name
 #   tests/e2e/run.sh -m load              a marked group in place of the default run
 #
-# E2E_JOBS sets cargo's build jobs, for a host that runs hot; cargo's default otherwise. E2E_PYTHON names the
-# Python that makes .venv, such as python3.14 where python3 is older; python3 by default.
+# E2E_JOBS sets cargo's build jobs, and the fixed-target node's, for a host that runs hot; cargo's default
+# otherwise, and 2 for the node. E2E_PYTHON names the Python that makes .venv, such as python3.14 where python3
+# is older; python3 by default.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -31,6 +32,9 @@ if [[ -n ${E2E_JOBS:-} ]]; then
 fi
 cargo build --release --locked --workspace "${jobs[@]}"
 docker compose -f tests/e2e/docker-compose.yml build --quiet
+# The fixed-target node builds Bitcoin Core from source: many minutes the first time, with E2E_JOBS compiler
+# jobs, 2 by default.
+JOBS=${E2E_JOBS:-2} docker compose -f tests/e2e/docker-compose.fixedbits.yml build --quiet
 docker compose -f tests/e2e/docker-compose.sri.yml build --quiet
 
 if [[ ! -x .venv/bin/python ]]; then

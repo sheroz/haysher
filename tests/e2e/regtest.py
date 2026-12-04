@@ -14,6 +14,8 @@ from chain import Chain
 E2E = pathlib.Path(__file__).parent
 ROOT = E2E.parents[1]
 COMPOSE_FILE = E2E / "docker-compose.yml"
+# The fixed-target node of test_fixed_chain.py, built with -fixedbits and -fixedsubsidy.
+FIXED_COMPOSE_FILE = E2E / "docker-compose.fixedbits.yml"
 REGTEST_CONFIG = tomllib.loads((ROOT / "config" / "regtest.toml").read_text())
 WALLET = tomllib.loads((E2E / "wallet.toml").read_text())
 PAYOUT_WALLET = REGTEST_CONFIG["payouts"]["wallet"]
@@ -39,15 +41,28 @@ def free_port():
             return port
 
 
-def build():
-    """Builds the node image. Run it before starting nodes, which never build."""
+def build(compose_file=COMPOSE_FILE):
+    """Builds the node image of `compose_file`. Run it before starting nodes, which never build. The fixed-target
+    node's is not built here: it builds from source, for many minutes, with a jobs count of its own (run.sh)."""
+    if compose_file == FIXED_COMPOSE_FILE:
+        images = subprocess.run(
+            ["docker", "compose", "-f", compose_file, "config", "--images"], check=True, capture_output=True, text=True
+        ).stdout.split()
+        missing = [
+            image for image in images
+            if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode
+        ]
+        assert not missing, f"no {', '.join(missing)} image: build it with tests/e2e/run.sh first"
+        return
     # One build at a time, so xdist workers starting together stay off each other.
     with open(pathlib.Path(tempfile.gettempdir()) / "haysher-e2e-build.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        subprocess.run(["docker", "compose", "-f", COMPOSE_FILE, "build", "--quiet"], check=True)
+        subprocess.run(["docker", "compose", "-f", compose_file, "build", "--quiet"], check=True)
 
 
 class RegtestNode:
+    compose_file = COMPOSE_FILE
+
     def __init__(self, project, rpc_port, zmq_port):
         self.project = project
         self.rpc_port = rpc_port
@@ -65,11 +80,14 @@ class RegtestNode:
         """The node's container, as Compose names it."""
         return f"{self.project}-bitcoind-1"
 
+    def environment(self):
+        """The variables its Compose file reads."""
+        return {"RPC_PORT": str(self.rpc_port), "ZMQ_PORT": str(self.zmq_port)}
+
     def compose(self, *args):
-        env = {"RPC_PORT": str(self.rpc_port), "ZMQ_PORT": str(self.zmq_port)}
         return subprocess.run(
-            ["docker", "compose", "-p", self.project, "-f", COMPOSE_FILE, *args],
-            env={**os.environ, **env},
+            ["docker", "compose", "-p", self.project, "-f", self.compose_file, *args],
+            env={**os.environ, **self.environment()},
             check=True,
             capture_output=True,
             text=True,
@@ -168,3 +186,22 @@ class RegtestNode:
             last = WALLET["index"]["simulated_miners"][1]
             self._wallet_addresses = self.chain.call("deriveaddresses", WALLET["descriptor"], [0, last])
         return self._wallet_addresses
+
+
+class FixedNode(RegtestNode):
+    """A fixed-target regtest node (docker-compose.fixedbits.yml): every block after genesis carries `bits`, and
+    every block's subsidy is mainnet's current one. It has no wallet, and needs no block to leave IBD."""
+
+    compose_file = FIXED_COMPOSE_FILE
+
+    def __init__(self, project, rpc_port, zmq_port, bits):
+        super().__init__(project, rpc_port, zmq_port)
+        self.bits = bits
+
+    @classmethod
+    def fresh(cls, bits):
+        """A node at `bits` with a unique project name on free ports."""
+        return cls(f"haysher-e2e-fixed-{uuid.uuid4().hex[:8]}", free_port(), free_port(), bits)
+
+    def environment(self):
+        return {**super().environment(), "FIXED_BITS": self.bits}

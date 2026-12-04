@@ -111,7 +111,13 @@ pub fn spawn<N: NodeClient>(
     let mut views = Vec::with_capacity(nodes.len());
     let mut states = Vec::with_capacity(nodes.len());
     for (name, client) in nodes {
-        let (view, state) = template::watch(name.clone(), client.clone(), network, changed.clone());
+        let (view, state) = template::watch(
+            name.clone(),
+            client.clone(),
+            network,
+            checks.bits,
+            changed.clone(),
+        );
         views.push(view);
         states.push(state);
         members.push(Member { name, client });
@@ -516,6 +522,7 @@ mod tests {
             NodeChecks {
                 stuck: STUCK,
                 recovery: RECOVERY,
+                bits: None,
             },
         );
         Harness { nodes, fleet }
@@ -761,6 +768,7 @@ mod tests {
                 NodeChecks {
                     stuck: STUCK,
                     recovery: RECOVERY,
+                    bits: None,
                 },
             ),
             nodes: vec![primary, wrong],
@@ -777,5 +785,42 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(5)).await;
         assert!(matches!(*h.fleet.work.borrow(), Work::None));
         assert_eq!(h.standing(1), Standing::Quarantined);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_test_chain_node_whose_template_carries_other_bits_is_quarantined() {
+        let node = Arc::new(FakeNode::regtest());
+        node.set_peers(8);
+        let checks = |bits: u32| NodeChecks {
+            stuck: STUCK,
+            recovery: RECOVERY,
+            bits: Some(bitcoin::CompactTarget::from_consensus(bits)),
+        };
+        let mut h = Harness {
+            fleet: spawn(
+                vec![("primary".to_owned(), node.clone())],
+                Network::Regtest,
+                checks(0x1b06_8db2),
+            ),
+            nodes: vec![node.clone()],
+        };
+        h.until("quarantined", |status, _| {
+            status.nodes[0].standing == Standing::Quarantined
+        })
+        .await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(matches!(*h.fleet.work.borrow(), Work::None));
+
+        // The node's own bits pass.
+        let bits = node.template().bits.to_consensus();
+        let mut h = Harness {
+            fleet: spawn(
+                vec![("primary".to_owned(), node.clone())],
+                Network::Regtest,
+                checks(bits),
+            ),
+            nodes: vec![node],
+        };
+        h.sourced_by(0).await;
     }
 }

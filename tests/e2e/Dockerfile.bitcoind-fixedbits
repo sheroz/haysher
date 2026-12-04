@@ -1,0 +1,42 @@
+# A fixed-target regtest bitcoind for test_fixed_chain.py: Bitcoin Core 32.1 with two regtest-only options,
+# -fixedbits and -fixedsubsidy, built from the public fork that carries them, pinned by commit, on the base image
+# of Dockerfile.bitcoind. It builds from source, so the first build takes many minutes; JOBS sets the compiler
+# jobs, as E2E_JOBS does cargo's.
+#
+# The fork: https://github.com/sheroz/bitcoin, branch fixedbits-v32.1, one commit on upstream's v32.1 tag
+# (f0de87f040621468b956f01f526a43a010310501).
+
+ARG BASE=debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a
+
+FROM ${BASE} AS build
+ARG REPOSITORY=https://github.com/sheroz/bitcoin.git
+ARG COMMIT=1687390a64de4e1e83f081b2ed06f439e2b75064
+ARG JOBS=2
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git cmake g++ make pkg-config \
+        libboost-dev libevent-dev libzmq3-dev \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+# The commit alone, by its hash, and refused if it is anything else.
+RUN git init -q . \
+    && git fetch -q --depth 1 "${REPOSITORY}" "${COMMIT}" \
+    && git checkout -q --detach FETCH_HEAD \
+    && test "$(git rev-parse HEAD)" = "${COMMIT}"
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_DAEMON=ON -DBUILD_CLI=ON -DWITH_ZMQ=ON \
+        -DENABLE_WALLET=OFF -DBUILD_GUI=OFF -DENABLE_IPC=OFF \
+        -DBUILD_TESTS=OFF -DBUILD_BENCH=OFF -DBUILD_FUZZ_BINARY=OFF \
+        -DBUILD_UTIL=OFF -DBUILD_TX=OFF -DBUILD_WALLET_TOOL=OFF \
+    && cmake --build build -j "${JOBS}" --target bitcoind bitcoin-cli \
+    && strip build/bin/bitcoind build/bin/bitcoin-cli
+
+FROM ${BASE}
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libevent-2.1-7t64 libevent-pthreads-2.1-7t64 libzmq5 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/build/bin/bitcoind /src/build/bin/bitcoin-cli /usr/local/bin/
+# Refused here, not at the first test, if a library is missing or the options are not built in.
+RUN bitcoind -help-debug | grep -q -- "-fixedbits=" && bitcoin-cli -version >/dev/null
+RUN useradd --system --create-home bitcoin
+USER bitcoin
+ENTRYPOINT ["bitcoind"]

@@ -4,11 +4,13 @@
 use std::time::SystemTime;
 
 use serde::Serialize;
+use tokio::sync::watch;
 
 use super::{Portal, VERSION, api::Portion, device, stats::RoundView};
 use crate::{
     config::{self, Portion as Configured},
     mining::pool::PoolId,
+    node::{first::FirstBlock, template::Work},
     pool::{
         blocks as pool_blocks,
         lifecycle::COINBASE_MATURITY,
@@ -23,6 +25,12 @@ use crate::{
 pub struct NextAuthorityKey {
     pub key: String,
     pub switch_on: String,
+}
+
+/// A fixed-target test chain: its config, and its block 1 as the node shows it.
+pub struct TestChain {
+    pub config: config::TestChain,
+    pub first_block: watch::Receiver<Option<FirstBlock>>,
 }
 
 /// The share difficulty every V1 and V2 session is held within, whatever its hint (`[vardiff]`).
@@ -60,6 +68,50 @@ pub struct Overview {
     pub round_best_share: Option<f64>,
     /// Where the round starts, as the stats resource gives it.
     pub round: RoundView,
+    /// The fixed-target test chain this pool serves; None on any other chain.
+    pub test_chain: Option<TestChainView>,
+}
+
+/// A fixed-target test chain, as the pool resource gives it.
+#[derive(Debug, Serialize)]
+pub struct TestChainView {
+    /// The bits every block after genesis carries, as 8 hex digits.
+    pub bits: String,
+    pub difficulty: f64,
+    /// What a block may claim besides its fees, from the current template; None during an outage.
+    pub subsidy_sats: Option<u64>,
+    /// Block 1, which names the chain: every test chain starts from the same genesis. None before it is
+    /// mined.
+    pub first_block: Option<FirstBlockView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FirstBlockView {
+    pub hash: String,
+    /// Its header's timestamp, in Unix seconds.
+    pub time: u64,
+}
+
+impl TestChain {
+    fn view(&self, work: &Work) -> TestChainView {
+        let subsidy_sats = match work {
+            Work::Template(template) => {
+                let block = &template.block;
+                let fees: u64 = block.transactions.iter().map(|tx| tx.fee).sum();
+                Some(block.coinbasevalue.saturating_sub(fees))
+            }
+            Work::None => None,
+        };
+        TestChainView {
+            bits: format!("{:08x}", self.config.bits.to_consensus()),
+            difficulty: self.config.difficulty,
+            subsidy_sats,
+            first_block: self.first_block.borrow().map(|first| FirstBlockView {
+                hash: first.hash.to_string(),
+                time: u64::from(first.time),
+            }),
+        }
+    }
 }
 
 /// The chain the current template builds on, as the pool, fleet, and worker resources give it.
@@ -302,6 +354,10 @@ impl Portal {
             blocks_found,
             round_best_share: self.telemetry.round().best(),
             round: self.round_start(),
+            test_chain: self
+                .test_chain
+                .as_ref()
+                .map(|chain| chain.view(&self.work.borrow())),
         })
     }
 }
