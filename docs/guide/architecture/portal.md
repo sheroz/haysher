@@ -101,11 +101,11 @@ restarts. Hashrates are never blended across the two: 1 and 10 minutes come from
 [figures.rs](../../../src/portal/figures.rs) gives a solo device's odds: the chance of a block over a day,
 a month, and a year, and the median and average waits, from its hashrate against the current network
 difficulty: the 24-hour rate once a day has filled, until then the longest filled window, or the 10-minute
-estimate (`device::odds_rate`). `Solo` carries them in any pool that can pay a finder, with `finder_payout` set where
-the finder gets only part of the reward. [window.rs](../../../src/portal/window.rs) gives a device's or a
-fleet's part of its pool's current PPLNS window, and the estimate a block found now would credit it. It
-walks the window at the current template's difficulty and keeps each pool's walk for 5 seconds, so pages
-and streams do not walk the share journal on every read.
+estimate (`device::odds_rate`). `Solo` carries them in any pool that can pay a finder, with `finder_payout`
+set where the finder gets only part of the reward. [window.rs](../../../src/portal/window.rs) gives a
+device's or a fleet's part of its pool's current PPLNS window, and the estimate a block found now would
+credit it. It walks the window at the current template's difficulty and keeps each pool's walk for 5
+seconds, so pages and streams do not walk the share journal on every read.
 
 Pools are always listed the same way (`Portal::ordered`): the configured ones in config order, then any no
 longer configured, by id, so stored rows of a removed pool still show.
@@ -218,7 +218,8 @@ fleet's devices per pool from the rollups, over `1h`, `24h`, or `7d`; the 7-day 
 thousand points. The block list names each finder by worker name, since the fleet knows them.
 
 **Worker.** One device's status, the four hashrates, difficulty, shares and its last refusal's reason
-(`last_refused`, from telemetry, since the pool started), session times, odds or window part, and, from its last connection, the finder part it asked for and what a block found now would pay it
+(`last_refused`, from telemetry, since the pool started), session times, odds or window part, and, from its
+last connection, the finder part it asked for and what a block found now would pay it
 (`finder_sats`, computed through the same `Rewards` split the coinbase uses).
 
 **Stats.** `Portal::stats` reads memory only: the round since this instance's last block, the top fleets
