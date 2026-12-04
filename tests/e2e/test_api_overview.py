@@ -79,3 +79,11 @@ def test_the_pool_resource_gives_the_running_version_and_its_commit(pool):
     shown = subprocess.run([pool.binary, "--version"], capture_output=True, text=True, check=True).stdout
     assert shown == f"haysher {running}\n"
     assert f'version="{running}"' in pool.logs()
+
+
+def test_the_pool_resource_gives_the_share_difficulty_range(pool_factory):
+    """The `[vardiff]` floor and ceiling, which the overview's miner settings show: the configured values, so an
+    override changes them."""
+    pool = pool_factory(overrides={"vardiff": {"floor": 8192.0}})
+    sent = pool.portal.api("/api/v1/pool").json["share_difficulty"]
+    assert sent == {"floor": 8192.0, "ceiling": pool.config["vardiff"]["ceiling"]}

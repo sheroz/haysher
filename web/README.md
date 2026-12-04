@@ -31,13 +31,15 @@ GitHub Pages, an S3 bucket, or anything else.
 ## Pages
 
 * `/`: the username lookup, each pool's Stratum URLs and payout rule, the
-  payout terms, and the V2 authority key, with the next key and its day while a
-  rotation is announced.
+  payout terms, the miner settings with the share difficulty floor and ceiling,
+  and the V2 authority key, with the next key and its day while a rotation is announced.
 * `/fleet.html#<handle>`: every device mining to one address, with a summary per
   pool, live over Server-Sent Events, a hash-rate chart, and the fleet's
-  blocks. A lookup saves the fleet it opens, beside any saved before, and the
-  page shows a tab for each; a fleet opened from a link is saved only with
-  "Save to my fleets". `/fleet.html` alone opens the saved fleet opened last.
+  blocks. A lookup saves a new fleet first and leaves a saved one in place; the
+  page shows a tab for each, in that order, after All fleets. A fleet opened
+  from a link is saved only with "Save to my fleets". `/fleet.html` alone lists
+  the saved fleets when there are two or more, read every 30 s, and opens the
+  one when there is one.
 * `/worker.html#<handle>`: one device, live, with its chart and blocks. While
   it is offline, "Forget" hides it from its fleet page in this browser until it
   connects again, and follows "My fleet" where this browser saved one.

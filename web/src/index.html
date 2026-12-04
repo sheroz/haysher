@@ -29,7 +29,7 @@
   <!-- The lookup: a full username opens its address's fleet, the private one with its fleet password. Both go to
        the pool by POST, never in a URL. -->
   <section class="card">
-    <h2>Look Up</h2>
+    <h2>Look up</h2>
     <form id="lookup-form">
       <input type="text" name="username" placeholder="address.worker" aria-label="Username" required
              autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
@@ -53,19 +53,7 @@
   <section data-each="pools">
     <template>
       <article class="card">
-        <h2><span data-bind="name"></span> Setup</h2>
-        <dl class="settings">
-          <div data-if="stratum_v1">
-            <dt>Stratum V1</dt>
-            <dd class="copy"><code data-bind="stratum_v1"></code> <button type="button" data-copy>Copy</button></dd>
-          </div>
-          <div data-if="stratum_v2">
-            <dt>Stratum V2</dt>
-            <dd class="copy"><code data-bind="stratum_v2"></code> <button type="button" data-copy>Copy</button></dd>
-          </div>
-        </dl>
-        <p class="muted">The port you connect to picks the pool, and each pool takes Stratum V1, V2, or both.</p>
-
+        <h2><span data-bind="name"></span> setup</h2>
         <div data-if="rule=solo">
           <p class="muted">The device that finds a block is paid <span data-if="miner"><span data-bind="miner" data-format="portion"></span> of its reward</span><span data-if="!miner">its reward, less the fees below,</span> to your address in that block's coinbase: the pool never holds it.</p>
         </div>
@@ -87,6 +75,18 @@
 
         <p class="muted" data-if="!fees">The pool takes no fee.</p>
         <p class="muted" data-if="fees">Each block's reward also pays <span data-bind="fees" data-format="fees"></span>.</p>
+
+        <p class="muted">The port you connect to picks the pool, and each pool takes Stratum V1, V2, or both.</p>
+        <dl class="settings">
+          <div data-if="stratum_v1">
+            <dt>Stratum V1</dt>
+            <dd class="copy"><code data-bind="stratum_v1"></code> <button type="button" data-copy>Copy</button></dd>
+          </div>
+          <div data-if="stratum_v2">
+            <dt>Stratum V2</dt>
+            <dd class="copy"><code data-bind="stratum_v2"></code> <button type="button" data-copy>Copy</button></dd>
+          </div>
+        </dl>
       </article>
     </template>
   </section>
@@ -140,26 +140,26 @@
 
   <section class="card" id="miner-settings">
     <h2>Miner settings</h2>
+    <p class="muted">Give each miner a worker name of up to 64 letters, digits, dots, dashes, and underscores. The username is your Bitcoin address and the worker name, separated by a dot.</p>
     <dl class="settings">
       <dt>Username</dt>
       <dd><code>&lt;address&gt;.&lt;worker&gt;</code></dd>
       <dt>Password</dt>
       <dd>none, or a fleet password of 8 characters or more to make your fleet private</dd>
     </dl>
-    <p class="muted">Give each miner a worker name. Your username is your Bitcoin address, a dot, and a worker name: <code>address.worker</code></p>
-    <p class="muted">Worker names take up to 64 letters, digits, dots, dashes, and underscores.</p>
     <p class="muted">Without a fleet password, anyone who knows your address can open your fleet page. Set the same one on each device to make it private: in the password field over Stratum V1, or after a # in the username over Stratum V2, which has no password field: <code>address.worker#password</code>. A fleet password takes no +.</p>
+    <p class="muted" id="share-difficulty">Each device's share difficulty stays between the pool's floor and ceiling, over V1 and V2, so a small device at the floor shares less often than the pool aims for. A V1 device can start higher with <code>d=N</code> in its password, such as <code>x,d=262144</code>; a V2 device starts from the hashrate it reports. The pool's floor is currently <span data-bind="share_difficulty.floor" data-format="exact"></span> and its ceiling <span data-bind="share_difficulty.ceiling" data-format="exact"></span>.</p>
   </section>
 
   <section class="card">
     <h2>Stratum V2 authority key</h2>
-    <p class="copy"><code class="key" data-bind="authority_key"></code> <button type="button" data-copy>Copy</button></p>
     <p class="muted">Pin this key in your miner to trust the pool's V2 certificate. The V2 URLs above carry it already.</p>
+    <p class="muted">A change of key is announced here, with the new key and the day it takes over, ahead of the switch. Keep the current key until then: a V2 device pinned to the new key cannot connect before the switch, and one pinned to the old key cannot connect after it, until you enter the new key or the new V2 URL. Stratum V1 devices are not affected.</p>
+    <p class="copy"><code class="key" data-bind="authority_key"></code> <button type="button" data-copy>Copy</button></p>
     <div data-if="next_authority_key" hidden>
       <p>On <strong data-bind="next_authority_key.switch_on"></strong> (UTC) the pool switches to a new key:</p>
       <p class="copy"><code class="key" data-bind="next_authority_key.key"></code> <button type="button" data-copy>Copy</button></p>
     </div>
-    <p class="muted">A change of key is announced here, with the new key and the day it takes over, ahead of the switch. Keep the current key until then: a V2 device pinned to the new key cannot connect before the switch, and one pinned to the old key cannot connect after it, until you enter the new key or the new V2 URL. Stratum V1 devices are not affected.</p>
   </section>
 </div>
 <!--#include about.html -->

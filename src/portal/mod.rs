@@ -39,7 +39,7 @@ use tokio::{net::TcpListener, sync::watch};
 pub use self::{
     fleet::FleetSnapshots,
     lookup::Lookups,
-    pool::NextAuthorityKey,
+    pool::{NextAuthorityKey, ShareDifficulty},
     site::{Site, SiteError},
     streams::StreamCaps,
     window::Windows,
@@ -73,6 +73,8 @@ pub struct Portal {
     pub authority_key: String,
     /// The key it changes to, and when, while a rotation is announced.
     pub next_authority_key: Option<NextAuthorityKey>,
+    /// The share difficulty's floor and ceiling, for the overview's miner settings.
+    pub share_difficulty: ShareDifficulty,
     pub handles: HandleKey,
     pub telemetry: Arc<Telemetry>,
     pub reader: Reader,

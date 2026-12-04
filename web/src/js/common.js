@@ -53,7 +53,8 @@ function theme() {
   show();
 }
 
-// The header's "My fleet" link, shown once this browser saved a fleet. The fleet page opens the one opened last.
+// The header's "My fleet" link, shown once this browser saved a fleet. The fleet page opens the summary of the
+// saved fleets when there are two or more, and the one fleet when there is one.
 export function myFleet() {
   document.getElementById("my-fleet").hidden = store.fleets().length === 0;
 }

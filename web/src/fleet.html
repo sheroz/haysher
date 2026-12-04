@@ -15,13 +15,45 @@
 <main>
 <!--#include outage.html -->
 
-<!-- A fleet: every device mining to one address, opened as /fleet.html#<handle>, or as /fleet.html for the fleet this
-     browser saved. js/pages/fleet.js shows one data-state at a time, and fills the data-bind fields from the
-     pool's fleet resource and its stream (API reference sections 2.3 and 2.4); js/bind.js lists what each
-     data-* attribute does. Text and layout are free to change. -->
+<!-- A fleet: every device mining to one address, opened as /fleet.html#<handle>. /fleet.html alone shows "My
+     fleets", a summary of the fleets this browser saved, when there are two or more, and opens the one when there
+     is one. js/pages/fleet.js shows one data-state at a time, and fills the data-bind fields from the pool's fleet
+     resource and its stream (API reference sections 2.3 and 2.4); js/bind.js lists what each data-* attribute
+     does. Text and layout are free to change. -->
+
+<!-- The fleets this browser saved, when there are two or more, in the order they were saved, after "All fleets",
+     the summary; the one shown is marked. A fleet's link changes only the fragment, which loads the page again
+     for that fleet. The span holds the saved fleets' links, since data-each replaces every child of its
+     element. -->
+<nav class="tabs" id="fleets" aria-label="Saved fleets" data-if="many" hidden><a href="/fleet.html" data-class="all">All fleets</a><span data-each="fleets"><template><a data-href="/fleet.html#{handle}" data-class="current" data-bind="label"></a></template></span></nav>
 
 <p class="muted" data-state="loading">Loading…</p>
 <noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
+
+<!-- The saved fleets, each read from its fleet resource every 30 s: workers online and the 10-minute hashrate
+     summed over its pools, and its pools' best share. A fleet with no worker online is greyed. -->
+<div data-state="fleets" hidden>
+  <h1>My fleets</h1>
+  <section class="card">
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Fleet</th><th>Workers</th><th title="Over the last 10 minutes">Hashrate</th><th>Best share</th></tr>
+        </thead>
+        <tbody id="summary" data-each="fleets">
+          <template>
+            <tr data-class="status">
+              <td class="wrap"><a data-href="/fleet.html#{handle}" data-bind="label"></a></td>
+              <td data-bind="workers"></td>
+              <td data-bind="hash_rate" data-format="rate"></td>
+              <td data-bind="best_share" data-format="difficulty"></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
 
 <div data-state="none" hidden>
   <h1>My fleet</h1>
@@ -39,9 +71,6 @@
 </template></div>
 
 <div data-state="ready" hidden>
-  <!-- The fleets this browser saved, when there are two or more: a link to each by its label, the one shown
-       marked. A link changes only the fragment, which loads the page again for that fleet. -->
-  <nav class="tabs" id="fleets" aria-label="Saved fleets" data-if="many" data-each="fleets" hidden><template><a data-href="/fleet.html#{handle}" data-class="current" data-bind="label"></a></template></nav>
   <!-- "My fleet" for a fleet this browser saved; "Fleet" for one opened from a link and not saved. -->
   <h1 id="fleet-title"><span data-if="saved">My fleet</span><span data-if="!saved">Fleet</span></h1>
 

@@ -1,6 +1,6 @@
 [package]
 name = "haysher"
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -37,8 +37,8 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 
 rusqlite = { version = "0.43", features = ["bundled"] }
 
-metrics = "0.24"
-metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
+metrics = "0.25"
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
 maxminddb = "0.33"
 
 bitcoin = { version = "0.32", features = ["rand-std", "serde"] }

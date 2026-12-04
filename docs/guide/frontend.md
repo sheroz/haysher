@@ -13,8 +13,8 @@ API in the browser, so the pages need JavaScript.
 
 | Page | What it shows |
 | --- | --- |
-| `/` | The username lookup; a setup card per pool with its Stratum URLs, payout rule, and fees; the payout terms, the miner settings, and the V2 authority key |
-| `/fleet.html#<handle>` | Every device mining to one address, live, with a card per pool, a hash-rate chart, and the fleet's blocks; tabs between the fleets this browser saved |
+| `/` | The username lookup; a setup card per pool with its Stratum URLs, payout rule, and fees; the payout terms, the miner settings with the share difficulty floor and ceiling, and the V2 authority key |
+| `/fleet.html#<handle>` | Every device mining to one address, live, with a card per pool, a hash-rate chart, and the fleet's blocks; tabs between the fleets this browser saved; `/fleet.html` alone, with two or more fleets saved, lists them with each one's workers online, hashrate, and best share |
 | `/worker.html#<handle>` | One device, live, with its odds or window share, its chart, and its blocks |
 | `/stats.html` | The round: hashrate, connected workers and fleets, best share, and blocks found, the group's totals when the pool is in a group, with the chain, the round's start, and how many of the group's instances report; the top hashrates, the best shares this round and over the last 24 hours with the hashrate of the worker that reached each, miner types, and countries with a country database; in a group, every instance's together, each row with its region while the group names its instances, and a Regions card with each region's hashrate, connected workers, blocks found, and round start, which the Round card then leaves to it |
 | `/blocks.html` | The pool's blocks; in a group, every instance's, each with its region while the group names its instances |

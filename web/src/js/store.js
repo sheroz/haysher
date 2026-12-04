@@ -3,7 +3,7 @@
 // the theme. The pool never names "your" fleet. Storage that fails or is empty only loses the convenience;
 // every page still works.
 
-// The saved fleets: a JSON list of { handle, label }, the most recently opened first.
+// The saved fleets: a JSON list of { handle, label }, the most recently saved first.
 export const FLEETS = "haysher.fleets";
 // The one fleet an earlier version saved, read once into the list.
 const FLEET = "haysher.fleet";
@@ -11,15 +11,15 @@ export const NAME = "haysher.name.";
 // By handle: each forgotten device's last-seen time, in Unix seconds, when it was forgotten.
 export const FORGOTTEN = "haysher.forgotten.";
 export const RANGE = "haysher.range";
-// The stats page's Best Shares tab.
+// The stats page's Best shares tab.
 export const BEST = "haysher.best";
 export const THEME = "haysher.theme";
 
-// A lookup saves at most this many fleets; one more drops the one opened longest ago.
+// A lookup saves at most this many fleets; one more drops the one saved longest ago.
 const MAX_FLEETS = 10;
 const HANDLE = /^[a-z2-7]{16}$/;
 
-// The saved fleets, the most recently opened first. A label is the shortened address the fleet page set, or
+// The saved fleets, the most recently saved first. A label is the shortened address the fleet page set, or
 // null before the page has opened the fleet. An entry that is not a fleet handle is dropped.
 export function fleets() {
   let list = null;
@@ -47,16 +47,18 @@ function saveFleets(list) {
 
 export const saved = (handle) => fleets().some((entry) => entry.handle === handle);
 
-// Saves `handle` first, keeping its label if it was saved already.
+// Saves `handle` first. A fleet saved already keeps its place, and its label unless `label` gives one, so the
+// fleet page's tabs never move.
 export function addFleet(handle, label = null) {
   const list = fleets();
   const held = list.find((entry) => entry.handle === handle);
-  saveFleets([{ handle, label: label ?? held?.label ?? null }, ...list.filter((entry) => entry !== held)]);
+  if (held) labelFleet(handle, label ?? held.label);
+  else saveFleets([{ handle, label }, ...list]);
 }
 
-// Moves a saved `handle` first with its `label`; a fleet not saved stays unsaved.
-export function touchFleet(handle, label) {
-  if (saved(handle)) addFleet(handle, label);
+// Sets a saved `handle`'s label in place; a fleet not saved stays unsaved.
+export function labelFleet(handle, label) {
+  if (saved(handle)) saveFleets(fleets().map((entry) => (entry.handle === handle ? { handle, label } : entry)));
 }
 
 export function removeFleet(handle) {

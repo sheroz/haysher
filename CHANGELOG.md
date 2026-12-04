@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## [0.2.6] 2026-12-04
+
+* feat: with two or more fleets saved, the fleet page alone shows "My fleets", each one's workers online,
+  hashrate, and best share, read every 30 s; the tabs start with All fleets.
+* fix: the fleet page's tabs keep the order the fleets were saved in; opening one no longer moves it.
+* feat: the pool resource gives the share difficulty's floor and ceiling, `share_difficulty`; the overview's miner
+  settings explain and give them.
+* fix: a Copy button stays beside its value when the value wraps, as a V2 URL does.
+* fix: the overview's setup, miner settings, and V2 authority key cards show their text first and their values
+  below.
+* fix: the portal's headings are in sentence case: "Look up", "Solo setup", "Your balance", "Best shares".
+
 ## [0.2.5] 2026-12-03
 
 * feat: the Round card moves from the overview to the stats page, with the group's totals above the Regions card.

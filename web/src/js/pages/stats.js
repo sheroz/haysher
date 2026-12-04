@@ -24,7 +24,7 @@ const named = (rows, name) =>
     pool_label: !row.instance || row.instance.this ? name(row.pool) : row.pool_name,
   }));
 
-// The Best Shares card's tabs: the list the fragment names, else the one this browser remembers, else this
+// The Best shares card's tabs: the list the fragment names, else the one this browser remembers, else this
 // round's. A press shows its list and is remembered; the lists themselves are filled on every refresh.
 const LISTS = { "#best-round": "round", "#best-24h": "last_24h" };
 function tabs() {

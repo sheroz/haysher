@@ -20,8 +20,8 @@ use haysher::{
         lifecycle, payouts, pplns, submitter,
     },
     portal::{
-        self, FleetSnapshots, Lookups, NextAuthorityKey, PayoutTerms, Portal, Site, SiteError,
-        StreamCaps, Windows, WorkerSnapshots,
+        self, FleetSnapshots, Lookups, NextAuthorityKey, PayoutTerms, Portal, ShareDifficulty,
+        Site, SiteError, StreamCaps, Windows, WorkerSnapshots,
     },
     secret::SecretError,
     store::{self, Reader, Store, StoreError},
@@ -569,6 +569,10 @@ async fn serve(config: &Path) -> Result<(), Error> {
             public: config.public,
             authority_key: authority.public_key(),
             next_authority_key,
+            share_difficulty: ShareDifficulty {
+                floor: context.vardiff.floor,
+                ceiling: context.vardiff.ceiling,
+            },
             handles: context.handles.clone(),
             telemetry,
             reader,

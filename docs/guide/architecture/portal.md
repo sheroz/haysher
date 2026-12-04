@@ -192,6 +192,7 @@ The portal names miners only by opaque handles, and the code keeps these rules:
 | --- | --- | --- |
 | `/` overview | `/pool` every 30 s, `/group`, `/lookup` | [pool.rs](../../../src/portal/pool.rs), [group.rs](../../../src/portal/group.rs), [lookup.rs](../../../src/portal/lookup.rs) |
 | `/fleet.html#<handle>` | `/fleets/{fleet}`, its `events`, `series`, and `blocks` | [fleet.rs](../../../src/portal/fleet.rs) |
+| `/fleet.html`, two or more fleets saved | `/fleets/{fleet}` for each saved fleet every 30 s, with no stream | [fleet.rs](../../../src/portal/fleet.rs) |
 | `/worker.html#<handle>` | `/workers/{handle}`, its `events`, `series`, and `blocks` | [worker.rs](../../../src/portal/worker.rs) |
 | `/stats.html` | `/stats` every 30 s | [stats.rs](../../../src/portal/stats.rs) |
 | `/blocks.html` | `/blocks`, again when the tip moves | [blocks.rs](../../../src/portal/blocks.rs) |
@@ -202,7 +203,8 @@ reads it again when the tip height changes.
 
 **Overview.** `Portal::overview` gives the network, version, uptime, chain, each pool's Stratum URLs, kind,
 finder part, fees, PPLNS window policy and current size, and live hashrate and device count, the global
-fees, the payout terms and standing, blocks found, and the round's best share. The Stratum URLs name
+fees, the share difficulty's floor and ceiling, the payout terms and standing, blocks found, and the round's
+best share. The Stratum URLs name
 `[public] host`, or a `stratum.` host under a configured domain the request's `Host` falls in, or that
 `Host` itself. The SV2 URL carries the authority key, and an announced rotation adds the next key and its
 day.
