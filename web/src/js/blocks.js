@@ -23,8 +23,9 @@ function row(block, name) {
 
 // Fills `card`, which holds the blocks table's markup, from the blocks at `path`, such as
 // "/fleets/<handle>/blocks", or at `fallback` when `path` answers 404, as the group's blocks do without a group.
-// It is filled with `blocks`, `none` when there are none, `group` when they are the group's, and `regions` when
-// the rows name their instances; or with `failed` when the first read fails. Each element of `also`, such as
+// It is filled with `blocks`, `none` when there are none, `group` when they are the group's, `regions` when
+// the rows name their instances, and `pool_paid` and `allocated` when a row has that amount, so a solo pool's
+// table leaves out two columns it would fill with "–"; or with `failed` when the first read fails. Each element of `also`, such as
 // the page's introduction, is filled with the same. A table already filled stays as it is until the next
 // refresh.
 export function attachBlocks(card, path, { fallback = null, also = [] } = {}) {
@@ -45,6 +46,8 @@ export function attachBlocks(card, path, { fallback = null, also = [] } = {}) {
         none: blocks.length === 0,
         group,
         regions: blocks.some((block) => block.instance && block.instance.label),
+        pool_paid: blocks.some((block) => block.pool_sats !== null),
+        allocated: blocks.some((block) => block.allocated_sats !== null),
       };
       for (const element of [card, ...also]) bind(element, data, { pool: name });
       filled = true;

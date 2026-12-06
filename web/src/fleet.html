@@ -244,7 +244,7 @@
   </section>
 
   <!-- The fleet's blocks, newest first (API reference section 2.8), read again when the chain tip moves. -->
-  <section class="card wide" id="blocks">
+  <section class="card" id="blocks">
     <h2>Blocks</h2>
     <p class="muted" data-if="loading">Loading…</p>
     <p class="muted" data-if="none" hidden>No blocks yet.</p>
@@ -253,16 +253,16 @@
       <table>
         <thead>
           <tr>
-            <th>Height</th><th>Status</th><th>Pool</th><th>Finder</th><th>Miner</th>
-            <th>To finder, BTC</th><th>To pool, BTC</th><th>Allocated, BTC</th><th>Maturity</th><th>Hash</th>
+            <th>Height</th><th>Hash</th><th>Finder</th><th>Miner</th>
+            <th>To finder, BTC</th><th data-if="pool_paid" hidden>To pool, BTC</th>
+            <th data-if="allocated" hidden>Allocated, BTC</th><th>Maturity</th><th>Status</th><th>Pool</th>
           </tr>
         </thead>
         <tbody data-each="blocks">
           <template>
             <tr>
               <td data-bind="height"></td>
-              <td data-bind="status" data-format="blockStatus"></td>
-              <td><span data-bind="pool" data-format="pool"></span><span data-if="transport"> · <span data-bind="transport"></span></span></td>
+              <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
               <td>
                 <span data-if="!finder">–</span>
                 <a data-if="finder" data-href="/worker.html#{finder}">
@@ -272,10 +272,11 @@
               </td>
               <td data-bind="miner"></td>
               <td data-bind="finder_sats" data-format="btc"></td>
-              <td data-bind="pool_sats" data-format="btc"></td>
-              <td data-bind="allocated_sats" data-format="btc"></td>
+              <td data-if="pool_paid" data-bind="pool_sats" data-format="btc"></td>
+              <td data-if="allocated" data-bind="allocated_sats" data-format="btc"></td>
               <td data-bind="blocks_to_maturity" data-format="maturity"></td>
-              <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
+              <td data-bind="status" data-format="blockStatus"></td>
+              <td><span data-bind="pool" data-format="pool"></span><span data-if="transport"> · <span data-bind="transport"></span></span></td>
             </tr>
           </template>
         </tbody>

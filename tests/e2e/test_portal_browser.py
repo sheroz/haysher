@@ -383,6 +383,10 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
 
     # The fleet and the worker that found the block say so at the top of their pool cards, and their best share,
     # the block's, reads "> 100%" of the network difficulty.
+    # Their "see Blocks" link scrolls to the blocks and keeps the handle in the address: as "#blocks", the page
+    # would load again for no fleet. A block table leads with the height and hash and ends with the status and
+    # pool, and a solo block's leaves out the amounts to the pool and allocated, which it has none of.
+    columns = ["Height", "Hash", "Finder", "Miner", "To finder, BTC", "Maturity", "Status", "Pool"]
     fleet = lookup(pool, f"{address}.kitchen")
     [worker] = handles(pool, "V1 authorized")
     for path, found in [(f"/fleet.html#{fleet}", "#live article .found"), (f"/worker.html#{worker}", "#live .found")]:
@@ -393,10 +397,22 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
         )
         expect(page.locator(found).first.locator("a")).to_have_attribute("href", "#blocks")
         expect(page.locator("#live").first).to_contain_text("> 100%")
+        expect(page.locator("#blocks tbody tr").first).to_be_attached(timeout=SHOWN_MS)
+        page.locator(found).first.locator("a").click()
+        expect(page.locator("#blocks tbody tr").first).to_be_in_viewport(timeout=SHOWN_MS)
+        assert page.url == browsing.base + path, page.url
+        expect(page.locator(found).first).to_be_visible()
+        expect(page.locator("#blocks thead th:visible")).to_have_text(columns)
 
     page = browsing.open("/blocks.html")
     expect(page.locator("#blocks tbody tr").first).to_be_visible(timeout=SHOWN_MS)
     expect(page.locator("#blocks")).to_contain_text(f"{block_hash[:8]}…")
+    expect(page.locator("#blocks thead th:visible")).to_have_text(columns)
+    # The table stays in the page's column, as wide as the other sections, and scrolls sideways on a phone.
+    page.set_viewport_size({"width": 1280, "height": 900})
+    table, column = page.locator("#blocks").bounding_box(), page.locator("#blocks-intro").bounding_box()
+    assert (table["x"], table["width"]) == (column["x"], column["width"]), (table, column)
+    page.set_viewport_size(PHONE)
     # The finder links to its worker's page on this portal, and the hash to the block's page.
     expect(page.locator("#blocks tbody a.hash").first).to_have_attribute(
         "href", re.compile(rf"^{re.escape(browsing.base)}/worker\.html#\w+$")
