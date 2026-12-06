@@ -14,9 +14,18 @@ export function handle() {
 }
 
 // A link to another fleet or worker changes only the fragment, which loads no page, so the page loads again
-// for it: its figures and streams are for one handle.
+// for it: its figures and streams are for one handle. A link to a part of the page, such as "see Blocks",
+// scrolls to it instead and leaves the fragment to the handle: as "#blocks", the page would load again for no
+// fleet.
 export function reloadOnHandleChange() {
   window.addEventListener("hashchange", () => location.reload());
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    const target = link && document.getElementById(link.getAttribute("href").slice(1));
+    if (!target) return;
+    event.preventDefault();
+    target.scrollIntoView();
+  });
 }
 
 // The header's theme button: dark, the default, then light, then auto, which follows the system. theme.js

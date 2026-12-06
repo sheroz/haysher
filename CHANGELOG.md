@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [0.2.8] 2026-12-06
+
+* fix: block tables stay in the page's column, show the hash after the height and the status and pool last,
+  and leave out the pool and allocated amounts where no block has them.
+* fix: "see Blocks" on the fleet and worker pages scrolls to the blocks instead of opening an empty page.
+
 ## [0.2.7] 2026-12-05
 
 * fix: a device's odds and waits take its 24-hour hashrate only once a day has filled, until then the longest

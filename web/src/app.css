@@ -188,16 +188,6 @@ th:last-child, td:last-child { padding-right: 0; }
    stay on one line. The minimum keeps a wrapped cell from falling to a word a line. */
 td.wrap { white-space: normal; min-width: 7rem; }
 .scroll { overflow-x: auto; }
-/* Wide tables leave the 48rem text column for as much of the screen as they need, centred on it, and never
-   come out narrower than the column, so on a phone they scroll. 3rem rather than the 2rem of main's padding
-   leaves room for a desktop's scrollbar, which 100vw counts. */
-.wide {
-  width: fit-content;
-  min-width: 100%;
-  max-width: calc(100vw - 3rem);
-  margin-left: 50%;
-  transform: translateX(-50%);
-}
 .hash { font-family: ui-monospace, monospace; font-size: 0.875rem; }
 td .hash { font-size: 0.75rem; }
 .tag {

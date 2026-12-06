@@ -22,7 +22,7 @@
 </div>
 <noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
 
-<div class="wide" id="blocks">
+<div id="blocks">
   <p class="muted" data-if="loading">Loading…</p>
   <p class="muted" data-if="none" hidden>No blocks yet.</p>
   <div data-when="failed"><template><p class="muted">The blocks cannot be read right now.</p></template></div>
@@ -30,26 +30,27 @@
     <table>
       <thead>
         <tr>
-          <th>Height</th><th data-if="regions" hidden>Region</th><th>Status</th><th>Pool</th><th>Finder</th><th>Miner</th>
-          <th>To finder, BTC</th><th>To pool, BTC</th><th>Allocated, BTC</th><th>Maturity</th><th>Hash</th>
+          <th>Height</th><th>Hash</th><th data-if="regions" hidden>Region</th><th>Finder</th><th>Miner</th>
+          <th>To finder, BTC</th><th data-if="pool_paid" hidden>To pool, BTC</th>
+          <th data-if="allocated" hidden>Allocated, BTC</th><th>Maturity</th><th>Status</th><th>Pool</th>
         </tr>
       </thead>
       <tbody data-each="blocks">
         <template>
           <tr>
             <td data-bind="height"></td>
+            <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
             <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
-            <td data-bind="status" data-format="blockStatus"></td>
-            <td><span data-bind="pool_label"></span><span data-if="transport"> · <span data-bind="transport"></span></span></td>
             <!-- The finder by its handle: the pool sends no worker's name with a block. It links to its worker's page
                  on the instance that found the block, where that instance has a portal to link to. -->
             <td><a class="hash" data-if="finder_link" data-link="finder_link" data-bind="finder"></a><span class="hash" data-if="!finder_link" data-bind="finder"></span></td>
             <td data-bind="miner"></td>
             <td data-bind="finder_sats" data-format="btc"></td>
-            <td data-bind="pool_sats" data-format="btc"></td>
-            <td data-bind="allocated_sats" data-format="btc"></td>
+            <td data-if="pool_paid" data-bind="pool_sats" data-format="btc"></td>
+            <td data-if="allocated" data-bind="allocated_sats" data-format="btc"></td>
             <td data-bind="blocks_to_maturity" data-format="maturity"></td>
-            <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
+            <td data-bind="status" data-format="blockStatus"></td>
+            <td><span data-bind="pool_label"></span><span data-if="transport"> · <span data-bind="transport"></span></span></td>
           </tr>
         </template>
       </tbody>
