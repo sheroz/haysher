@@ -558,7 +558,8 @@ portal does.
 
 * `status` is `submitted`, `rejected`, `confirmed_immature`, `mature`, or `orphaned`.
 * `finder` is the finder's worker handle. On the fleet's list only, each row also carries `finder_name`, the
-  worker name the fleet knows (`""` for a bare-address device), as the fleet page shows it.
+  worker name the fleet knows (`""` for a bare-address device), which the fleet page shows after the fleet's
+  shortened address, as the finder's username reads.
 * `pool` is the pool's id, which a block keeps after its pool leaves the config.
 * `transport`, `finder`, `finder_sats`, and `pool_sats` are `null` on blocks recorded before those were
   noted. `finder_sats` or `pool_sats` is `null` where the block paid no such output, as on a pooled block's

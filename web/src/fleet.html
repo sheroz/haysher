@@ -243,7 +243,8 @@
     <p class="muted empty" hidden>No history yet: the chart fills in as each minute ends.</p>
   </section>
 
-  <!-- The fleet's blocks, newest first (API reference section 2.8), read again when the chain tip moves. -->
+  <!-- The fleet's blocks, newest first (API reference section 2.8), read again when the chain tip moves. Each
+       finder reads as its username does, the fleet's address shortened: bc1qw5…f3t4.rig. -->
   <section class="card" id="blocks">
     <h2>Blocks</h2>
     <p class="muted" data-if="loading">Loading…</p>
@@ -263,13 +264,7 @@
             <tr>
               <td data-bind="height"></td>
               <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
-              <td>
-                <span data-if="!finder">–</span>
-                <a data-if="finder" data-href="/worker.html#{finder}">
-                  <span data-if="finder_name" data-bind="finder_name"></span>
-                  <span class="muted" data-if="!finder_name">(no name)</span>
-                </a>
-              </td>
+              <td><a class="hash" data-if="finder" data-href="/worker.html#{finder}" data-bind="finder_label"></a><span data-if="!finder">–</span></td>
               <td data-bind="miner"></td>
               <td data-bind="finder_sats" data-format="btc"></td>
               <td data-bind="hash_rate" data-format="hashRate"></td>

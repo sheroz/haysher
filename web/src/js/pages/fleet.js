@@ -28,7 +28,7 @@ const formats = (data) => ({
 // share it; the handle's first 6 characters for a fleet recorded before addresses were.
 function label(resource, fleet) {
   const a = resource.address;
-  const name = a ? (a.length <= 13 ? a : `${a.slice(0, 6)}…${a.slice(-4)}`) : fleet.slice(0, 6);
+  const name = a ? f.listedAddress(a) : fleet.slice(0, 6);
   return resource.private ? `${name} · private` : name;
 }
 
@@ -109,7 +109,7 @@ async function open(fleet) {
   });
 
   attachChart(document.getElementById("chart"), `/fleets/${fleet}/series`);
-  attachBlocks(document.getElementById("blocks"), `/fleets/${fleet}/blocks`);
+  attachBlocks(document.getElementById("blocks"), `/fleets/${fleet}/blocks`, { address: resource.address });
   api.stream(`/fleets/${fleet}/events`, "fleet", draw);
 }
 
