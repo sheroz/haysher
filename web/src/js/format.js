@@ -160,6 +160,11 @@ export function shortAddress(address) {
   return address.length <= 17 ? address : `${address.slice(0, 8)}…${address.slice(-8)}`;
 }
 
+// An address cut to its first 6 and last 4 characters, as the stats and blocks lists show one: bc1qw5…f3t4.
+export function listedAddress(address) {
+  return address.length <= 13 ? address : `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
 // A block hash shortened to its first and last 8 characters: 00000000…3f2a9c1e.
 export const shortHash = (hash) => `${hash.slice(0, 8)}…${hash.slice(-8)}`;
 

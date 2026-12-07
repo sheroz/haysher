@@ -386,8 +386,8 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     # Their "see Blocks" link scrolls to the blocks and keeps the handle in the address: as "#blocks", the page
     # would load again for no fleet. A block table leads with the height and hash and ends with the status and
     # pool, and a solo block's leaves out the amounts to the pool and allocated, which it has none of. The figures
-    # at the find follow the amount to the finder. The worker page's rows are all its own device's, so it has no
-    # Finder column.
+    # at the find follow the amount to the finder. The fleet page names its finder as the username reads, the
+    # address shortened; the worker page's rows are all its own device's, so it has no Finder column.
     columns = [
         "Height", "Hash", "Finder", "Miner", "To finder, BTC", "Finder hashrate", "Hash difficulty",
         "Network difficulty", "Maturity", "Status", "Pool",
@@ -395,9 +395,9 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     fleet = lookup(pool, f"{address}.kitchen")
     [worker] = handles(pool, "V1 authorized")
     own = [column for column in columns if column != "Finder"]
-    for path, found, shown in [
-        (f"/fleet.html#{fleet}", "#live article .found", columns),
-        (f"/worker.html#{worker}", "#live .found", own),
+    for path, found, shown, finder in [
+        (f"/fleet.html#{fleet}", "#live article .found", columns, f"{listed(address)}.kitchen"),
+        (f"/worker.html#{worker}", "#live .found", own, None),
     ]:
         page = browsing.open(path)
         ready(page)
@@ -412,6 +412,10 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
         assert page.url == browsing.base + path, page.url
         expect(page.locator(found).first).to_be_visible()
         expect(page.locator("#blocks thead th:visible")).to_have_text(shown)
+        if finder:
+            cell = page.locator("#blocks tbody tr").first.locator("td").nth(2)
+            expect(cell).to_have_text(finder, use_inner_text=True)
+            expect(cell.locator("a")).to_have_attribute("href", f"/worker.html#{worker}")
 
     page = browsing.open("/blocks.html")
     expect(page.locator("#blocks tbody tr").first).to_be_visible(timeout=SHOWN_MS)
