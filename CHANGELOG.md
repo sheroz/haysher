@@ -4,6 +4,7 @@
 
 ## [0.3.0] 2026-12-07
 
+* fix: the worker page's blocks table drops the Finder column, which repeated its own handle.
 * feat: block tables name an open fleet's finder by its short address where `public_addresses` allows.
 * feat: block tables and the block page give the finder's hashrate and the hash and network difficulty at the
   find.

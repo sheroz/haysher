@@ -197,7 +197,8 @@
     <p class="muted empty" hidden>No history yet: the chart fills in as each minute ends.</p>
   </section>
 
-  <!-- The blocks it found, newest first (API reference section 2.8), read again when the chain tip moves. -->
+  <!-- The blocks it found, newest first (API reference section 2.8), read again when the chain tip moves. Each
+       row's finder is this device, so the table has no Finder column. -->
   <section class="card" id="blocks">
     <h2>Blocks</h2>
     <p class="muted" data-if="loading">Loading…</p>
@@ -207,7 +208,7 @@
       <table>
         <thead>
           <tr>
-            <th>Height</th><th>Hash</th><th>Finder</th><th>Miner</th>
+            <th>Height</th><th>Hash</th><th>Miner</th>
             <th>To finder, BTC</th><th>Finder hashrate</th><th>Hash difficulty</th><th>Network difficulty</th><th data-if="pool_paid" hidden>To pool, BTC</th>
             <th data-if="allocated" hidden>Allocated, BTC</th><th>Maturity</th><th>Status</th><th>Pool</th>
           </tr>
@@ -217,7 +218,6 @@
             <tr>
               <td data-bind="height"></td>
               <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
-              <td><a class="hash" data-if="finder" data-href="/worker.html#{finder}" data-bind="finder"></a><span data-if="!finder">–</span></td>
               <td data-bind="miner"></td>
               <td data-bind="finder_sats" data-format="btc"></td>
               <td data-bind="hash_rate" data-format="hashRate"></td>

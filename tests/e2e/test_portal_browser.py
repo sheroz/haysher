@@ -386,14 +386,19 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     # Their "see Blocks" link scrolls to the blocks and keeps the handle in the address: as "#blocks", the page
     # would load again for no fleet. A block table leads with the height and hash and ends with the status and
     # pool, and a solo block's leaves out the amounts to the pool and allocated, which it has none of. The figures
-    # at the find follow the amount to the finder.
+    # at the find follow the amount to the finder. The worker page's rows are all its own device's, so it has no
+    # Finder column.
     columns = [
         "Height", "Hash", "Finder", "Miner", "To finder, BTC", "Finder hashrate", "Hash difficulty",
         "Network difficulty", "Maturity", "Status", "Pool",
     ]
     fleet = lookup(pool, f"{address}.kitchen")
     [worker] = handles(pool, "V1 authorized")
-    for path, found in [(f"/fleet.html#{fleet}", "#live article .found"), (f"/worker.html#{worker}", "#live .found")]:
+    own = [column for column in columns if column != "Finder"]
+    for path, found, shown in [
+        (f"/fleet.html#{fleet}", "#live article .found", columns),
+        (f"/worker.html#{worker}", "#live .found", own),
+    ]:
         page = browsing.open(path)
         ready(page)
         expect(page.locator(found).first).to_have_text(
@@ -406,7 +411,7 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
         expect(page.locator("#blocks tbody tr").first).to_be_in_viewport(timeout=SHOWN_MS)
         assert page.url == browsing.base + path, page.url
         expect(page.locator(found).first).to_be_visible()
-        expect(page.locator("#blocks thead th:visible")).to_have_text(columns)
+        expect(page.locator("#blocks thead th:visible")).to_have_text(shown)
 
     page = browsing.open("/blocks.html")
     expect(page.locator("#blocks tbody tr").first).to_be_visible(timeout=SHOWN_MS)
