@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-
 ## [0.3.0] 2026-12-07
 
 * fix: the fleet page's blocks table names each finder by its short address and worker name.
