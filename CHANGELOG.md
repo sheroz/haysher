@@ -2,8 +2,13 @@
 
 ## Unreleased
 
-## [0.2.8] 2026-12-06
+## [0.3.0] 2026-12-07
 
+* feat: block tables name an open fleet's finder by its short address where `public_addresses` allows.
+* feat: block tables and the block page give the finder's hashrate and the hash and network difficulty at the
+  find.
+* feat: schema changes ship as numbered migrations the pool applies at startup, not SQL to apply by hand. Take
+  a snapshot before upgrading: the previous binary refuses a migrated database.
 * fix: block tables stay in the page's column, show the hash after the height and the status and pool last,
   and leave out the pool and allocated amounts where no block has them.
 * fix: "see Blocks" on the fleet and worker pages scrolls to the blocks instead of opening an empty page.

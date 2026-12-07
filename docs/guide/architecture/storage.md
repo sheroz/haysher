@@ -4,7 +4,7 @@ This page covers what the pool keeps on disk and when a write is safe: the SQLit
 commit, when an accepted share is durable, the schema, and the database snapshots. The code is in
 [src/store/](../../../src/store/): [mod.rs](../../../src/store/mod.rs) for the store,
 [backup.rs](../../../src/store/backup.rs) for snapshots, and
-[0001_schema.sql](../../../src/store/migrations/0001_schema.sql) for the schema. The share journal is in
+[migrations/](../../../src/store/migrations/) for the schema. The share journal is in
 [journal.rs](../../../src/pool/journal.rs). How the journal becomes payouts (PPLNS windows, allocations, the
 ledger) is in [Accounting](accounting.md).
 
@@ -96,12 +96,12 @@ solution share, triggers the block's allocation in a commit of its own.
 
 ## The Schema
 
-The schema is plain SQL, numbered migrations applied in order against SQLite's `user_version`. Today the list
-holds one, `0001_schema.sql`, the whole schema, which a schema change edits in place; the change's CHANGELOG
-entry gives the SQL that brings an existing database to the new shape. Each migration runs in its own
-transaction with the version update, and logs `database migrated`. A database whose version is above the
-binary's count was written by a newer binary, and `Store::open` refuses it with `StoreError::Newer` rather
-than run on a schema it does not know.
+The schema is plain SQL, numbered migrations applied in order against SQLite's `user_version`. The first,
+`0001_schema.sql`, is the whole schema as of 0.2.0; each schema change since adds the next one, and never
+changes the SQL of one a release has shipped, so a database of any earlier version and a new one reach the
+same shape. Each migration runs in its own transaction with the version update, and logs `database migrated`.
+A database whose version is above the binary's count was written by a newer binary, and `Store::open`
+refuses it with `StoreError::Newer` rather than run on a schema it does not know.
 
 | Table or view | What it holds | Written by |
 | --- | --- | --- |

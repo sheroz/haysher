@@ -263,7 +263,11 @@ def test_a_fleet_in_the_fourth_pool_has_its_section_and_line_and_its_block_lists
     pool.config["pools"] = [entry for entry in pool.config["pools"] if entry["id"] != "bonus"]
     pool.restart()
     assert [setup["id"] for setup in pool.portal.api("/api/v1/pool").json["pools"]] == ["solo", "pooled", "hybrid"]
-    assert listed() == {**block, "blocks_to_maturity": listed()["blocks_to_maturity"]}, "from its own amounts"
+    # Its hashrate fills once the rollups hold the find, which a restart may fall either side of.
+    now = listed()
+    assert now == {**block, "blocks_to_maturity": now["blocks_to_maturity"], "hash_rate": now["hash_rate"]}, (
+        "from its own amounts"
+    )
     [section] = pool.portal.api(f"/api/v1/fleets/{fleet}").json["pools"]
     assert (section["pool"], section["name"], section["solo"], section["window"]) == ("bonus", "bonus", None, None)
     assert pool.portal.api(f"/api/v1/workers/{handle}").json["pool"] == "bonus"

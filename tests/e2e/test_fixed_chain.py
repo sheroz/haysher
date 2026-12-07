@@ -297,6 +297,17 @@ def test_no_address_on_a_public_resource(pool_factory, fixed_node, regtest_clust
         assert row["short_address"] is None, row
     detail = pool.portal.api(f"/api/v1/blocks/{block_hash}").json
     assert [o["role"] for o in detail["coinbase"]["outputs"]][0] == "finder"
+    # The block names its finder by handle alone, and carries its figures at the find: its hash reached at least
+    # the chain's fixed difficulty, and the hashrates fill once the rollups hold the find's period.
+    assert detail["finder_short_address"] is None, detail
+    assert detail["network_difficulty"] == detail["header"]["difficulty"], detail
+    assert detail["hash_difficulty"] >= detail["network_difficulty"], detail
+    detail = wait_until(
+        lambda: (d := pool.portal.api(f"/api/v1/blocks/{block_hash}").json)["hash_rate"] is not None and d,
+        10,
+        "the block's hashrates",
+    )
+    assert 0 < detail["hash_rate"] <= detail["pool_hash_rate"], detail
     # Every public resource and page passes the scan, which now holds each form of both addresses.
     for path in (
         "/api/v1/pool", "/api/v1/stats", "/api/v1/blocks", f"/api/v1/blocks/{block_hash}",

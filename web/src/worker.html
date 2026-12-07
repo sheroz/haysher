@@ -208,7 +208,7 @@
         <thead>
           <tr>
             <th>Height</th><th>Hash</th><th>Finder</th><th>Miner</th>
-            <th>To finder, BTC</th><th data-if="pool_paid" hidden>To pool, BTC</th>
+            <th>To finder, BTC</th><th>Finder hashrate</th><th>Hash difficulty</th><th>Network difficulty</th><th data-if="pool_paid" hidden>To pool, BTC</th>
             <th data-if="allocated" hidden>Allocated, BTC</th><th>Maturity</th><th>Status</th><th>Pool</th>
           </tr>
         </thead>
@@ -220,6 +220,9 @@
               <td><a class="hash" data-if="finder" data-href="/worker.html#{finder}" data-bind="finder"></a><span data-if="!finder">–</span></td>
               <td data-bind="miner"></td>
               <td data-bind="finder_sats" data-format="btc"></td>
+              <td data-bind="hash_rate" data-format="hashRate"></td>
+              <td data-bind="hash_difficulty" data-format="difficulty"></td>
+              <td data-bind="network_difficulty" data-format="difficulty"></td>
               <td data-if="pool_paid" data-bind="pool_sats" data-format="btc"></td>
               <td data-if="allocated" data-bind="allocated_sats" data-format="btc"></td>
               <td data-bind="blocks_to_maturity" data-format="maturity"></td>

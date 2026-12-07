@@ -19,6 +19,7 @@
 <div id="blocks-intro">
   <p data-if="!group">The blocks the pool found, newest first. A block is mature once 100 more blocks bury it.</p>
   <p data-if="group" hidden>The blocks the group's pools found, newest first. A block is mature once 100 more blocks bury it.</p>
+  <p class="muted">A block's hash difficulty is what its hash reached: at least the network difficulty it was mined against, often well above it. The finder hashrate is the finding device's over the 10 minutes before the find.</p>
 </div>
 <noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
 
@@ -31,7 +32,7 @@
       <thead>
         <tr>
           <th>Height</th><th>Hash</th><th data-if="regions" hidden>Region</th><th>Finder</th><th>Miner</th>
-          <th>To finder, BTC</th><th data-if="pool_paid" hidden>To pool, BTC</th>
+          <th>To finder, BTC</th><th>Finder hashrate</th><th>Hash difficulty</th><th>Network difficulty</th><th data-if="pool_paid" hidden>To pool, BTC</th>
           <th data-if="allocated" hidden>Allocated, BTC</th><th>Maturity</th><th>Status</th><th>Pool</th>
         </tr>
       </thead>
@@ -41,11 +42,15 @@
             <td data-bind="height"></td>
             <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
             <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
-            <!-- The finder by its handle: the pool sends no worker's name with a block. It links to its worker's page
-                 on the instance that found the block, where that instance has a portal to link to. -->
-            <td><a class="hash" data-if="finder_link" data-link="finder_link" data-bind="finder"></a><span class="hash" data-if="!finder_link" data-bind="finder"></span></td>
+            <!-- The finder by its address, shortened, where the pool gives it, and otherwise by its handle: the pool
+                 sends no worker's name with a block. It links to its worker's page on the instance that found the
+                 block, where that instance has a portal to link to. -->
+            <td><a class="hash" data-if="finder_link" data-link="finder_link" data-bind="finder_label"></a><span class="hash" data-if="!finder_link" data-bind="finder_label"></span></td>
             <td data-bind="miner"></td>
             <td data-bind="finder_sats" data-format="btc"></td>
+            <td data-bind="hash_rate" data-format="hashRate"></td>
+            <td data-bind="hash_difficulty" data-format="difficulty"></td>
+            <td data-bind="network_difficulty" data-format="difficulty"></td>
             <td data-if="pool_paid" data-bind="pool_sats" data-format="btc"></td>
             <td data-if="allocated" data-bind="allocated_sats" data-format="btc"></td>
             <td data-bind="blocks_to_maturity" data-format="maturity"></td>

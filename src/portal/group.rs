@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::{Portal, pool::Overview};
+use super::{Portal, blocks::hash_difficulty, pool::Overview};
 use crate::{
     config,
     group::{
@@ -446,7 +446,11 @@ impl Portal {
                 };
                 blocks
                     .into_iter()
-                    .map(|block| {
+                    .map(|mut block| {
+                        // A member on an older release sends no hash difficulty; its hash gives it.
+                        if block.hash_difficulty.is_none() {
+                            block.hash_difficulty = block.hash.parse().ok().map(hash_difficulty);
+                        }
                         let pool = block.pool.clone();
                         part.row(block, Some(&pool))
                     })
@@ -658,6 +662,10 @@ mod tests {
             pool_sats: None,
             allocated_sats: None,
             blocks_to_maturity: Some(42),
+            hash_rate: None,
+            hash_difficulty: None,
+            network_difficulty: None,
+            finder_short_address: None,
         }
     }
 

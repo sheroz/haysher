@@ -47,7 +47,16 @@ def test_snapshots_follow_allocations_and_batches_and_a_restore_reconciles(pool_
         stale.unlink(missing_ok=True)
     shutil.copy(taken[-1], database)
     pool.start()
-    health = pool.portal.api("/api/v1/health").json
+    # Payouts read "starting" until the start's reconciliation is done, and log it only then.
+    health = wait_until(
+        lambda: (h := pool.portal.api("/api/v1/health").json)["checks"]["payouts"] != "starting" and h,
+        10,
+        "the start's reconciliation",
+    )
     assert health["checks"]["payouts"] not in ("halted", "paused"), health
-    assert pool.logs().count("payouts reconciled with the wallet and the chain") == 2, "at both starts"
+    wait_until(
+        lambda: pool.logs().count("payouts reconciled with the wallet and the chain") == 2,
+        5,
+        "the reconciliation logged at both starts",
+    )
     assert len(batches(pool)) == 1 and batches(pool)[0]["txid"] == batch["txid"], "the same batch, not a second"

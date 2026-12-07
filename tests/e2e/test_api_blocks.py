@@ -11,7 +11,8 @@ from wait import wait_until
 
 FIELDS = {
     "height", "hash", "pool", "transport", "finder", "miner", "status", "finder_sats", "pool_sats",
-    "allocated_sats", "blocks_to_maturity",
+    "allocated_sats", "blocks_to_maturity", "hash_rate", "hash_difficulty", "network_difficulty",
+    "finder_short_address",
 }
 
 
@@ -149,8 +150,14 @@ def test_a_blocks_own_resource(pool, regtest_cluster, miner_username, solution_f
     assert response.status == 200, response.body
     assert response.header("cache-control") == "no-cache"
     detail = response.json
-    assert {k: detail[k] for k in FIELDS} == block(pool, block_hash), "its row, as the lists give it"
-    assert set(detail) == FIELDS | {"found_at", "answer", "confirmations", "header", "coinbase"}
+    # Its row, as the lists give it; its hashrate fills once the rollups hold the find, so between two reads.
+    row = block(pool, block_hash)
+    assert {k: detail[k] for k in FIELDS} == {**row, "hash_rate": detail["hash_rate"]}, "its row, as the lists give it"
+    assert set(detail) == FIELDS | {
+        "found_at", "pool_hash_rate", "answer", "confirmations", "header", "coinbase",
+    }
+    assert detail["network_difficulty"] == detail["header"]["difficulty"]
+    assert detail["hash_difficulty"] >= detail["network_difficulty"]
     assert detail["answer"] == "accepted"
     assert detail["confirmations"] >= 1
     header = regtest_cluster.chain.call("getblockheader", block_hash)

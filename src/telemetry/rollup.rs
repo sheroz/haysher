@@ -11,8 +11,8 @@ use std::{
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
-use super::{Reject, Row, Telemetry, handle::Handle, retention::Retention};
-use crate::{mining::pool::PoolId, store::Store, stratum::Transport};
+use super::{Reject, Row, Telemetry, handle::Handle, retention::Retention, round};
+use crate::{mining::pool::PoolId, pool::blocks, store::Store, stratum::Transport};
 
 const DAY: u64 = 86_400;
 
@@ -39,6 +39,15 @@ async fn run(telemetry: Arc<Telemetry>, store: Store, period: u64, retention: Op
                 Ok(()) => tracing::debug!(rows = count, "rollups written"),
                 Err(e) => tracing::error!("cannot write rollups: {e}"),
             }
+        }
+        // The blocks found in the periods now written take their hashrates at the find, and those found before
+        // the pool kept them take theirs at the first boundary.
+        let span = round::span(period);
+        if let Err(e) = store
+            .commit(move |t| blocks::fill_rates(t, boundary, period, span))
+            .await
+        {
+            tracing::error!("cannot fill the blocks' hashrates: {e}");
         }
         if let Some(retention) = &retention {
             retention.run(&telemetry, &store, boundary, period).await;

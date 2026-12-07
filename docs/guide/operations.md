@@ -74,7 +74,9 @@ systemctl restart haysher
 ```
 
 Only the binary goes back; the database stays as the new release left it. A database at a newer schema
-version than a binary knows is refused at startup, with an error that says so.
+version than a binary knows is refused at startup, with an error that says so. After a release that migrated
+the database, the automatic rollback fails the same way: stop the service and restore the snapshot taken
+before the upgrade ([Upgrading](#upgrading)).
 
 ## The Health Check
 
@@ -189,11 +191,10 @@ config stops the new binary at startup with the key it names. Update the config 
 The database upgrades itself: at startup the pool applies the numbered migrations it lacks, logging
 `database migrated`. A database written by a newer binary is refused.
 
-Today the schema is a single migration, which a release edits in place when the schema changes, so the pool
-applies nothing to a database it already created. Such a release's changelog entry gives the SQL that brings
-an existing database to the new shape: stop the pool, take a [snapshot](#snapshots), apply it with the
-`sqlite3` shell, then start the new binary. Never delete the database to upgrade: it holds the pool's blocks,
-worker history, miners' balances, and balance tokens.
+Take a [snapshot](#snapshots) before starting a binary that migrates the database: once migrated, the
+database is at a version the previous binary refuses. To go back, stop the pool and restore the snapshot.
+Never delete the database to upgrade: it holds the pool's blocks, worker history, miners' balances, and
+balance tokens.
 
 ## Files to Keep Safe
 

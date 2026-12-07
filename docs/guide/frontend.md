@@ -17,7 +17,7 @@ API in the browser, so the pages need JavaScript.
 | `/fleet.html#<handle>` | Every device mining to one address, live, with a card per pool, a hash-rate chart, and the fleet's blocks; tabs between the fleets this browser saved; `/fleet.html` alone, with two or more fleets saved, lists them with each one's workers online, hashrate, and best share |
 | `/worker.html#<handle>` | One device, live, with its odds or window share, its chart, and its blocks |
 | `/stats.html` | The round: hashrate, connected workers and fleets, best share, and blocks found, the group's totals when the pool is in a group, with the chain, the round's start, and how many of the group's instances report; the top hashrates, the best shares this round and over the last 24 hours with the hashrate of the worker that reached each, miner types, and countries with a country database; in a group, every instance's together, each row with its region while the group names its instances, and a Regions card with each region's hashrate, connected workers, blocks found, and round start, which the Round card then leaves to it |
-| `/blocks.html` | The pool's blocks; in a group, every instance's, each with its region while the group names its instances |
+| `/blocks.html` | The pool's blocks, each with its finder, by its address shortened where the pool shows addresses, its hashrate at the find, and the hash and network difficulty; in a group, every instance's, each with its region while the group names its instances |
 | `/balance.html` | A miner's balances, opened with a token the operator issues; linked from the header only where the pool has payout terms, and kept out of search |
 
 A fleet or worker handle travels in the fragment, after the `#`, which a browser never sends to the

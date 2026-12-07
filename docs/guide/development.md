@@ -170,5 +170,7 @@ tests/e2e/run.sh
 * **The changelog.** A change a user or an operator can see gets an entry at the top of
   [CHANGELOG.md](../../CHANGELOG.md), under an `## Unreleased` heading, which the first change after a
   release adds.
-* **The database.** A schema change edits [0001_schema.sql](../../src/store/migrations/0001_schema.sql) in
-  place, and its changelog entry gives the SQL that brings an existing database up to date.
+* **The database.** A schema change adds the next numbered file to
+  [migrations/](../../src/store/migrations/) and to `MIGRATIONS` in [store/mod.rs](../../src/store/mod.rs).
+  It never changes the SQL of a migration a release has shipped, since databases already at that version
+  never run it again.

@@ -1,6 +1,8 @@
 //! The blocks table: each block the pool found, once per hash, and where it stands.
 
-use bitcoin::{Amount, BlockHash, hashes::Hash};
+use std::path::Path;
+
+use bitcoin::{Amount, BlockHash, block::Header, consensus, hashes::Hash, hex::FromHex};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::{mining::pool::PoolId, stratum::Transport, telemetry::handle::Handle};
@@ -78,7 +80,7 @@ impl serde::Serialize for Status {
 }
 
 /// A block as the portal lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Listed {
     pub hash: BlockHash,
     pub height: u32,
@@ -95,6 +97,14 @@ pub struct Listed {
     pub allocated: Option<Amount>,
     /// The finder's miner type, if it named one.
     pub vendor: Option<String>,
+    /// The compact target it was mined against; None where no copy of it could be read.
+    pub bits: Option<u32>,
+    /// The finder's and its pool's hashrate over the 10 minutes up to the find; None until the rollups give it.
+    pub hash_rate: Option<f64>,
+    pub pool_hash_rate: Option<f64>,
+    /// The finder's fleet's address, and whether that fleet is private; None where its fleet is gone.
+    pub address: Option<String>,
+    pub private: Option<bool>,
 }
 
 /// Whose blocks a list holds.
@@ -131,7 +141,13 @@ pub fn list(
 /// The columns [`listed`] reads, in its order, from `blocks`.
 const LISTED: &str = "hash, height, pool, transport, handle, status, finder_sats, pool_sats, \
      (SELECT amount FROM snapshots WHERE block = hash), \
-     (SELECT vendor FROM fleets f WHERE f.handle = blocks.handle)";
+     (SELECT vendor FROM fleets f WHERE f.handle = blocks.handle), \
+     bits, hash_rate, pool_hash_rate, \
+     (SELECT address FROM fleets f WHERE f.handle = blocks.handle), \
+     (SELECT private FROM fleets f WHERE f.handle = blocks.handle)";
+
+/// How many columns [`LISTED`] names.
+const LISTED_COLUMNS: usize = 15;
 
 /// A block from a row of [`LISTED`]'s columns.
 fn listed(row: &Row) -> rusqlite::Result<Listed> {
@@ -152,11 +168,16 @@ fn listed(row: &Row) -> rusqlite::Result<Listed> {
         pool_sats: sats(7)?,
         allocated: sats(8)?,
         vendor: text(9)?,
+        bits: row.get(10)?,
+        hash_rate: row.get(11)?,
+        pool_hash_rate: row.get(12)?,
+        address: text(13)?,
+        private: row.get::<_, Option<i64>>(14)?.map(|private| private != 0),
     })
 }
 
 /// A block with what its own page adds to its row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Detail {
     pub listed: Listed,
     /// Unix seconds.
@@ -174,8 +195,8 @@ pub fn detail(connection: &Connection, hash: BlockHash) -> rusqlite::Result<Opti
             |row| {
                 Ok(Detail {
                     listed: listed(row)?,
-                    found_at: row.get::<_, i64>(10)? as u64,
-                    answer: row.get(11)?,
+                    found_at: row.get::<_, i64>(LISTED_COLUMNS)? as u64,
+                    answer: row.get(LISTED_COLUMNS + 1)?,
                 })
             },
         )
@@ -210,9 +231,9 @@ pub fn insert(
 ) -> rusqlite::Result<()> {
     transaction.execute(
         "INSERT OR IGNORE INTO blocks \
-         (hash, height, pool, status, found_at, worker, transport, handle, finder_sats, pool_sats, cutoff) \
+         (hash, height, pool, status, found_at, worker, transport, handle, finder_sats, pool_sats, cutoff, bits) \
          VALUES (?1, ?2, ?3, 'submitted', ?4, ?5, ?6, ?7, ?8, ?9, \
-                 (SELECT sequence FROM journal WHERE proof = ?10))",
+                 (SELECT sequence FROM journal WHERE proof = ?10), ?11)",
         params![
             block.hash.to_string(),
             block.height,
@@ -224,7 +245,60 @@ pub fn insert(
             block.finder_sats.to_sat() as i64,
             block.pool_sats.to_sat() as i64,
             &block.hash.to_byte_array()[..],
+            bits(&block.hex),
         ],
+    )?;
+    Ok(())
+}
+
+/// The compact target in the header of a block in hex, as submitblock takes it and the submitter keeps it;
+/// None if it is not a block.
+fn bits(hex: &str) -> Option<u32> {
+    let bytes = Vec::<u8>::from_hex(hex.trim().get(..160)?).ok()?;
+    let header: Header = consensus::deserialize(&bytes).ok()?;
+    Some(header.bits.to_consensus())
+}
+
+/// Gives each block recorded without its bits those of its copy in `dir`, where the submitter keeps each block it
+/// sends as `<hash>.hex`. A block whose copy cannot be read keeps none.
+pub fn fill_bits(transaction: &Transaction, dir: &Path) -> rusqlite::Result<usize> {
+    let hashes: Vec<String> = transaction
+        .prepare("SELECT hash FROM blocks WHERE bits IS NULL")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut update = transaction.prepare("UPDATE blocks SET bits = ?2 WHERE hash = ?1")?;
+    let mut filled = 0;
+    for hash in hashes {
+        let copy = std::fs::read_to_string(dir.join(format!("{hash}.hex")));
+        if let Some(bits) = copy.ok().as_deref().and_then(bits) {
+            filled += update.execute(params![hash, bits])?;
+        }
+    }
+    Ok(filled)
+}
+
+/// Gives each block found before Unix time `boundary`, whose period the rollups now hold, its finder's and its
+/// pool's hashrate over the `span` seconds that end with the period of `period` seconds it was found in, as the
+/// best shares read a worker's hashrate then. A figure the rollups hold no work for stays None, and is tried
+/// again at the next boundary.
+pub fn fill_rates(
+    transaction: &Transaction,
+    boundary: u64,
+    period: u64,
+    span: u64,
+) -> rusqlite::Result<()> {
+    // The period a block was found in starts at found_at / period * period, and its span at that start, plus a
+    // period, less the span.
+    transaction.execute(
+        "UPDATE blocks SET \
+         hash_rate = coalesce(hash_rate, (SELECT sum(work) FROM rollups r \
+             WHERE r.handle = blocks.handle AND r.transport IN ('V1', 'V2-native') \
+             AND r.start BETWEEN found_at / ?2 * ?2 + ?2 - ?3 AND found_at / ?2 * ?2) / ?3), \
+         pool_hash_rate = coalesce(pool_hash_rate, (SELECT sum(work) FROM rollups r \
+             WHERE r.pool = blocks.pool \
+             AND r.start BETWEEN found_at / ?2 * ?2 + ?2 - ?3 AND found_at / ?2 * ?2) / ?3) \
+         WHERE (hash_rate IS NULL OR pool_hash_rate IS NULL) AND found_at < ?1",
+        params![boundary as i64, period as i64, span as i64],
     )?;
     Ok(())
 }
@@ -494,5 +568,103 @@ mod tests {
             tracked(0).await.unwrap(),
             [(hashes.3, Status::Submitted), (hashes.0, Status::Mature)]
         );
+    }
+
+    /// A block in hex whose header carries `bits`, with no transactions.
+    fn block_hex(bits: u32) -> String {
+        let header = Header {
+            version: bitcoin::block::Version::from_consensus(0x2000_0000),
+            prev_blockhash: BlockHash::all_zeros(),
+            merkle_root: bitcoin::TxMerkleNode::all_zeros(),
+            time: 0,
+            bits: bitcoin::CompactTarget::from_consensus(bits),
+            nonce: 0,
+        };
+        consensus::encode::serialize_hex(&header) + "00"
+    }
+
+    #[tokio::test]
+    async fn keeps_a_blocks_bits_and_reads_an_older_ones_from_its_copy() {
+        let store = store("bits");
+        let dir =
+            std::env::temp_dir().join(format!("haysher-blocks-{}-copies", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut kept = found(1, 10);
+        kept.hex = block_hex(0x1b00_a7c5);
+        let (older, unread) = (found(2, 11), found(3, 12));
+        std::fs::write(
+            dir.join(format!("{}.hex", older.hash)),
+            block_hex(0x1a10_c6e6),
+        )
+        .unwrap();
+        store
+            .commit(move |t| {
+                insert(t, &kept, 0)?;
+                insert(t, &older, 0)?;
+                insert(t, &unread, 0)
+            })
+            .await
+            .unwrap();
+        let filled = store.commit(move |t| fill_bits(t, &dir)).await.unwrap();
+        assert_eq!(filled, 1, "only the older block has a copy to read");
+        let bits: Vec<_> = store
+            .commit(|t| list(t, Finders::All, 10))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.height, b.bits))
+            .collect();
+        assert_eq!(
+            bits,
+            [(12, None), (11, Some(0x1a10_c6e6)), (10, Some(0x1b00_a7c5))]
+        );
+    }
+
+    #[tokio::test]
+    async fn fills_the_finders_and_the_pools_hashrate_once_the_find_is_rolled_up() {
+        let store = store("rates");
+        let block = found(1, 10);
+        store
+            .commit(move |t| {
+                insert(t, &block, 1000)?;
+                // Periods of 60 s: the find's starts at 960, and its 600 s span at 420. The row at 360 is
+                // outside it, and the other worker's counts toward the pool alone.
+                for (start, handle, work) in [
+                    (360, "aaaaaaaaaaaaaaaa", 9e9),
+                    (420, "aaaaaaaaaaaaaaaa", 6e8),
+                    (960, "aaaaaaaaaaaaaaaa", 6e8),
+                    (900, "bbbbbbbbbbbbbbbb", 1.2e9),
+                ] {
+                    t.execute(
+                        "INSERT INTO rollups (start, handle, pool, transport, accepted, work, stale, \
+                         duplicate, low_difficulty, bad_version, invalid, best) \
+                         VALUES (?1, ?2, 'solo', 'V1', 1, ?3, 0, 0, 0, 0, 0, 1)",
+                        params![start, handle, work],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let rates = |boundary| {
+            let store = store.clone();
+            async move {
+                store
+                    .commit(move |t| {
+                        fill_rates(t, boundary, 60, 600)?;
+                        let block = list(t, Finders::All, 1)?.remove(0);
+                        Ok((block.hash_rate, block.pool_hash_rate))
+                    })
+                    .await
+                    .unwrap()
+            }
+        };
+        assert_eq!(
+            rates(960).await,
+            (None, None),
+            "the find's period is not written yet"
+        );
+        assert_eq!(rates(1020).await, (Some(2e6), Some(4e6)));
     }
 }
