@@ -15,6 +15,7 @@ use haysher::{
     mining::{extranonce::ExtranonceAllocator, job::JobCache},
     node::{Bitcoind, NodeClient, NodeError, first, fleet},
     pool::{
+        blocks,
         journal::{self, Journal},
         ledger::{self, Unbacked},
         lifecycle, payouts, pplns, submitter,
@@ -322,6 +323,12 @@ async fn serve(config: &Path) -> Result<(), Error> {
     let store = Store::open(&database)?;
     let reader = Reader::open(&database)?;
     tracing::info!(data_dir = %config.data_dir.display(), "store open");
+    // Blocks recorded before their bits were kept take them from their copies.
+    let dir = blocks_dir.clone();
+    let filled = store.commit(move |t| blocks::fill_bits(t, &dir)).await?;
+    if filled > 0 {
+        tracing::info!(blocks = filled, "blocks' bits read from their copies");
+    }
     // Without [backup], no snapshot is taken.
     if let Some(settings) = config.backup.clone() {
         tracing::info!(

@@ -1,7 +1,6 @@
--- The whole schema, each table in its final shape. It replaced thirteen earlier migrations before any
--- production deployment. A schema change edits this file in place, and its CHANGELOG entry gives the SQL that
--- brings an existing database to the new shape, since the pool applies no migration to a database already at
--- this version. The database is never deleted: it holds miners' balances.
+-- The whole schema as of 0.2.0. It replaced thirteen earlier migrations before any production deployment.
+-- Its SQL no longer changes: a schema change adds the next numbered migration, which the pool applies at
+-- startup. The database is never deleted: it holds miners' balances.
 --
 -- Every row of mining or accounting carries its pool: the id of a [[pools]] entry, 1 to 32 lower-case
 -- letters, digits, and '-'. A pool's id is what is stored, so a pool no longer configured keeps its rows.

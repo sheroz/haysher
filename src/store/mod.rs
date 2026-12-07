@@ -31,10 +31,13 @@ pub const DATABASE: &str = "haysher.sqlite3";
 /// second.
 pub const SYNC_AFTER: Duration = Duration::from_millis(500);
 
-/// Numbered migrations, applied in order against PRAGMA user_version. Today the one migration is the whole
-/// schema, which a schema change edits in place; its CHANGELOG entry gives the SQL that brings an existing
-/// database up to date. Since mainnet payouts opened the database holds real balances and is never deleted.
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_schema.sql")];
+/// Numbered migrations, applied in order against PRAGMA user_version. The first is the whole schema as of
+/// 0.2.0; a schema change adds the next one and never changes the SQL of one a release has shipped, so every
+/// database reaches the same shape. Since mainnet payouts opened the database holds real balances and is never deleted.
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_schema.sql"),
+    include_str!("migrations/0002_block_rates.sql"),
+];
 
 type Request = Box<dyn FnOnce(&mut Writer) + Send>;
 
@@ -460,6 +463,39 @@ mod tests {
     }
 
     #[test]
+    fn brings_a_database_from_each_earlier_version_to_the_fresh_schema_keeping_its_rows() {
+        let fresh = path("fresh");
+        drop(Store::open(&fresh).unwrap());
+        let fresh = schema(&fresh);
+
+        for applied in 1..MIGRATIONS.len() {
+            let path = path(&format!("from-{applied}"));
+            let mut connection = Connection::open(&path).unwrap();
+            migrate_to(&mut connection, applied);
+            let transaction = connection.transaction().unwrap();
+            insert_block(&transaction, "kept").unwrap();
+            transaction.commit().unwrap();
+            drop(connection);
+
+            drop(Store::open(&path).unwrap());
+            assert_eq!(schema(&path), fresh, "from version {applied}");
+            assert_eq!(count(&path, "kept"), 1, "from version {applied}");
+        }
+    }
+
+    /// Applies the first `version` migrations only, as a binary of that version left the database.
+    fn migrate_to(connection: &mut Connection, version: usize) {
+        for (index, sql) in MIGRATIONS[..version].iter().enumerate() {
+            let transaction = connection.transaction().unwrap();
+            transaction.execute_batch(sql).unwrap();
+            transaction
+                .pragma_update(None, "user_version", (index + 1) as i64)
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+    }
+
+    #[test]
     fn refuses_a_database_from_a_newer_binary() {
         let path = path("newer");
         let connection = Connection::open(&path).unwrap();
@@ -795,9 +831,9 @@ mod tests {
                 &refused,
                 Err(StoreError::Newer {
                     found: 13,
-                    known: 1,
+                    known,
                     ..
-                })
+                }) if *known == MIGRATIONS.len()
             ),
             "{:?}",
             refused.as_ref().err()

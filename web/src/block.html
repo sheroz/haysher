@@ -12,8 +12,8 @@
 
 <!-- One block the pool found, opened as /block.html#<hash>. js/pages/block.js shows one data-state at a time,
      and fills the data-bind fields from the block resource (API reference section 2.8); js/bind.js lists what
-     each data-* attribute does. The coinbase's outputs are named by role, never by address: a finder's address
-     beside its public worker handle would lead from a block to its fleet. -->
+     each data-* attribute does. The coinbase's outputs are named by role, never by address: the finder is named
+     only as the blocks list names it, by its address shortened where the pool gives that, else by its handle. -->
 
 <p class="muted" data-state="loading">Loading…</p>
 <noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
@@ -62,10 +62,14 @@
       <table>
         <tbody>
           <tr><th>When</th><td><time data-bind="found_at" data-format="localZone" data-title="found_at|utc" data-datetime="found_at|iso"></time></td></tr>
-          <tr><th>Finder</th><td><a class="hash" data-if="finder" data-href="/worker.html#{finder}" data-bind="finder"></a></td></tr>
+          <tr><th>Finder</th><td><a class="hash" data-if="finder" data-href="/worker.html#{finder}"><span data-if="finder_short_address" data-bind="finder_short_address"></span><span data-if="!finder_short_address" data-bind="finder"></span></a></td></tr>
           <tr><th>Miner</th><td data-bind="miner"></td></tr>
           <tr><th>To finder, BTC</th><td data-bind="finder_sats" data-format="btc"></td></tr>
           <tr><th>To pool, BTC</th><td data-bind="pool_sats" data-format="btc"></td></tr>
+          <tr><th>Finder hashrate</th><td data-bind="hash_rate" data-format="hashRate"></td></tr>
+          <tr><th>Pool hashrate</th><td data-bind="pool_hash_rate" data-format="hashRate"></td></tr>
+          <tr><th>Hash difficulty</th><td data-bind="hash_difficulty" data-format="difficulty"></td></tr>
+          <tr><th>Network difficulty</th><td data-bind="network_difficulty" data-format="difficulty"></td></tr>
         </tbody>
       </table>
     </section>
@@ -74,7 +78,7 @@
       <h2>Header</h2>
       <table>
         <tbody>
-          <tr><th>Difficulty</th><td data-bind="header.difficulty" data-format="difficulty"></td></tr>
+          <tr><th>Network difficulty</th><td data-bind="header.difficulty" data-format="difficulty"></td></tr>
           <tr><th>Bits</th><td class="hash" data-bind="header.bits"></td></tr>
           <tr><th>Previous block</th><td class="hash" data-bind="header.previous_block_hash"></td></tr>
           <tr><th>Merkle root</th><td class="hash" data-bind="header.merkle_root"></td></tr>

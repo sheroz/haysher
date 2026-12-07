@@ -15,6 +15,8 @@ function row(block, name) {
   return {
     ...block,
     pool_label: own ? name(block.pool) : block.pool_name,
+    // The finder by its short address where the pool gives one, else by its handle.
+    finder_label: block.finder_short_address || block.finder,
     finder_link:
       block.finder && page !== null ? `${page}/worker.html#${encodeURIComponent(block.finder)}` : null,
     block_link: page !== null ? `${page}/block.html#${encodeURIComponent(block.hash)}` : null,

@@ -210,8 +210,9 @@ impl<N: NodeClient> Submitter<N> {
         let found_at = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
+        // The row needs only the header, whose bits it keeps, not the whole block.
         let row = FoundBlock {
-            hex: String::new(),
+            hex: block.hex.get(..160).unwrap_or_default().to_owned(),
             ..block.clone()
         };
         let record = self

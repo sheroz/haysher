@@ -356,7 +356,7 @@ The portal, [web/](../../web/), and the JSON API, `/api/v1`, on one listener ([t
 | `keep_offline_days` | integer | 7 | Days an offline device stays on its fleet's page. Positive. |
 | `site` | path | none | The `site.json` of the portal's brand: its name, description, and optional title and origin. Unset, Haysher's own. |
 | `overlay` | path | none | A directory laid over the portal's files, `web/src/`: each file replaces the one of the same path, or is added. |
-| `public_addresses` | boolean | true | Whether the stats show each open fleet by its shortened address. With `false`, no public page or resource shows an address, whole or shortened; a fleet's own page, which only its link opens, still shows its address. |
+| `public_addresses` | boolean | true | Whether the stats and the blocks lists show each open fleet by its shortened address, its first 6 and last 4 characters; a blocks list shows it only for a block that paid that address. With `false`, no public page or resource shows an address, whole or shortened; a fleet's own page, which only its link opens, still shows its address. |
 
 Behind a reverse proxy, set `trusted_proxy` to its address, such as `127.0.0.1`. Only a request from that
 address has its `X-Forwarded-For` read, so the limits key on each visitor; without it, they key on the

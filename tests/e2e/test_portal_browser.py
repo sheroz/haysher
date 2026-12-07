@@ -385,8 +385,12 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     # the block's, reads "> 100%" of the network difficulty.
     # Their "see Blocks" link scrolls to the blocks and keeps the handle in the address: as "#blocks", the page
     # would load again for no fleet. A block table leads with the height and hash and ends with the status and
-    # pool, and a solo block's leaves out the amounts to the pool and allocated, which it has none of.
-    columns = ["Height", "Hash", "Finder", "Miner", "To finder, BTC", "Maturity", "Status", "Pool"]
+    # pool, and a solo block's leaves out the amounts to the pool and allocated, which it has none of. The figures
+    # at the find follow the amount to the finder.
+    columns = [
+        "Height", "Hash", "Finder", "Miner", "To finder, BTC", "Finder hashrate", "Hash difficulty",
+        "Network difficulty", "Maturity", "Status", "Pool",
+    ]
     fleet = lookup(pool, f"{address}.kitchen")
     [worker] = handles(pool, "V1 authorized")
     for path, found in [(f"/fleet.html#{fleet}", "#live article .found"), (f"/worker.html#{worker}", "#live .found")]:
@@ -413,15 +417,19 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     table, column = page.locator("#blocks").bounding_box(), page.locator("#blocks-intro").bounding_box()
     assert (table["x"], table["width"]) == (column["x"], column["width"]), (table, column)
     page.set_viewport_size(PHONE)
-    # The finder links to its worker's page on this portal, and the hash to the block's page.
-    expect(page.locator("#blocks tbody a.hash").first).to_have_attribute(
-        "href", re.compile(rf"^{re.escape(browsing.base)}/worker\.html#\w+$")
-    )
+    # The finder, by its address shortened as the stats list it, links to its worker's page on this portal, and
+    # the hash to the block's page. Both difficulties read as figures.
+    finder = page.locator("#blocks tbody td a.hash[data-link=finder_link]").first
+    expect(finder).to_have_text(listed(address))
+    expect(finder).to_have_attribute("href", re.compile(rf"^{re.escape(browsing.base)}/worker\.html#\w+$"))
+    for field in ("hash_difficulty", "network_difficulty"):
+        expect(page.locator(f"#blocks tbody td[data-bind={field}]").first).to_have_text(re.compile(r"^\d"))
     expect(page.locator(f"#blocks tbody td.hash a[href='{browsing.base}/block.html#{block_hash}']")).to_have_count(1)
 
     page = browsing.open(f"/block.html#{block_hash}")
     expect(page.locator("#block")).to_contain_text("The node accepted the block.", timeout=SHOWN_MS)
     expect(page.locator("#block")).to_contain_text("The finder")
+    expect(page.locator("#block")).to_contain_text(listed(address))
     # When the block was found, in the browser's zone, named, with UTC in its tooltip, as the header's time is.
     expect(page.locator("#block time").first).to_have_attribute("title", re.compile(r" UTC$"))
 

@@ -519,7 +519,7 @@ fn best_in(
 
 /// The seconds a best share's hashrate covers: the 10 minutes up to the end of its rollup period, or the period
 /// itself where it is longer.
-fn span(period: u64) -> u64 {
+pub(super) fn span(period: u64) -> u64 {
     RATE_SECS.max(period)
 }
 

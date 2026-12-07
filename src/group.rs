@@ -80,6 +80,15 @@ pub struct BlockRow {
     pub pool_sats: Option<u64>,
     pub allocated_sats: Option<u64>,
     pub blocks_to_maturity: Option<i64>,
+    /// A member on a release from before these were given sends none of them.
+    #[serde(default)]
+    pub hash_rate: Option<f64>,
+    #[serde(default)]
+    pub hash_difficulty: Option<f64>,
+    #[serde(default)]
+    pub network_difficulty: Option<f64>,
+    #[serde(default)]
+    pub finder_short_address: Option<String>,
 }
 
 #[derive(Deserialize)]

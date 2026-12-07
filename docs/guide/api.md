@@ -546,7 +546,11 @@ portal does.
       "finder_sats": 312500000,
       "pool_sats": null,
       "allocated_sats": null,
-      "blocks_to_maturity": 42
+      "blocks_to_maturity": 42,
+      "hash_rate": 1070000000000.0,
+      "hash_difficulty": 312004517320912.6,
+      "network_difficulty": 148195306640681.5,
+      "finder_short_address": "bc1qw5…f3t4"
     }
   ]
 }
@@ -561,6 +565,17 @@ portal does.
   finder or a solo block's pool. `allocated_sats` is `null` until the block's window is allocated, and always
   on a block with no pool output.
 * `blocks_to_maturity` is `0` once mature, and `null` off the chain or during an outage.
+* `hash_rate` is the finder's hashrate over the 10 minutes up to the find, in hashes a second, read from the
+  stored rollups once the period of the find is written: `null` for a minute or so after it, and where the
+  pool holds no work for it. The rollups cannot tell a window that was still filling, so a device's first
+  minutes read low.
+* `hash_difficulty` is the difficulty the block's hash reached, the difficulty-1 target divided by the hash: at
+  least `network_difficulty`, often well above it. `network_difficulty` is that of the target the block was
+  mined against, its header's `bits`; `null` where the pool could read no copy of the block.
+* `finder_short_address` is the finder's address cut to its first 6 and last 4 characters, as the stats list
+  it, and nothing else of the address is given. It is `null` unless `[portal] public_addresses` is `true`, the
+  finder's fleet is open, and the block paid the finder's address: a private fleet's blocks, and a block whose
+  reward goes to the pool wallet, name the finder by its handle alone.
 
 #### One block: `GET /api/v1/blocks/{hash}`
 
@@ -580,7 +595,12 @@ it, and what its own page shows besides.
   "pool_sats": null,
   "allocated_sats": null,
   "blocks_to_maturity": 97,
+  "hash_rate": 1070000000000.0,
+  "hash_difficulty": 23456.7,
+  "network_difficulty": 10000.004,
+  "finder_short_address": "bc1qw5…f3t4",
   "found_at": 1765000000,
+  "pool_hash_rate": 1070000000000.0,
   "answer": "accepted",
   "confirmations": 4,
   "header": {
@@ -602,6 +622,8 @@ it, and what its own page shows besides.
 }
 ```
 
+* `pool_hash_rate` is the pool's hashrate over the 10 minutes up to the find, every worker's work summed, as
+  `hash_rate` is the finder's.
 * `answer` is the node's answer to the block: `accepted`, or its reason for refusing it, such as
   `time-too-new`; `null` until it answers.
 * `confirmations` counts the blocks on the active chain from this one to the tip, this one included; `null`
@@ -610,8 +632,8 @@ it, and what its own page shows besides.
   directory, and `null` when that copy cannot be read.
 * `coinbase.tag` is the text the pool wrote after the height, non-printing bytes dropped.
 * Each output is named by its `role`, never by its address or script: `finder`, `pool` (the pool wallet),
-  `fee` with its `name`, as the pool resource names fees, or `commitment`, the witness commitment. A finder's
-  address beside its public worker handle would lead from a block to its fleet.
+  `fee` with its `name`, as the pool resource names fees, or `commitment`, the witness commitment. The finder's
+  address is given only as `finder_short_address` gives it.
 * An unknown or malformed hash answers `404 not_found`. Under `[retention]`, a block the pool keeps no
   record of but its node has, after genesis, answers `410 expired`: its record went with its fleet.
 * This is the pool's own record and its node's answer: nobody else has confirmed it.
@@ -824,6 +846,10 @@ default 200), as section 2.8. Poll it every 30 s, as the portal's blocks page do
       "pool_sats": null,
       "allocated_sats": null,
       "blocks_to_maturity": 42,
+      "hash_rate": 1070000000000.0,
+      "hash_difficulty": 312004517320912.6,
+      "network_difficulty": 148195306640681.5,
+      "finder_short_address": "bc1qw5…f3t4",
       "instance": { "label": "Asia", "link": "https://asia.example.com", "this": false }
     }
   ]
@@ -840,7 +866,10 @@ default 200), as section 2.8. Poll it every 30 s, as the portal's blocks page do
   answer, as of that read: a found block stays found. So while a member is down, this list can hold more
   blocks than `GET /api/v1/group`'s `blocks_found`, which counts only the instances reporting.
 * `finder` is a worker handle on the instance that found the block: a member's worker page is at its
-  `link`, never on this instance.
+  `link`, never on this instance. `finder_short_address` is as that instance gives it, under its own
+  `public_addresses`.
+* A member on a release that does not give the figures at the find has `null` for each, but for
+  `hash_difficulty`, which this instance reads from the hash.
 * It returns `404 not_found` without `[group]`.
 
 ### 2.14 `GET /api/v1/group/stats`

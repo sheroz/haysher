@@ -3,7 +3,8 @@
 //! coinbase, decoded from the copy the submitter keeps in `blocks/`.
 //!
 //! The coinbase's outputs are named by role, never by address: the pool resource names each fee without its
-//! address, and a finder's address beside its public worker handle would lead from a block to its fleet.
+//! address, and the finder's is given only as its row gives it, shortened, where `[portal] public_addresses`
+//! allows.
 
 use std::{collections::HashMap, future::Future, path::Path, pin::Pin, str::FromStr, sync::Arc};
 
@@ -70,6 +71,8 @@ pub struct BlockDetail {
     pub block: Block,
     /// Unix seconds.
     pub found_at: u64,
+    /// The pool's hashrate over the 10 minutes up to the find; None until the rollups give it.
+    pub pool_hash_rate: Option<f64>,
     /// The node's answer to the block: `accepted`, or its reason; None until it answers.
     pub answer: Option<String>,
     /// Blocks on the active chain from this one to the tip, this one included; None off the chain or without
@@ -130,7 +133,8 @@ impl Portal {
         };
         let decoded = read(&self.blocks_dir, hash).await;
         Ok(Some(BlockDetail {
-            block: Block::new(detail.listed, tip),
+            pool_hash_rate: detail.listed.pool_hash_rate,
+            block: Block::new(detail.listed, tip, self.public_addresses),
             found_at: detail.found_at,
             answer: detail.answer,
             confirmations,
