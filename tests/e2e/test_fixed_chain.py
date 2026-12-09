@@ -280,7 +280,11 @@ def test_no_address_on_a_public_resource(pool_factory, fixed_node, regtest_clust
                             telemetry={"rollup_secs": 2}),
     )
     pool.portal.forbid(*every_form(address), *every_form(main))
-    miner = Sv1Miner(pool.solo_v1_port, username)
+    # Held below the chain's difficulty, so that a share need not be a block. Ten shares before the find give
+    # its hashrates the fewest shares one is told from.
+    miner = Sv1Miner(pool.solo_v1_port, username, password=f"x,fixed-d={DIFFICULTY / 4}")
+    for _ in range(10):
+        assert miner.submit(miner.share()) is True
     _, block_hash = solution_forcer(miner)
     wait_until(lambda: pool.block(block_hash).get("result") == "accepted", 10, "the answer recorded")
     miner.clean_job()

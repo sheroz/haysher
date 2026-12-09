@@ -5,7 +5,11 @@ use std::path::Path;
 use bitcoin::{Amount, BlockHash, block::Header, consensus, hashes::Hash, hex::FromHex};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
-use crate::{mining::pool::PoolId, stratum::Transport, telemetry::handle::Handle};
+use crate::{
+    mining::pool::PoolId,
+    stratum::Transport,
+    telemetry::{MIN_SHARES, handle::Handle, without_own},
+};
 
 /// A block found by a share, on its way to the node.
 #[derive(Debug, Clone)]
@@ -99,7 +103,8 @@ pub struct Listed {
     pub vendor: Option<String>,
     /// The compact target it was mined against; None where no copy of it could be read.
     pub bits: Option<u32>,
-    /// The finder's and its pool's hashrate over the 10 minutes up to the find; None until the rollups give it.
+    /// The finder's and its pool's hashrate over the 10 minutes up to the find, the find's own share left out;
+    /// None until the rollups give it, and where it rests on fewer than [`MIN_SHARES`] shares.
     pub hash_rate: Option<f64>,
     pub pool_hash_rate: Option<f64>,
     /// The finder's fleet's address, and whether that fleet is private; None where its fleet is gone.
@@ -144,10 +149,11 @@ const LISTED: &str = "hash, height, pool, transport, handle, status, finder_sats
      (SELECT vendor FROM fleets f WHERE f.handle = blocks.handle), \
      bits, hash_rate, pool_hash_rate, \
      (SELECT address FROM fleets f WHERE f.handle = blocks.handle), \
-     (SELECT private FROM fleets f WHERE f.handle = blocks.handle)";
+     (SELECT private FROM fleets f WHERE f.handle = blocks.handle), \
+     hash_rate_shares, pool_hash_rate_shares";
 
 /// How many columns [`LISTED`] names.
-const LISTED_COLUMNS: usize = 15;
+const LISTED_COLUMNS: usize = 17;
 
 /// A block from a row of [`LISTED`]'s columns.
 fn listed(row: &Row) -> rusqlite::Result<Listed> {
@@ -155,6 +161,13 @@ fn listed(row: &Row) -> rusqlite::Result<Listed> {
     let sats = |index: usize| {
         row.get::<_, Option<i64>>(index)
             .map(|sats| sats.map(|sats| Amount::from_sat(sats as u64)))
+    };
+    // A hashrate with the shares it rests on, told from MIN_SHARES of them.
+    let rate = |index: usize, shares: usize| -> rusqlite::Result<Option<f64>> {
+        let shares: Option<i64> = row.get(shares)?;
+        Ok(row
+            .get::<_, Option<f64>>(index)?
+            .filter(|_| shares.is_some_and(|shares| shares as u64 >= MIN_SHARES)))
     };
     let status = text(5)?.unwrap_or_default();
     Ok(Listed {
@@ -169,8 +182,8 @@ fn listed(row: &Row) -> rusqlite::Result<Listed> {
         allocated: sats(8)?,
         vendor: text(9)?,
         bits: row.get(10)?,
-        hash_rate: row.get(11)?,
-        pool_hash_rate: row.get(12)?,
+        hash_rate: rate(11, 15)?,
+        pool_hash_rate: rate(12, 16)?,
         address: text(13)?,
         private: row.get::<_, Option<i64>>(14)?.map(|private| private != 0),
     })
@@ -279,27 +292,78 @@ pub fn fill_bits(transaction: &Transaction, dir: &Path) -> rusqlite::Result<usiz
 
 /// Gives each block found before Unix time `boundary`, whose period the rollups now hold, its finder's and its
 /// pool's hashrate over the `span` seconds that end with the period of `period` seconds it was found in, as the
-/// best shares read a worker's hashrate then. A figure the rollups hold no work for stays None, and is tried
-/// again at the next boundary.
+/// best shares read a worker's hashrate then, and the accepted shares each rests on. The find's own share is
+/// left out, as one of the finder's shares of its period at their average work: a window read at a find always
+/// holds that share, which would read a share high. A figure the rollups hold no work for stays None, and is
+/// tried again at the next boundary.
 pub fn fill_rates(
     transaction: &Transaction,
     boundary: u64,
     period: u64,
     span: u64,
 ) -> rusqlite::Result<()> {
-    // The period a block was found in starts at found_at / period * period, and its span at that start, plus a
-    // period, less the span.
-    transaction.execute(
-        "UPDATE blocks SET \
-         hash_rate = coalesce(hash_rate, (SELECT sum(work) FROM rollups r \
-             WHERE r.handle = blocks.handle AND r.transport IN ('V1', 'V2-native') \
-             AND r.start BETWEEN found_at / ?2 * ?2 + ?2 - ?3 AND found_at / ?2 * ?2) / ?3), \
-         pool_hash_rate = coalesce(pool_hash_rate, (SELECT sum(work) FROM rollups r \
-             WHERE r.pool = blocks.pool \
-             AND r.start BETWEEN found_at / ?2 * ?2 + ?2 - ?3 AND found_at / ?2 * ?2) / ?3) \
-         WHERE (hash_rate IS NULL OR pool_hash_rate IS NULL) AND found_at < ?1",
-        params![boundary as i64, period as i64, span as i64],
-    )?;
+    let pending: Vec<(String, Option<String>, String, i64)> = transaction
+        .prepare(
+            "SELECT hash, handle, pool, found_at FROM blocks \
+             WHERE (hash_rate_shares IS NULL OR pool_hash_rate_shares IS NULL) AND found_at < ?1",
+        )?
+        .query_map([boundary as i64], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    // The work and the accepted shares of the rows `filter` takes from the find's span, the first period's start
+    // ?2 to the find's own ?3, as (work, shares), or None where there is none.
+    let span_of = |filter: &str, key: &str, first: i64, own: i64| {
+        transaction.query_row(
+            &format!(
+                "SELECT sum(work), sum(accepted) FROM rollups \
+                 WHERE {filter} AND start BETWEEN ?2 AND ?3"
+            ),
+            params![key, first, own],
+            |row| {
+                let work: Option<f64> = row.get(0)?;
+                let shares: Option<i64> = row.get(1)?;
+                Ok(work.zip(shares.map(|shares| shares as u64)))
+            },
+        )
+    };
+    let finder = "handle = ?1 AND transport IN ('V1', 'V2-native')";
+    for (hash, handle, pool, found_at) in pending {
+        // The period a block was found in starts at found_at / period * period, and its span at that start,
+        // plus a period, less the span.
+        let own = found_at / period as i64 * period as i64;
+        let first = own + period as i64 - span as i64;
+        let (finder_rate, own_shares) = match &handle {
+            Some(handle) => {
+                let own_shares: (f64, i64) = transaction.query_row(
+                    &format!(
+                        "SELECT total(work), coalesce(sum(accepted), 0) FROM rollups \
+                         WHERE {finder} AND start = ?2"
+                    ),
+                    params![handle, own],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                (
+                    span_of(finder, handle, first, own)?,
+                    (own_shares.0, own_shares.1 as u64),
+                )
+            }
+            None => (None, (0.0, 0)),
+        };
+        let pool_rate = span_of("pool = ?1", &pool, first, own)?;
+        for (rate, column) in [(finder_rate, "hash_rate"), (pool_rate, "pool_hash_rate")] {
+            if let Some((work, shares)) = rate {
+                let (work, shares) = without_own(work, shares, own_shares);
+                transaction.execute(
+                    &format!(
+                        "UPDATE blocks SET {column} = ?2, {column}_shares = ?3 \
+                         WHERE hash = ?1 AND {column}_shares IS NULL"
+                    ),
+                    params![hash, work / span as f64, shares as i64],
+                )?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -624,23 +688,27 @@ mod tests {
     #[tokio::test]
     async fn fills_the_finders_and_the_pools_hashrate_once_the_find_is_rolled_up() {
         let store = store("rates");
-        let block = found(1, 10);
+        let (block, sparse) = (found(1, 10), found(2, 11));
         store
             .commit(move |t| {
                 insert(t, &block, 1000)?;
-                // Periods of 60 s: the find's starts at 960, and its 600 s span at 420. The row at 360 is
-                // outside it, and the other worker's counts toward the pool alone.
-                for (start, handle, work) in [
-                    (360, "aaaaaaaaaaaaaaaa", 9e9),
-                    (420, "aaaaaaaaaaaaaaaa", 6e8),
-                    (960, "aaaaaaaaaaaaaaaa", 6e8),
-                    (900, "bbbbbbbbbbbbbbbb", 1.2e9),
+                insert(t, &sparse, 2980)?;
+                // Periods of 60 s: the first find's starts at 960, and its 600 s span at 420. The row at 360 is
+                // outside it, and the other worker's counts toward the pool alone. The second find's period
+                // starts at 2940, where the finder had 3 shares in its span.
+                for (start, handle, accepted, work) in [
+                    (360, "aaaaaaaaaaaaaaaa", 5, 9e9),
+                    (420, "aaaaaaaaaaaaaaaa", 5, 7000.0),
+                    (960, "aaaaaaaaaaaaaaaa", 6, 6000.0),
+                    (900, "bbbbbbbbbbbbbbbb", 12, 6000.0),
+                    (2700, "bbbbbbbbbbbbbbbb", 20, 11_800.0),
+                    (2940, "aaaaaaaaaaaaaaaa", 3, 300.0),
                 ] {
                     t.execute(
                         "INSERT INTO rollups (start, handle, pool, transport, accepted, work, stale, \
                          duplicate, low_difficulty, bad_version, invalid, best) \
-                         VALUES (?1, ?2, 'solo', 'V1', 1, ?3, 0, 0, 0, 0, 0, 1)",
-                        params![start, handle, work],
+                         VALUES (?1, ?2, 'solo', 'V1', ?3, ?4, 0, 0, 0, 0, 0, 1)",
+                        params![start, handle, accepted, work],
                     )?;
                 }
                 Ok(())
@@ -653,8 +721,10 @@ mod tests {
                 store
                     .commit(move |t| {
                         fill_rates(t, boundary, 60, 600)?;
-                        let block = list(t, Finders::All, 1)?.remove(0);
-                        Ok((block.hash_rate, block.pool_hash_rate))
+                        Ok(list(t, Finders::All, 2)?
+                            .into_iter()
+                            .map(|b| (b.height, b.hash_rate, b.pool_hash_rate))
+                            .collect::<Vec<_>>())
                     })
                     .await
                     .unwrap()
@@ -662,9 +732,19 @@ mod tests {
         };
         assert_eq!(
             rates(960).await,
-            (None, None),
+            [(11, None, None), (10, None, None)],
             "the find's period is not written yet"
         );
-        assert_eq!(rates(1020).await, (Some(2e6), Some(4e6)));
+        // The finder's 13,000 work in 11 shares, less its find's share, 1,000 of its period's 6,000: 12,000 in
+        // 10 shares over 600 s. The pool's adds the other worker's 6,000 in 12.
+        assert_eq!(
+            rates(1020).await,
+            [(11, None, None), (10, Some(20.0), Some(30.0))]
+        );
+        // The second finder's 2 other shares are too few to tell; its pool's, with the other worker's 20, are not.
+        assert_eq!(
+            rates(3060).await,
+            [(11, None, Some(20.0)), (10, Some(20.0), Some(30.0))]
+        );
     }
 }

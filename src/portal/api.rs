@@ -548,6 +548,7 @@ mod tests {
         let rate = |hash_rate| Rate {
             hash_rate,
             estimating: false,
+            shares: 60,
         };
         let rates = Rates {
             minute: rate(1.0),
@@ -556,15 +557,16 @@ mod tests {
             day: Rate {
                 hash_rate: 4.0,
                 estimating: true,
+                shares: 3,
             },
         };
         assert_eq!(
             serde_json::to_value(rates).unwrap(),
             json!({
-                "1m": { "hash_rate": 1.0, "estimating": false },
-                "10m": { "hash_rate": 2.0, "estimating": false },
-                "1h": { "hash_rate": 3.0, "estimating": false },
-                "24h": { "hash_rate": 4.0, "estimating": true },
+                "1m": { "hash_rate": 1.0, "estimating": false, "shares": 60 },
+                "10m": { "hash_rate": 2.0, "estimating": false, "shares": 60 },
+                "1h": { "hash_rate": 3.0, "estimating": false, "shares": 60 },
+                "24h": { "hash_rate": 4.0, "estimating": true, "shares": 3 },
             })
         );
         let missing: Figure<f64> = Figure::missing(Lacking::Template);

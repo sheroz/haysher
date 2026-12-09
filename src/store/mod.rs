@@ -37,6 +37,7 @@ pub const SYNC_AFTER: Duration = Duration::from_millis(500);
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_schema.sql"),
     include_str!("migrations/0002_block_rates.sql"),
+    include_str!("migrations/0003_block_rate_shares.sql"),
 ];
 
 type Request = Box<dyn FnOnce(&mut Writer) + Send>;

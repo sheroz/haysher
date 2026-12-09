@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [0.3.1] 2026-12-10
+
+* fix: block and best-share hashrates leave out the finding share, and show "–" below 10 shares.
+* feat: each hashrate window carries `shares`; the portal shows "–" for a window below 10 shares.
+* chore: a migration refills stored block hashrates; the previous binary refuses a migrated database.
+
 ## [0.3.0] 2026-12-07
 
 * fix: the fleet page's blocks table names each finder by its short address and worker name.

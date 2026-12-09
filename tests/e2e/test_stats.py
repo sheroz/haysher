@@ -143,8 +143,9 @@ def test_a_block_starts_a_round_and_a_refused_one_does_not(pool_factory, regtest
         assert kept(after["best_shares"][key]) == kept(before["best_shares"][key]), key
         for was, now in zip(before["best_shares"][key], after["best_shares"][key]):
             assert 0 <= was["at"] - now["at"] < PERIOD, (was, now)
-            # The restart reads the hashrate back from the rollups' work, which cannot tell a filling window.
-            assert now["hash_rate"] > 0, now
+            # The restart reads the hashrate back from the rollups' work, which cannot tell a filling window, but
+            # each worker sent a share or two besides its best: too few to tell.
+            assert now["hash_rate"] is None, now
     for miner in (a, b):
         miner.client.close()
 
