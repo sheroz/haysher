@@ -223,8 +223,8 @@ The API sends raw values, and some of what the portal does is up to the client. 
 these rules, and an app built on it, or on the API alone, should too:
 
 * Odds read as odds, never as a forecast. A window estimate is labelled an estimate, credited only
-  if the pool finds a block, never a balance. A hashrate whose window has not filled shows "–", not
-  a partial figure.
+  if the pool finds a block, never a balance. A hashrate whose window has not filled, or that rests on
+  fewer than 10 shares, shows "–", not a partial or a noisy figure.
 * No worker name, address, username, fleet password, or token goes into a URL. A lookup sends the
   username and any fleet password in a POST body, and the balance page sends its token in an
   `Authorization` header; none is stored. A handle goes only in the fragment.

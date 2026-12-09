@@ -219,12 +219,14 @@ pub fn history(
     }))
 }
 
-/// A hashrate over a window, and whether the window reaches back before the worker's first activity, so
-/// that the figure is still an estimate.
+/// A hashrate over a window, whether the window reaches back before the worker's first activity, so that the
+/// figure is still an estimate, and the accepted shares it rests on, which a figure needs at least
+/// [`MIN_SHARES`](super::MIN_SHARES) of to be told.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Rate {
     pub hash_rate: f64,
     pub estimating: bool,
+    pub shares: u64,
 }
 
 impl Rate {
@@ -235,10 +237,12 @@ impl Rate {
             Rate {
                 hash_rate: 0.0,
                 estimating: true,
+                shares: 0,
             },
             |sum, rate| Rate {
                 hash_rate: sum.hash_rate + rate.hash_rate,
                 estimating: sum.estimating && rate.estimating,
+                shares: sum.shares + rate.shares,
             },
         )
     }
@@ -265,20 +269,31 @@ pub fn windows(
 ) -> rusqlite::Result<Windows> {
     let boundary = now - now % period;
     let (hour_since, day_since) = (boundary.saturating_sub(HOUR), boundary.saturating_sub(DAY));
-    let (first, hour, day): (Option<i64>, f64, f64) = connection.query_row(
-        "SELECT min(start), \
-         total(work) FILTER (WHERE start >= ?2 AND start < ?4), \
-         total(work) FILTER (WHERE start >= ?3 AND start < ?4) \
-         FROM rollups WHERE handle = ?1",
-        params![
-            handle.to_string(),
-            hour_since as i64,
-            day_since as i64,
-            boundary as i64
-        ],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
-    let rate = |work: f64, span: u64, since: u64| {
+    let (first, hour, day, hour_shares, day_shares): (Option<i64>, f64, f64, i64, i64) = connection
+        .query_row(
+            "SELECT min(start), \
+             total(work) FILTER (WHERE start >= ?2 AND start < ?4), \
+             total(work) FILTER (WHERE start >= ?3 AND start < ?4), \
+             coalesce(sum(accepted) FILTER (WHERE start >= ?2 AND start < ?4), 0), \
+             coalesce(sum(accepted) FILTER (WHERE start >= ?3 AND start < ?4), 0) \
+             FROM rollups WHERE handle = ?1",
+            params![
+                handle.to_string(),
+                hour_since as i64,
+                day_since as i64,
+                boundary as i64
+            ],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )?;
+    let rate = |work: f64, shares: i64, span: u64, since: u64| {
         let estimating = first.is_none_or(|first| first as u64 > since);
         let span = match first {
             Some(first) if estimating => boundary.saturating_sub(first as u64).max(period),
@@ -287,11 +302,12 @@ pub fn windows(
         Rate {
             hash_rate: work / span as f64,
             estimating,
+            shares: shares as u64,
         }
     };
     Ok(Windows {
-        hour: rate(hour, HOUR, hour_since),
-        day: rate(day, DAY, day_since),
+        hour: rate(hour, hour_shares, HOUR, hour_since),
+        day: rate(day, day_shares, DAY, day_since),
     })
 }
 
@@ -528,13 +544,15 @@ mod tests {
         let steady = Rate {
             hash_rate: 1.0,
             estimating: true,
+            shares: 10,
         };
         assert_eq!((a.hour, a.day), (steady, steady));
         assert_eq!(
             b.day,
             Rate {
                 hash_rate: 3.0 * 8640.0 / 86_400.0,
-                estimating: false
+                estimating: false,
+                shares: 3
             }
         );
     }
@@ -565,7 +583,8 @@ mod tests {
             w.hour,
             Rate {
                 hash_rate: 0.0,
-                estimating: true
+                estimating: true,
+                shares: 0
             }
         );
         // While the hour reaches back before the first row, its work is over the time since that row.
@@ -574,7 +593,8 @@ mod tests {
             w.hour,
             Rate {
                 hash_rate: 60.0 / (3600.0 - 60.0),
-                estimating: true
+                estimating: true,
+                shares: 1
             }
         );
         // An hour after the first row's start, the hour window starts on it: filled.
@@ -583,7 +603,8 @@ mod tests {
             w.hour,
             Rate {
                 hash_rate: 60.0 / 3600.0,
-                estimating: false
+                estimating: false,
+                shares: 1
             }
         );
         assert!(w.day.estimating);
@@ -594,7 +615,8 @@ mod tests {
             w.day,
             Rate {
                 hash_rate: 3660.0 / 3660.0,
-                estimating: true
+                estimating: true,
+                shares: 2
             }
         );
         let w = at(first + DAY).await;
@@ -602,14 +624,16 @@ mod tests {
             w.day,
             Rate {
                 hash_rate: 3660.0 / 86_400.0,
-                estimating: false
+                estimating: false,
+                shares: 2
             }
         );
         assert_eq!(
             w.hour,
             Rate {
                 hash_rate: 0.0,
-                estimating: false
+                estimating: false,
+                shares: 0
             }
         );
         // A worker with no rows estimates zero.
@@ -622,30 +646,35 @@ mod tests {
             w.day,
             Rate {
                 hash_rate: 0.0,
-                estimating: true
+                estimating: true,
+                shares: 0
             }
         );
 
         let filled = Rate {
             hash_rate: 1.0,
             estimating: false,
+            shares: 1,
         };
         let part = Rate {
             hash_rate: 2.0,
             estimating: true,
+            shares: 2,
         };
         assert_eq!(
             Rate::sum([filled, part]),
             Rate {
                 hash_rate: 3.0,
-                estimating: false
+                estimating: false,
+                shares: 3
             }
         );
         assert_eq!(
             Rate::sum([part, part]),
             Rate {
                 hash_rate: 4.0,
-                estimating: true
+                estimating: true,
+                shares: 4
             }
         );
     }

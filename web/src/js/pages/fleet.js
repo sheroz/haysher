@@ -114,8 +114,8 @@ async function open(fleet) {
 }
 
 // One saved fleet's figures for the summary, from its fleet resource: its workers online and its 10-minute
-// hashrate, summed over its pools, "–" while any pool's window is still filling, and the best of its pools' best
-// shares. A fleet with no worker online is greyed.
+// hashrate, summed over its pools, "–" while any pool's window is still filling or their shares are too few, and
+// the best of its pools' best shares. A fleet with no worker online is greyed.
 function figures(resource) {
   const pools = resource.pools;
   const online = pools.reduce((sum, p) => sum + p.online, 0);
@@ -125,7 +125,11 @@ function figures(resource) {
   return {
     workers: `${online} of ${total} online`,
     hash_rate: pools.length
-      ? { hash_rate: windows.reduce((sum, w) => sum + w.hash_rate, 0), estimating: windows.some((w) => w.estimating) }
+      ? {
+          hash_rate: windows.reduce((sum, w) => sum + w.hash_rate, 0),
+          estimating: windows.some((w) => w.estimating),
+          shares: windows.reduce((sum, w) => sum + w.shares, 0),
+        }
       : null,
     best_share: bests.length ? Math.max(...bests) : null,
     status: online === 0 ? "offline" : null,

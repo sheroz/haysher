@@ -67,9 +67,14 @@ export function hashRate(value) {
   return `${number} ${prefix}H/s`;
 }
 
-// A windowed hashrate, "–" while its window is still filling: an average over part of it reads low, and
-// would mislead.
-export const rate = (r) => (r.estimating ? "–" : hashRate(r.hash_rate));
+// The fewest accepted shares a hashrate is shown from, as the engine's MIN_SHARES: a share counts at the
+// difficulty the pool assigned it, so a figure from n shares is off by about 1/√n, and from 10 by about a third.
+export const MIN_SHARES = 10;
+
+// A windowed hashrate, "–" while its window is still filling, where an average over part of it reads low, and
+// while it rests on fewer than MIN_SHARES shares, too few to tell: either would mislead. A rate from a version
+// that sends no share count is shown.
+export const rate = (r) => (r.estimating || r.shares < MIN_SHARES ? "–" : hashRate(r.hash_rate));
 
 // A difficulty in SI steps, always with two digits after the point: 512.00, 12.90 k, 1.23 T.
 export function difficulty(value) {

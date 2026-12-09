@@ -29,9 +29,27 @@ use crate::{config::Portion, geo::Country, mining::pool::PoolId, stratum::Transp
 pub const WINDOW: Duration = Duration::from_secs(600);
 /// The short hash-rate window: quick to follow a change, but noisy, with about 6 shares in it at that aim.
 pub const MINUTE: Duration = Duration::from_secs(60);
+/// The fewest accepted shares a hashrate is shown from. A share counts at the difficulty the pool assigned it,
+/// so a figure from n shares is off by about 1/√n, and from 10 by about a third. A device the difficulty floor
+/// holds above its aim sends fewer: a 1 TH/s device at a floor of 51,200 sends about 3 in 10 minutes, and each
+/// is a third of its figure.
+pub const MIN_SHARES: u64 = 10;
 /// Changes held for a subscriber that falls behind. One that falls further behind misses some, and reads the
 /// current values on the next.
 const CHANGES: usize = 1024;
+
+/// The work and the accepted shares of a window read at a share, that share left out: one of the shares of
+/// `own`, the work and the accepted shares of the share's period, at their average work. A window read at a
+/// share always holds it, so with it the window reads a share high, and with a few shares, far too high.
+pub fn without_own(work: f64, accepted: u64, own: (f64, u64)) -> (f64, u64) {
+    match own {
+        (own_work, own_accepted) if own_accepted > 0 => (
+            (work - own_work / own_accepted as f64).max(0.0),
+            accepted.saturating_sub(1),
+        ),
+        _ => (work, accepted),
+    }
+}
 
 /// Unix seconds at `at`.
 pub fn unix(at: SystemTime) -> u64 {
@@ -113,9 +131,12 @@ pub struct Live {
     pub hash_rate: f64,
     /// Whether the estimate's window reaches back before the worker connected, so it is still filling.
     pub estimating: bool,
+    /// The accepted shares the estimate rests on.
+    pub shares: u64,
     /// The same over the last [`MINUTE`].
     pub minute_hash_rate: f64,
     pub minute_estimating: bool,
+    pub minute_shares: u64,
     pub last_share: Option<SystemTime>,
     /// The highest difficulty a share's hash reached, 0 before the first.
     pub best_share: f64,
@@ -317,6 +338,14 @@ impl Worker {
         work / span.as_secs_f64()
     }
 
+    /// The accepted shares in `window`, at most [`WINDOW`].
+    fn shares(&self, now: Instant, window: Duration) -> u64 {
+        self.shares
+            .iter()
+            .filter(|(at, _)| now.saturating_duration_since(*at) <= window)
+            .count() as u64
+    }
+
     fn live(&self, handle: Handle, now: Instant) -> Live {
         let open: Vec<Transport> = self
             .connections
@@ -336,8 +365,10 @@ impl Worker {
             connections,
             hash_rate: self.hash_rate(now, WINDOW),
             estimating: now.saturating_duration_since(self.since) < WINDOW,
+            shares: self.shares(now, WINDOW),
             minute_hash_rate: self.hash_rate(now, MINUTE),
             minute_estimating: now.saturating_duration_since(self.since) < MINUTE,
+            minute_shares: self.shares(now, MINUTE),
             last_share: self.last_share,
             best_share: self.best_share,
             difficulty: self.difficulty.filter(|_| connections > 0),
@@ -586,12 +617,17 @@ impl Telemetry {
                 return;
             };
             worker.prune(now);
+            // Its 10-minute hashrate before this share, as its fleet page read it: with the share it would read
+            // a share high. None while its window is still filling, which would read low, and while the window
+            // holds too few shares to tell.
+            let hash_rate = worker
+                .listing
+                .as_ref()
+                .filter(|_| now.saturating_duration_since(worker.since) >= WINDOW)
+                .filter(|_| worker.shares(now, WINDOW) >= MIN_SHARES)
+                .map(|_| worker.hash_rate(now, WINDOW));
             worker.shares.push_back((now, work));
             if let Some(listing) = &worker.listing {
-                // Its 10-minute hashrate with this share counted, as its fleet page reads it now; none while
-                // its window is still filling, which would read low.
-                let hash_rate = (now.saturating_duration_since(worker.since) >= WINDOW)
-                    .then(|| worker.hash_rate(now, WINDOW));
                 self.round.share(
                     listing,
                     &worker.pool,
@@ -781,6 +817,8 @@ mod tests {
             live.minute_hash_rate
         );
         assert!(!live.minute_estimating);
+        // The window holds 300 shares and the one on its edge; the minute, 30 and the one on its edge.
+        assert_eq!((live.shares, live.minute_shares), (301, 31));
         drop(link);
     }
 
@@ -1179,10 +1217,28 @@ mod tests {
         let five = start + Duration::from_secs(300);
         telemetry.accept(handle('a'), Transport::V1, 600.0, 5.0, None, five, at(300));
         assert_eq!((best().best, best().hash_rate), (5.0, None));
-        // Ten minutes in: the work of both shares over the window, this share counted.
+        // Ten minutes in, its window holds that one share: too few to tell.
         let ten = start + WINDOW;
-        telemetry.accept(handle('a'), Transport::V1, 1200.0, 9.0, None, ten, at(600));
-        assert_eq!((best().best, best().hash_rate), (9.0, Some(3.0)));
+        telemetry.accept(handle('a'), Transport::V1, 600.0, 6.0, None, ten, at(600));
+        assert_eq!((best().best, best().hash_rate), (6.0, None));
+        // Ten more shares, every 30 s, then a better one: the work of the 11 shares before it over the window,
+        // the share at 300 s now out of it and the better share itself left out.
+        for n in 1..=10 {
+            let secs = 600 + 30 * n;
+            let then = start + Duration::from_secs(secs);
+            telemetry.accept(handle('a'), Transport::V1, 600.0, 1.0, None, then, at(secs));
+        }
+        let later = start + Duration::from_secs(930);
+        telemetry.accept(
+            handle('a'),
+            Transport::V1,
+            1200.0,
+            9.0,
+            None,
+            later,
+            at(930),
+        );
+        assert_eq!((best().best, best().hash_rate), (9.0, Some(11.0)));
     }
 
     #[test]

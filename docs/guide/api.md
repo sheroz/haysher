@@ -34,22 +34,26 @@ strings.
 
 ### 1.3 Hash-rate windows
 
-A hashrate is always sent with its `estimating` flag:
+A hashrate is always sent with its `estimating` flag and the accepted shares it rests on:
 
 ```json
-{ "hash_rate": 1.06e12, "estimating": false }
+{ "hash_rate": 1.06e12, "estimating": false, "shares": 59 }
 ```
 
 `estimating` is true while the window has not yet filled since the device started mining here, so the
-average covers only part of it and reads low. Where the portal shows four windows, they come as one object
-keyed by window:
+average covers only part of it and reads low. `shares` counts the accepted shares in the window. Each counts
+at the difficulty the pool assigned it, not what its hash reached, so a figure from n shares is off by about
+1/√n: a device that sends a few shares a window, such as a small one the difficulty floor holds above its
+aim, reads several times its rate in one window and a fraction of it in the next. The portal shows a figure
+from fewer than 10 shares as "–", and a client should too. Where the portal shows four windows, they come as
+one object keyed by window:
 
 ```json
 "hash_rate": {
-  "1m":  { "hash_rate": 1.10e12, "estimating": false },
-  "10m": { "hash_rate": 1.06e12, "estimating": false },
-  "1h":  { "hash_rate": 1.04e12, "estimating": false },
-  "24h": { "hash_rate": 0.98e12, "estimating": true }
+  "1m":  { "hash_rate": 1.10e12, "estimating": false, "shares": 6 },
+  "10m": { "hash_rate": 1.06e12, "estimating": false, "shares": 59 },
+  "1h":  { "hash_rate": 1.04e12, "estimating": false, "shares": 351 },
+  "24h": { "hash_rate": 0.98e12, "estimating": true, "shares": 7930 }
 }
 ```
 
@@ -372,7 +376,7 @@ Every device that has mined to the fleet's address, with a summary per pool. A d
       "status": "online",
       "last_seen_at": 1760261515,
       "connections": 1,
-      "hash_rate": { "hash_rate": 1.06e12, "estimating": false },
+      "hash_rate": { "hash_rate": 1.06e12, "estimating": false, "shares": 59 },
       "best_share": 4123456.7,
       "last_share_at": 1760261512,
       "accepted": 2210,
@@ -567,9 +571,11 @@ portal does.
   on a block with no pool output.
 * `blocks_to_maturity` is `0` once mature, and `null` off the chain or during an outage.
 * `hash_rate` is the finder's hashrate over the 10 minutes up to the find, in hashes a second, read from the
-  stored rollups once the period of the find is written: `null` for a minute or so after it, and where the
-  pool holds no work for it. The rollups cannot tell a window that was still filling, so a device's first
-  minutes read low.
+  stored rollups once the period of the find is written: `null` for a minute or so after it, where the pool
+  holds no work for it, and where fewer than 10 shares remain (section 1.3). The find's own share is left
+  out, as one of the finder's shares of that minute at their average work: a window read at a find always
+  holds it, so with it the figure would read a share high. The rollups cannot tell a window that was still
+  filling, so a device's first minutes read low.
 * `hash_difficulty` is the difficulty the block's hash reached, the difficulty-1 target divided by the hash: at
   least `network_difficulty`, often well above it. `network_difficulty` is that of the target the block was
   mined against, its header's `bits`; `null` where the pool could read no copy of the block.
@@ -624,7 +630,7 @@ it, and what its own page shows besides.
 ```
 
 * `pool_hash_rate` is the pool's hashrate over the 10 minutes up to the find, every worker's work summed, as
-  `hash_rate` is the finder's.
+  `hash_rate` is the finder's, the find's own share left out alike.
 * `answer` is the node's answer to the block: `accepted`, or its reason for refusing it, such as
   `time-too-new`; `null` until it answers.
 * `confirmations` counts the blocks on the active chain from this one to the tip, this one included; `null`
@@ -804,8 +810,10 @@ the model of the portal's stats page, `/stats.html`, which reads it every 30 s. 
   over the current hour and the 23 before it, the block's solution share left in the round it ends: its
   difficulty, the miner type of the worker that reached it (`null` if it named none), that worker's hashrate
   then, its pool, and when, to the minute. `hash_rate` is the worker's work over the 10 minutes up to the share,
-  in hashes a second; `null` while its 10-minute window was still filling, as a partial figure would read low.
-  After a restart it is read back from the rollups, which cannot tell a filling window. A hash-rate row is a
+  in hashes a second, the share itself left out; `null` while its 10-minute window was still filling, as a
+  partial figure would read low, and while it held fewer than 10 other shares (section 1.3). After a restart
+  it is read back from the rollups, which cannot tell a filling window, and leave the share out as one of its
+  minute's shares at their average work. A hash-rate row is a
   fleet's connected workers summed over 10 minutes, `estimating` while every one of them is.
 * `short_address` is the fleet's address cut to its first 6 and last 4 characters, and nothing else of it is
   given: no whole address, worker name, or handle. It is `null` for a private fleet, which the page
@@ -938,7 +946,7 @@ of its wording is required. It keeps these rules, and any other app must too:
 
 * Wording: show odds as odds, never as a forecast. Label `estimate_sats` as an estimate,
   credited only if the pool finds a block, and never as a balance. Show a hashrate as "–" (not as the low
-  partial number) while `estimating` is true.
+  partial number) while `estimating` is true, and while `shares` is below 10 (section 1.3).
 * Privacy: never link a worker view to its fleet, and never put a worker name or address in a URL.
   The portal shows a worker's name on its worker page only from what this browser saved on the fleet page. An
   app may do the same.

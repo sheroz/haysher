@@ -147,7 +147,8 @@ client. This app keeps the same rules, and an app built on this one should too:
 
 * Odds read as odds, never as a forecast. A window estimate is labelled an
   estimate, credited only if the pool finds a block, never a balance. A hashrate
-  whose window has not filled shows "–", not a partial figure.
+  whose window has not filled, or that rests on fewer than 10 shares, shows "–",
+  not a partial or a noisy figure.
 * No worker name, address, username, fleet password, or token ever goes into a
   URL. A lookup sends the username and any fleet password in a POST body, and
   the balance sends its token in an `Authorization` header. None is stored. A

@@ -176,7 +176,8 @@ counts them twice.
 
 * `history`: the pool, last transport, best share, last share, and last seen of a worker that
   telemetry no longer holds, from the rollups, blocks, and fleets.
-* `windows`: the 1-hour and 24-hour hashrates, from the rollups up to the last period boundary.
+* `windows`: the 1-hour and 24-hour hashrates, from the rollups up to the last period boundary, each
+  with the accepted shares it rests on.
   Before a worker's first row fills the window, the rate is over the time since that row, marked
   `estimating`, so a device that joined ten minutes ago reads its own rate, not a sixth of it.
 * `series`: chart data, summed over the given handles and both transports, in buckets that are a
@@ -191,8 +192,10 @@ newest block a node accepted, each fleet's best share in it, each fleet's best i
 24 hours, and each miner type's best this round. The stats page lists it.
 
 * `Telemetry` passes every accepted share to `Round::share`, with the worker's `Listing` and its
-  10-minute hashrate with the share counted, or none while its window is still filling, which would read
-  low. Each best keeps that hashrate. The round keys fleets on the fleet handle and the shortened address
+  10-minute hashrate before the share, or none while its window is still filling, which would read low, and
+  while it holds fewer than `MIN_SHARES` (10) shares. A window read at a share always holds that share, so
+  with it the figure would read a share high, and far too high for a device that sends a few shares a
+  window. Each best keeps that hashrate. The round keys fleets on the fleet handle and the shortened address
   only; the whole address never enters it.
 * The block submitter ([src/pool/submitter.rs](../../../src/pool/submitter.rs)) calls `Round::found`
   for a block a node accepted, which clears the round bests and starts the next round. A refused
@@ -209,10 +212,11 @@ and before any share counts. It reads the newest block a node answered and did n
 best share of each whole day since from `best_shares`, and the rest of the block's day from
 `rollups`, leaving out the block's own period. The hourly bests come from the rollups of the workers
 with a best share today or yesterday. Each best's hashrate is read back from the worker's rollup `work`,
-every transport's, over the 10 minutes that end with the best's period; the rollups cannot tell a window
-still filling, so a share in a connection's first minutes reads low after a restart. Every rollup read goes
-by handle first, along the table's key, so a long round reads days, not periods. A restart loses at most the
-period not yet written.
+every transport's, over the 10 minutes that end with the best's period, the best's own share left out as one
+of its period's shares at their average work, and none below `MIN_SHARES` shares; the rollups cannot tell a
+window still filling, so a share in a connection's first minutes reads low after a restart. Every rollup read
+goes by handle first, along the table's key, so a long round reads days, not periods. A restart loses at most
+the period not yet written.
 
 ## What the Portal Receives
 

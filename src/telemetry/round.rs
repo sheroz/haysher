@@ -14,7 +14,7 @@ use std::{
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{Listing, fleet, handle::Handle};
+use super::{Listing, MIN_SHARES, fleet, handle::Handle, without_own};
 use crate::mining::pool::PoolId;
 
 const DAY: u64 = 86_400;
@@ -30,8 +30,9 @@ const RATE_SECS: u64 = 600;
 pub struct Best {
     pub best: f64,
     pub miner: Option<String>,
-    /// Hashes a second: the device's work over the 10 minutes up to the share. None while its window was still
-    /// filling, which would read low, and when the store does not tell.
+    /// Hashes a second: the device's work over the 10 minutes up to the share, the share itself left out. None
+    /// while its window was still filling, which would read low, while it held fewer than [`MIN_SHARES`]
+    /// shares, and when the store does not tell.
     pub hash_rate: Option<f64>,
     pub pool: PoolId,
     /// Unix seconds: the share's own time, or the start of the rollup period it was read back from.
@@ -379,16 +380,18 @@ impl Round {
             // The rows from one rate window before the day's first hour, so each row's hashrate is read in the
             // same pass from the work of the periods up to it, every transport's together.
             let mut statement = connection.prepare_cached(
-                "SELECT start, pool, best, work FROM rollups \
+                "SELECT start, pool, best, work, accepted FROM rollups \
                  WHERE handle = ?1 AND transport IN ('V1', 'V2-native') AND start >= ?2 AND accepted > 0",
             )?;
             let first = since.saturating_sub(span(period));
             let mut rows = statement.query(params![handle.to_string(), first as i64])?;
-            let mut work: BTreeMap<u64, f64> = BTreeMap::new();
+            let mut work: BTreeMap<u64, (f64, u64)> = BTreeMap::new();
             let mut read: Vec<(u64, PoolId, f64)> = Vec::new();
             while let Some(row) = rows.next()? {
                 let start = row.get::<_, i64>(0)? as u64;
-                *work.entry(start).or_default() += row.get::<_, f64>(3)?;
+                let period_work = work.entry(start).or_default();
+                period_work.0 += row.get::<_, f64>(3)?;
+                period_work.1 += row.get::<_, i64>(4)? as u64;
                 if start >= since {
                     read.push((start, row.get(1)?, row.get(2)?));
                 }
@@ -399,7 +402,7 @@ impl Round {
                     pool,
                     best,
                     miner: worker.miner.clone(),
-                    hash_rate: Some(windowed(&work, at, period)),
+                    hash_rate: windowed(&work, at, period),
                 };
                 if let Some(fleet) = state.fleets.get_mut(&worker.fleet) {
                     fleet.raise_hour(&best);
@@ -523,16 +526,31 @@ pub(super) fn span(period: u64) -> u64 {
     RATE_SECS.max(period)
 }
 
-/// The hashrate over the [`span`] that ends with the period starting at `at`, from `work`, each period's work
-/// by its start.
-fn windowed(work: &BTreeMap<u64, f64>, at: u64, period: u64) -> f64 {
+/// The hashrate of a best share in the period starting at `at`, over the [`span`] that ends with that period,
+/// from `work`, each period's work and accepted shares by its start: as [`at_share`] gives it.
+fn windowed(work: &BTreeMap<u64, (f64, u64)>, at: u64, period: u64) -> Option<f64> {
     let first = (at + period).saturating_sub(span(period));
-    work.range(first..=at).map(|(_, work)| work).sum::<f64>() / span(period) as f64
+    let (sum, accepted) = work
+        .range(first..=at)
+        .fold((0.0, 0), |(sum, accepted), (_, (w, n))| {
+            (sum + w, accepted + n)
+        });
+    let own = work.get(&at).copied().unwrap_or_default();
+    at_share(sum, accepted, own, period)
 }
 
-/// The hashrate of the worker `handle` over the [`span`] that ends with its period starting at `at`, every
-/// transport's work summed; None when the store holds no work for it. The rollups cannot tell whether its window
-/// had filled: a share in a connection's first minutes reads low after a restart.
+/// The hashrate of a best share over the [`span`] from the work and the accepted shares of its window, and
+/// those of its own period, `own`: the share is left out ([`without_own`]), and None is told when fewer than
+/// [`MIN_SHARES`] are left.
+fn at_share(work: f64, accepted: u64, own: (f64, u64), period: u64) -> Option<f64> {
+    let (work, accepted) = without_own(work, accepted, own);
+    (accepted >= MIN_SHARES).then(|| work / span(period) as f64)
+}
+
+/// The hashrate of the worker `handle`'s best share in its period starting at `at`, over the [`span`] that ends
+/// with that period, every transport's work summed, as [`at_share`] gives it; None when the store holds no work
+/// for it. The rollups cannot tell whether its window had filled: a share in a connection's first minutes reads
+/// low after a restart.
 fn rate_at(
     connection: &Connection,
     handle: Handle,
@@ -540,15 +558,24 @@ fn rate_at(
     period: u64,
 ) -> rusqlite::Result<Option<f64>> {
     let first = (at + period).saturating_sub(span(period));
-    let work: Option<f64> = connection
+    let (work, accepted, own_work, own_accepted): (Option<f64>, i64, f64, i64) = connection
         .prepare_cached(
-            "SELECT sum(work) FROM rollups \
+            "SELECT sum(work), coalesce(sum(accepted), 0), \
+             total(work) FILTER (WHERE start = ?3), coalesce(sum(accepted) FILTER (WHERE start = ?3), 0) \
+             FROM rollups \
              WHERE handle = ?1 AND transport IN ('V1', 'V2-native') AND start >= ?2 AND start <= ?3",
         )?
         .query_row(params![handle.to_string(), first as i64, at as i64], |row| {
-            row.get(0)
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?;
-    Ok(work.map(|work| work / span(period) as f64))
+    Ok(work.and_then(|work| {
+        at_share(
+            work,
+            accepted as u64,
+            (own_work, own_accepted as u64),
+            period,
+        )
+    }))
 }
 
 /// The start of the first period from Unix time `since` and before `until` in which the worker `handle`
@@ -901,9 +928,9 @@ mod tests {
         assert_eq!(seeded.round()[0].short_address, Some(fleet::shortened(F)));
         assert_eq!(bests(&seeded.day(now)), bests(&round.day(now)));
         assert_eq!(seeded.types(), round.types());
-        // Each share was the one unit of work in its ten minutes, read back from an older round day's rollups
-        // and from the last 24 hours' alike.
-        let rate = Some(1.0 / 600.0);
+        // Each share was alone in its ten minutes, too few shares to tell, read back from an older round day's
+        // rollups and from the last 24 hours' alike.
+        let rate = None;
         assert!(seeded.round().iter().all(|e| e.best.hash_rate == rate));
         assert!(seeded.day(now).iter().all(|e| e.best.hash_rate == rate));
     }
@@ -931,10 +958,14 @@ mod tests {
             now,
             at(HOUR - 900),
         );
-        let shares = [
-            (Transport::V1, 2.0, 3.0, HOUR + 100),
-            (Transport::V2Native, 4.0, 9.0, HOUR + 400),
-        ];
+        // Ten shares of 1 in the ten minutes, a share of 4 over V2, and the best, a share of 2 over V1.
+        let mut shares: Vec<(Transport, f64, f64, u64)> = (0..10)
+            .map(|n| (Transport::V1, 1.0, 1.0, HOUR - 120 + 10 * n))
+            .collect();
+        shares.extend([
+            (Transport::V2Native, 4.0, 3.0, HOUR + 100),
+            (Transport::V1, 2.0, 9.0, HOUR + 400),
+        ]);
         for (transport, work, difficulty, secs) in shares {
             telemetry.accept(
                 handle('a'),
@@ -953,8 +984,9 @@ mod tests {
             .unwrap();
         let later = T0 + 2 * HOUR;
         let seeded = seed("rate", later).await;
-        // The best, 9 at T0 + HOUR + 360: 6 units of work, V1's and V2's, over 600 s.
-        let rate = Some(6.0 / 600.0);
+        // The best, 9 at T0 + HOUR + 360: the 14 units of work of the 11 shares before it, V1's and V2's, over
+        // 600 s, its own share left out.
+        let rate = Some(14.0 / 600.0);
         assert_eq!(
             bests(&seeded.round()),
             [(handle('f'), 9.0, T0 + HOUR + 360)]
