@@ -30,9 +30,10 @@ coming; until then it would hold its place under `[admission]`.
 Before a connection gets its task, [admission.rs](../../../src/stratum/admission.rs) admits it or closes it
 at once: `[admission]` may cap the connections per client address and in all, and refuses for a while the
 address of a connection sent away for its hashrate. An admitted connection holds a `Permit`, which gives its
-place back when the task ends. A V1 session keeps a `Meter` of its accepted shares' work over the last
-minute; over `max_hash_rate`, it sends `client.show_message` and closes, after the share's reply and so after
-any block in it reached the submitter.
+place back when the task ends. Each session, V1 or V2, keeps a `Meter` of its accepted shares' work over the
+last minute, a V2 session's over all its channels; over `max_hash_rate`, it tells the miner, by
+`client.show_message` over V1 and a CloseChannel to each channel over V2, and closes, after the share's reply
+and so after any block in it reached the submitter.
 
 ## The Shared Core
 

@@ -7,9 +7,9 @@ A fresh chain gives work from genesis at the fixed bits, and the pool resource n
 bits, or a stock one, is quarantined. Share difficulty is clamped to the chain's, and `fixed-d=` holds it; a
 block below a share target harder than the chain's is still submitted. Mainnet usernames mine and look up as
 their regtest form does; with `public_addresses = false` no public resource shows an address, whole or
-shortened. Admission holds connections per address and in all, and sends a fast miner away. Retention removes
-a fleet gone quiet, and its block's resource then says the record has expired. Every block pays the fixed
-subsidy past regtest's 150-block halving. Every response passes the privacy scan."""
+shortened. Admission holds connections per address and in all, and sends a fast miner away, over V1 or V2.
+Retention removes a fleet gone quiet, and its block's resource then says the record has expired. Every block
+pays the fixed subsidy past regtest's 150-block halving. Every response passes the privacy scan."""
 
 import re
 import time
@@ -19,6 +19,7 @@ import pytest
 import regtest
 from clients.http import listed, short
 from clients.sv1 import ConnectionClosed, StratumError, Sv1Client, Sv1Miner
+from clients.sv2 import Sv2Client, Sv2Error, Sv2Miner
 from regtest import FixedNode
 from wait import wait_until
 
@@ -374,8 +375,7 @@ def test_a_miner_over_max_hash_rate_is_sent_away_and_refused(pool_factory, fixed
     pool = pool_factory(
         node=fixed_node,
         overrides=overrides(
-            # The hashrate limit is refused where a pool serves V2.
-            pools={"solo": {"v2": None}, "pooled": None, "hybrid": None},
+            pools={"pooled": None, "hybrid": None},
             admission={"max_hash_rate": 100.0, "over_message": message, "refusal_secs": 3600},
         ),
     )
@@ -404,6 +404,56 @@ def test_a_miner_over_max_hash_rate_is_sent_away_and_refused(pool_factory, fixed
     other = Sv1Client(pool.solo_v1_port, source="127.0.0.5")
     assert not other.closed_by_pool(timeout=1), "another address is not"
     other.close()
+
+
+@pytest.mark.timeout(180)
+def test_a_v2_miner_over_max_hash_rate_is_sent_away_over_all_its_channels(pool_factory, fixed_node, miner_username):
+    message = "Too fast for this pool: use the 10 TH/s one"
+    pool = pool_factory(
+        node=fixed_node,
+        overrides=overrides(
+            pools={"pooled": None, "hybrid": None},
+            admission={"max_hash_rate": 100.0, "over_message": message, "refusal_secs": 3600},
+        ),
+    )
+    # The chain's difficulty is every share's, so each is a block worth 2^-20 × 2^32 = 4,096 hashes: one a
+    # second is about 40 times the limit, judged over the connection's two channels together.
+    miner = Sv2Miner(pool, pool.solo_v2_port, miner_username, source="127.0.0.6")
+    other = miner.client.open_extended(miner_username)
+    assert other["event"] == "channel_opened", other
+    start = time.monotonic()
+    found = []
+    while time.monotonic() - start < 90:
+        try:
+            submitted = miner.submit(kind="block")
+            if not submitted["errors"]:
+                found += submitted["hashes"]
+            miner.next_job(timeout=5)
+        except Sv2Error:
+            break
+        time.sleep(1)
+    else:
+        pytest.fail("still connected after 90 s")
+    assert time.monotonic() - start >= 60, "judged only once connected a minute"
+    assert miner.client.closed_by_pool(timeout=5)
+    closes = [m for m in miner.client.messages() if m["message"] == "CloseChannel"]
+    assert sorted(m["channel_id"] for m in closes) == [miner.channel_id, other["channel_id"]], closes
+    assert {m["reason_code"] for m in closes} == {message}
+    # The share that went over was credited and acknowledged: its block is on the chain.
+    wait_until(lambda: pool.block(found[-1]).get("result") == "accepted", 10, "the last block accepted")
+
+    # Its address is refused on either listener; another is not.
+    again = Sv2Client()
+    with pytest.raises(Sv2Error):
+        again.connect(pool.solo_v2_port, pin=pool.authority_key(), source="127.0.0.6")
+        again.setup()
+    again.close()
+    v1 = Sv1Client(pool.solo_v1_port, source="127.0.0.6")
+    assert v1.closed_by_pool(timeout=2)
+    v1.close()
+    assert counter(pool, "haysher_connections_sent_away_total", pool="solo", transport="V2-native") == 1
+    elsewhere = Sv2Miner(pool, pool.solo_v2_port, miner_username, source="127.0.0.7")
+    elsewhere.close()
 
 
 def test_retention_removes_a_quiet_fleet_and_its_block_reads_as_expired(

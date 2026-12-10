@@ -136,6 +136,15 @@ Paths here are in `web/`.
   * `partials/footer-extra.html`, the end of every page's footer.
   * `partials/block-missing.html`, on a block's page when the pool has no block with its hash, such as
     one from a chain the node no longer holds: where to read what happened to it.
+* **Replaceable cards:** the overview's cards that tell a miner how to connect are partials too, filled in
+  `web/`, for an overlay that gives the same settings in its own words, such as in its intro, to replace or
+  empty. They are inside the overview's data-bound part, so a replacement may bind the
+  [pool resource](api.md)'s fields as they do:
+  * `partials/setup.html`, each pool's setup card: its URLs, host, ports, and payout rule.
+  * `partials/miner-settings.html`, the username, the password, and the share difficulty. A replacement
+    keeps an element with `id="miner-settings"` that explains the fleet password: the fleet page links to
+    `/#miner-settings`.
+  * `partials/authority-key.html`, the Stratum V2 authority key, and a coming change of key.
 
 ## Hosting It
 

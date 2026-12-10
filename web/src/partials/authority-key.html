@@ -1,0 +1,10 @@
+  <section class="card" id="authority-key" data-if="serves_v2" hidden>
+    <h2>Stratum V2 authority key</h2>
+    <p class="muted">Pin this key in your miner to trust the pool's V2 certificate. The V2 URLs above carry it already.</p>
+    <p class="copy"><code class="key" data-bind="authority_key"></code> <button type="button" data-copy>Copy</button></p>
+    <div data-if="next_authority_key" hidden>
+      <p>On <strong data-bind="next_authority_key.switch_on"></strong> (UTC) the pool switches to a new key:</p>
+      <p class="copy"><code class="key" data-bind="next_authority_key.key"></code> <button type="button" data-copy>Copy</button></p>
+    </div>
+    <p class="muted">A change of key is announced here, with the new key and the day it takes over, ahead of the switch. Keep the current key until then: a V2 device pinned to the new key cannot connect before the switch, and one pinned to the old key cannot connect after it, until you enter the new key or the new V2 URL. Stratum V1 devices are not affected.</p>
+  </section>

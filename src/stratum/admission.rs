@@ -1,7 +1,7 @@
 //! Admission: how many Stratum connections a client address may hold, and the pool in all, and the hashrate a
-//! V1 connection may show before it is sent away. A pool that serves an easy test chain needs both, since a
-//! miner far faster than the chain's difficulty would otherwise take every block and run the chain's clock
-//! ahead.
+//! connection, V1 or V2, may show before it is sent away. A pool that serves an easy test chain needs both,
+//! since a miner far faster than the chain's difficulty would otherwise take every block and run the chain's
+//! clock ahead. A V2 connection is judged over all its channels, so a proxy carrying a farm is held as one.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -117,7 +117,7 @@ impl Admission {
         })
     }
 
-    /// The hashrate a V1 connection may show, in hashes a second, and what it is told when over it.
+    /// The hashrate a connection may show, in hashes a second, and what it is told when over it.
     pub fn ceiling(&self) -> Option<(f64, &str)> {
         let rate = self.limits.max_hash_rate?;
         Some((rate, &self.limits.over_message))
