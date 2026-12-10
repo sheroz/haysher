@@ -4,7 +4,7 @@
 use std::{fmt, net::SocketAddr, str::FromStr, sync::Arc};
 
 use bitcoin::Amount;
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 use serde::{Serialize, Serializer};
 
 use crate::{
@@ -66,8 +66,8 @@ impl Serialize for PoolId {
 }
 
 impl ToSql for PoolId {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(ToSqlOutput::from(self.as_str()))
+    fn to_sql(&self, a: Assign<'_>) -> rusqlite::Result<()> {
+        self.as_str().to_sql(a)
     }
 }
 

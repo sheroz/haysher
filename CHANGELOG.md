@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* chore: updated dependencies, rusqlite to 0.44.
 * feat: the portal marks the 1-minute hashrate "filling" until its minute has filled.
 * feat: the fleet page has the username lookup, to add a fleet; the overview's moves below the setup cards
   once a fleet is saved.
