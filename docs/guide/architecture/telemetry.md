@@ -178,14 +178,15 @@ counts them twice.
 
 * `history`: the pool, last transport, best share, last share, and last seen of a worker that
   telemetry no longer holds, from the rollups, blocks, and fleets.
-* `windows`: the 1-hour and 24-hour hashrates, from the rollups up to the last period boundary, each
-  with the time it covers and the accepted shares it rests on. They count from the worker's current run
-  (`current_run`): its first row after its last gap of more than 10 minutes and a period between rows. While
-  the run started after the window did, the rate is over the time since the run's second period, its first
-  holding only part of one, marked `estimating`, so a device that joined ten minutes ago, or came back after
-  an hour away, reads its own rate, not a sixth of it. A worker whose last row is more than 10 minutes and a
-  period old has no current run, and no hashrate. A block's finder and pool hashrates count from the
-  finder's and the pool's run the same way.
+* `windows`: the 10-minute, 1-hour, and 24-hour hashrates, from the rollups up to the last period
+  boundary, each with the time it covers and the accepted shares it rests on. The 10 minutes stand in
+  for telemetry's while it refills after a restart (the portal's `Device::rate`). They count from the
+  worker's current run (`current_run`): its first row after its last gap of more than 10 minutes and a
+  period between rows. While the run started after the window did, the rate is over the time since the
+  run's second period, its first holding only part of one, marked `estimating`, so a device that joined ten
+  minutes ago, or came back after an hour away, reads its own rate, not a sixth of it. A worker whose last
+  row is more than 10 minutes and a period old has no current run, and no hashrate. A block's finder and
+  pool hashrates count from the finder's and the pool's run the same way.
 * `series`: chart data, summed over the given handles and both transports, in buckets that are a
   multiple of the period.
 * `known`: whether a handle has a rollup row, a block, or a fleet row. The portal's username lookup

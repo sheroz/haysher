@@ -96,7 +96,9 @@ telemetry holds it, and what the rollups, fleets, and blocks tables record. A de
 holds shows as offline with its stored best share and last share. Counts are the store's totals plus the
 shares telemetry has not written yet, so a share is counted once through writes, disconnects, and
 restarts. Hashrates are never blended across the two: 1 and 10 minutes come from telemetry, 1 hour and
-24 hours from the rollups.
+24 hours from the rollups. The one exception is a restart: telemetry then refills its 10 minutes while a
+device's stored run goes on, so until it has, the rollups' 10 minutes stand in once they hold the whole
+window (`Device::rate`).
 
 [figures.rs](../../../src/portal/figures.rs) gives a solo device's odds: the chance of a block over a day,
 a month, and a year, and the median and average waits, from its hashrate against the current network

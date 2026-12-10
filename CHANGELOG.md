@@ -4,6 +4,7 @@
 
 * fix: fleet and worker reads no longer go through a device's whole rollup history on every refresh.
 * feat: the portal shows the 1 min, 10 min, and 1 h hashrates; 10 min and 1 h read "–" until filled.
+* fix: after a restart, the 10-minute hashrate reads from the rollups until telemetry's has refilled.
 * feat: the 1-minute hashrate rises from 0 over a device's first minute, and the portal eases its figure.
 * feat: the odds take the longest complete window of 1 h, 10 min, and 1 min; none in the first minute.
 * feat: the hash-rate chart has a 30-day range and starts at the first data.
