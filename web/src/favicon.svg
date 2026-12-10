@@ -1,6 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none" color="#fb923c">
-  <rect width="512" height="512" rx="96" fill="#141412"/>
-
   <!-- Outer Isometric Hexagon -->
   <polygon
     points="256,60 425.74,158 425.74,354 256,452 86.26,354 86.26,158"
