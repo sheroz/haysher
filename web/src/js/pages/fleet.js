@@ -78,7 +78,10 @@ async function open(fleet) {
     // The Window column shows only when a listed device has a window: a solo-only fleet never has one.
     const windows = devices.some((device) => device.window);
     bind(live, { ...data, devices, listed: data.devices, forgotten, windows }, formats(data));
-    for (const device of data.devices) if (device.name) store.set(store.NAME + device.handle, device.name);
+    for (const device of data.devices) {
+      if (device.name) store.set(store.NAME + device.handle, device.name);
+      store.set(store.FLEET_OF + device.handle, fleet);
+    }
   };
   // "Show" remembers the hidden devices again.
   document.getElementById("show-forgotten").addEventListener("click", () => {
@@ -104,6 +107,9 @@ async function open(fleet) {
   // fleet as saved.
   document.getElementById("forget").addEventListener("click", () => {
     store.removeFleet(fleet);
+    for (const device of latest.devices) {
+      if (store.get(store.FLEET_OF + device.handle) === fleet) store.remove(store.FLEET_OF + device.handle);
+    }
     const left = store.fleets();
     location.replace(left.length > 1 ? "/fleet.html" : left.length === 1 ? `/fleet.html#${left[0].handle}` : "/");
   });
@@ -114,8 +120,8 @@ async function open(fleet) {
 }
 
 // One saved fleet's figures for the summary, from its fleet resource: its workers online and its 10-minute
-// hashrate, summed over its pools as the engine sums workers' (still filling while every pool's is, over the
-// longest of their spans), and the best of its pools' best shares. A fleet with no worker online is greyed.
+// hashrate, summed over its pools as the engine sums workers' (still filling while every pool's is), and the
+// best of its pools' best shares. A fleet with no worker online is greyed.
 function figures(resource) {
   const pools = resource.pools;
   const online = pools.reduce((sum, p) => sum + p.online, 0);
@@ -128,7 +134,6 @@ function figures(resource) {
       ? {
           hash_rate: windows.reduce((sum, w) => sum + w.hash_rate, 0),
           estimating: windows.every((w) => w.estimating),
-          span_secs: Math.max(...windows.map((w) => w.span_secs)),
           shares: windows.reduce((sum, w) => sum + w.shares, 0),
         }
       : null,

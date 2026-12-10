@@ -112,6 +112,38 @@ pub fn write(transaction: &Transaction, boundary: u64, rows: &[Row]) -> rusqlite
     Ok(())
 }
 
+// One device's rows, with ?1 its handle. The rollups' key is (handle, transport, start), so a filter on the
+// handle and a span of starts alone makes SQLite read every row the device ever had, whatever the span. A
+// transport is only V1 or V2-native, so naming both changes no result and lets it read the span alone.
+pub const DEVICE: &str = "handle = ?1 AND transport IN ('V1', 'V2-native')";
+
+// The pool and transport of a device's newest row or block: each transport's newest row, read from the
+// key's end, then the latest of those and of its blocks.
+const LATEST: &str = "SELECT pool, transport FROM (\
+     SELECT * FROM (SELECT pool, transport, start AS at FROM rollups \
+     WHERE handle = ?1 AND transport = 'V1' ORDER BY start DESC LIMIT 1) \
+     UNION ALL SELECT * FROM (SELECT pool, transport, start FROM rollups \
+     WHERE handle = ?1 AND transport = 'V2-native' ORDER BY start DESC LIMIT 1) \
+     UNION ALL SELECT pool, transport, found_at FROM blocks WHERE handle = ?1) \
+     ORDER BY at DESC LIMIT 1";
+
+// The start of a device's newest period with a share accepted, and of its newest period, each the later of its
+// two transports', read back from the key's end.
+const LAST: &str = "SELECT max(accepted), max(newest) FROM (SELECT \
+     (SELECT start FROM rollups WHERE handle = ?1 AND transport = t.transport AND accepted > 0 \
+     ORDER BY start DESC LIMIT 1) AS accepted, \
+     (SELECT max(start) FROM rollups WHERE handle = ?1 AND transport = t.transport) AS newest \
+     FROM (SELECT 'V1' AS transport UNION ALL SELECT 'V2-native') AS t)";
+
+// A device's work and accepted shares over a span of starts.
+const WORK: &str = "SELECT total(work), coalesce(sum(accepted), 0) FROM rollups \
+     WHERE handle = ?1 AND transport IN ('V1', 'V2-native') AND start >= ?2 AND start < ?3";
+
+// A device's buckets of ?3 seconds over a span of starts.
+const SERIES: &str = "SELECT start - start % ?3, sum(work), sum(accepted), \
+     sum(stale + duplicate + low_difficulty + bad_version + invalid), max(best) FROM rollups \
+     WHERE handle = ?1 AND transport IN ('V1', 'V2-native') AND start >= ?2 AND start < ?4 GROUP BY 1";
+
 /// Whether `handle` has a rollup row, a block, or a place in a fleet.
 pub fn known(connection: &Connection, handle: Handle) -> rusqlite::Result<bool> {
     connection.query_row(
@@ -174,14 +206,9 @@ pub fn history(
 ) -> rusqlite::Result<Option<History>> {
     let handle = handle.to_string();
     let tags = connection
-        .query_row(
-            "SELECT pool, transport FROM (\
-             SELECT pool, transport, start AS at FROM rollups WHERE handle = ?1 \
-             UNION ALL SELECT pool, transport, found_at AS at FROM blocks WHERE handle = ?1) \
-             ORDER BY at DESC LIMIT 1",
-            [&handle],
-            |row| Ok((row.get::<_, PoolId>(0)?, row.get::<_, String>(1)?)),
-        )
+        .query_row(LATEST, [&handle], |row| {
+            Ok((row.get::<_, PoolId>(0)?, row.get::<_, String>(1)?))
+        })
         .optional()?;
     let joined: Option<(PoolId, i64)> = connection
         .query_row(
@@ -200,11 +227,8 @@ pub fn history(
         [&handle],
         |row| row.get(0),
     )?;
-    let (last_share, newest): (Option<i64>, Option<i64>) = connection.query_row(
-        "SELECT max(start) FILTER (WHERE accepted > 0), max(start) FROM rollups WHERE handle = ?1",
-        [&handle],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
+    let (last_share, newest): (Option<i64>, Option<i64>) =
+        connection.query_row(LAST, [&handle], |row| Ok((row.get(0)?, row.get(1)?)))?;
     let end = |start: i64| start as u64 + period;
     Ok(Some(History {
         pool,
@@ -276,7 +300,7 @@ pub fn windows(
     let boundary = now - now % period;
     let key = handle.to_string();
     let reach = DAY + super::WINDOW.as_secs() + period;
-    let run = current_run(connection, "handle = ?1", &key, boundary, reach, period)?;
+    let run = current_run(connection, DEVICE, &key, boundary, reach, period)?;
     let rate = |length: u64| -> rusqlite::Result<Rate> {
         let Some(run) = run else {
             return Ok(Rate::NONE);
@@ -284,12 +308,10 @@ pub fn windows(
         let since = boundary.saturating_sub(length);
         let estimating = run > since;
         let from = if estimating { run + period } else { since };
-        let (work, shares): (f64, i64) = connection.query_row(
-            "SELECT total(work), coalesce(sum(accepted), 0) FROM rollups \
-             WHERE handle = ?1 AND start >= ?2 AND start < ?3",
-            params![key, from as i64, boundary as i64],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
+        let (work, shares): (f64, i64) =
+            connection.query_row(WORK, params![key, from as i64, boundary as i64], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
         let span_secs = boundary.saturating_sub(from);
         Ok(Rate {
             hash_rate: if span_secs == 0 {
@@ -325,18 +347,28 @@ pub fn current_run(
 ) -> rusqlite::Result<Option<u64>> {
     let pause = super::WINDOW.as_secs() + period;
     let (start, last): (Option<i64>, Option<i64>) = connection.query_row(
-        &format!(
-            "SELECT max(start) FILTER (WHERE previous IS NULL OR start - previous > ?4), max(start) FROM \
-             (SELECT start, lag(start) OVER (ORDER BY start) AS previous FROM rollups \
-             WHERE {filter} AND start >= ?2 AND start < ?3)"
-        ),
-        params![key, until.saturating_sub(reach) as i64, until as i64, pause as i64],
+        &run_query(filter),
+        params![
+            key,
+            until.saturating_sub(reach) as i64,
+            until as i64,
+            pause as i64
+        ],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     Ok(start
         .zip(last)
         .filter(|&(_, last)| until.saturating_sub(last as u64) <= pause)
         .map(|(start, _)| start as u64))
+}
+
+/// The query [`current_run`] runs over the rows `filter` takes, with ?1 its key.
+fn run_query(filter: &str) -> String {
+    format!(
+        "SELECT max(start) FILTER (WHERE previous IS NULL OR start - previous > ?4), max(start) FROM \
+         (SELECT start, lag(start) OVER (ORDER BY start) AS previous FROM rollups \
+         WHERE {filter} AND start >= ?2 AND start < ?3)"
+    )
 }
 
 /// Rollups as chart series: one entry per bucket that has a row, summed over the workers and both
@@ -351,7 +383,8 @@ pub struct Series {
     pub period: u64,
     /// Unix seconds at each bucket's start.
     pub start: Vec<u64>,
-    /// Hashes a second: the bucket's accepted work over its length.
+    /// Hashes a second: the bucket's accepted work over its length, or for a last bucket that ends after
+    /// `until`, over the part of it up to `until`, so the bucket still filling reads at its rate.
     pub hash_rate: Vec<f64>,
     pub accepted: Vec<u64>,
     pub rejected: Vec<u64>,
@@ -367,11 +400,7 @@ pub fn series(
     until: u64,
     bucket: u64,
 ) -> rusqlite::Result<Series> {
-    let mut statement = connection.prepare(
-        "SELECT start - start % ?3, sum(work), sum(accepted), \
-         sum(stale + duplicate + low_difficulty + bad_version + invalid), max(best) \
-         FROM rollups WHERE handle = ?1 AND start >= ?2 AND start < ?4 GROUP BY 1",
-    )?;
+    let mut statement = connection.prepare(SERIES)?;
     let mut buckets: BTreeMap<u64, (f64, u64, u64, f64)> = BTreeMap::new();
     for handle in handles {
         let mut rows = statement.query(params![
@@ -400,7 +429,8 @@ pub fn series(
     };
     for (start, (work, accepted, rejected, best)) in buckets {
         series.start.push(start);
-        series.hash_rate.push(work / bucket as f64);
+        let covered = bucket.min(until.saturating_sub(start)).max(1);
+        series.hash_rate.push(work / covered as f64);
         series.accepted.push(accepted);
         series.rejected.push(rejected);
         series.best.push(best);
@@ -436,6 +466,87 @@ mod tests {
             telemetry.accept(handle, Transport::V1, 1.0, best, None, now, at);
         }
         telemetry.finished(u64::MAX)
+    }
+
+    /// Each read of one device's rows reads only the rows it needs, not every row the device ever had: on a
+    /// device with 2,000 periods, each takes a few hundred steps of SQLite's machine, where reading every row takes
+    /// several times 2,000.
+    #[tokio::test]
+    async fn reads_of_one_device_do_not_read_its_whole_history() {
+        let store = store("steps");
+        let a = "a".repeat(16);
+        let until = 2000 * 60;
+        let steps = store
+            .commit(move |t| {
+                let row =
+                    "INSERT INTO rollups VALUES (?1, ?2, 'solo', ?3, 1, 1.0, 0, 0, 0, 0, 0, 1.0)";
+                for i in 0..2000 {
+                    t.execute(row, params![i * 60, a, "V1"])?;
+                }
+                t.execute(row, params![60, a, "V2-native"])?;
+                let from = until - 600;
+                let queries: [(String, Vec<i64>); 5] = [
+                    (LATEST.into(), vec![]),
+                    (LAST.into(), vec![]),
+                    (WORK.into(), vec![from, until]),
+                    (SERIES.into(), vec![from, 60, until]),
+                    (run_query(DEVICE), vec![from, until, 660]),
+                ];
+                let mut steps = Vec::new();
+                for (query, rest) in queries {
+                    let mut statement = t.prepare(&query)?;
+                    statement.raw_bind_parameter(1, &a)?;
+                    for (i, value) in rest.iter().enumerate() {
+                        statement.raw_bind_parameter(i + 2, value)?;
+                    }
+                    let mut rows = statement.raw_query();
+                    while rows.next()?.is_some() {}
+                    drop(rows);
+                    steps.push((
+                        query,
+                        statement.get_status(rusqlite::StatementStatus::VmStep),
+                    ));
+                }
+                Ok(steps)
+            })
+            .await
+            .unwrap();
+        for (query, steps) in steps {
+            assert!(steps < 2000, "{query} took {steps} steps");
+        }
+    }
+
+    /// The newest pool and transport, last share, and last row come from either transport and from blocks.
+    #[tokio::test]
+    async fn the_history_takes_the_newest_of_both_transports_and_the_blocks() {
+        let store = store("history");
+        let handle: Handle = "a".repeat(16).parse().unwrap();
+        store
+            .commit(move |t| {
+                let row =
+                    "INSERT INTO rollups VALUES (?1, ?2, ?3, ?4, ?5, 1.0, 0, 0, 0, 0, 0, 1.0)";
+                let a = handle.to_string();
+                t.execute(row, params![600, a, "solo", "V1", 1])?;
+                t.execute(row, params![1200, a, "pooled", "V2-native", 1])?;
+                // A later V1 period with only a refused share.
+                t.execute(row, params![1800, a, "solo", "V1", 0])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let history = store
+            .commit(move |t| history(t, handle, 60))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(history.pool, id("solo"));
+        assert_eq!(history.transport, Some(Transport::V1));
+        assert_eq!(
+            history.last_share,
+            Some(1260),
+            "the V2 period, the last with a share accepted"
+        );
+        assert_eq!(history.last_seen, 1860);
     }
 
     #[tokio::test]
@@ -764,7 +875,8 @@ mod tests {
         assert_eq!(minutes.accepted, [2, 1, 1]);
         assert_eq!(tens.period, 600);
         assert_eq!(tens.start, [600, 1200]);
-        assert_eq!(tens.hash_rate, [78.0 / 600.0, 600.0 / 600.0]);
+        // The last bucket has had 60 s by `until`, and reads its work over them.
+        assert_eq!(tens.hash_rate, [78.0 / 600.0, 600.0 / 60.0]);
         assert_eq!(tens.accepted, [3, 1]);
         assert_eq!(
             (ranged.since, ranged.until, ranged.start),

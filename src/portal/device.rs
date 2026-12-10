@@ -245,20 +245,15 @@ pub struct Chances {
     pub average_wait_secs: f64,
 }
 
-/// The hashrate the odds take from `rates`: the longest complete window of the day, the hour, and the last 10
-/// minutes. With none complete, the 10-minute estimate, which covers the time since the device started
-/// mining in this run, unless it is nothing, then the day's. The day's estimate alone would spread a
-/// device's work over the time since its first share, gaps included: a device back after an hour away reads
-/// a fraction of its rate, and its waits several times too long.
+/// The hashrate the odds take from `rates`: the longest complete window of those the portal shows, the hour,
+/// the last 10 minutes, and the last minute, so the odds always match a figure on the page. None in the device's
+/// first minute, when no window is complete and the minute's figure still rises from 0. The day is left out: it
+/// would count a device's downtime, and read nothing for a day after any pause.
 pub fn odds_rate(rates: &Rates) -> Rate {
-    [rates.day, rates.hour, rates.ten_minutes]
+    [rates.hour, rates.ten_minutes, rates.minute]
         .into_iter()
         .find(|rate| !rate.estimating)
-        .unwrap_or(if rates.ten_minutes.hash_rate > 0.0 {
-            rates.ten_minutes
-        } else {
-            rates.day
-        })
+        .unwrap_or(Rate::NONE)
 }
 
 impl Solo {
@@ -272,7 +267,6 @@ impl Solo {
         chain: Option<&Chain>,
     ) -> Option<Self> {
         let pool = pool.filter(|pool| pool.can_pay_finder())?;
-        let day = rates.day;
         let odds = match chain {
             None => Figure::missing(Lacking::Template),
             Some(chain) => match Odds::new(odds_rate(rates).hash_rate, chain.difficulty) {
@@ -288,7 +282,8 @@ impl Solo {
         };
         Some(Solo {
             odds,
-            estimating: day.estimating,
+            // Until the odds take the hour: a shorter window moves more.
+            estimating: rates.hour.estimating,
             best_vs_network: chain.map(|chain| best_share / chain.difficulty),
             finder_payout: pool.can_pay_pool(),
         })
@@ -312,7 +307,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        mining::pool::tests::id,
+        config::{PPM, Portion},
+        mining::pool::tests::{id, paying},
         store::{DATABASE, Store},
         telemetry::{Reject, WINDOW, rollup::write},
     };
@@ -326,32 +322,58 @@ mod tests {
         }
     }
 
-    fn windows(day: Rate, hour: Rate, ten_minutes: Rate) -> Rates {
+    fn windows(hour: Rate, ten_minutes: Rate, minute: Rate) -> Rates {
         Rates {
-            minute: ten_minutes,
+            minute,
             ten_minutes,
             hour,
-            day,
+            day: rate(0.3e12, true),
         }
     }
 
     #[test]
-    fn the_odds_take_the_longest_complete_window() {
-        let complete = windows(rate(1e12, false), rate(2e12, false), rate(3e12, false));
-        assert_eq!(odds_rate(&complete), rate(1e12, false));
-        let hour = windows(rate(1e12, true), rate(2e12, false), rate(3e12, false));
-        assert_eq!(odds_rate(&hour), rate(2e12, false));
-        // A test device back after a gap: its day spreads its work over the gap, its last 10 minutes do not.
-        let back = windows(rate(0.3e12, true), rate(0.3e12, true), rate(1.06e12, false));
-        assert_eq!(odds_rate(&back), rate(1.06e12, false));
+    fn the_odds_step_through_the_windows_the_page_shows() {
+        let first_minute = windows(Rate::NONE, rate(1.1e12, true), rate(0.4e12, true));
+        assert_eq!(odds_rate(&first_minute), Rate::NONE);
+        let minute = windows(Rate::NONE, rate(1.1e12, true), rate(1.2e12, false));
+        assert_eq!(odds_rate(&minute), rate(1.2e12, false));
+        let ten = windows(rate(1.0e12, true), rate(1.1e12, false), rate(1.2e12, false));
+        assert_eq!(odds_rate(&ten), rate(1.1e12, false));
+        let hour = windows(
+            rate(1.0e12, false),
+            rate(1.1e12, false),
+            rate(1.2e12, false),
+        );
+        assert_eq!(odds_rate(&hour), rate(1.0e12, false));
+        // Offline past its run: its last minutes hold nothing, so no odds.
+        let offline = windows(Rate::NONE, rate(0.0, false), rate(0.0, false));
+        assert_eq!(odds_rate(&offline).hash_rate, 0.0);
     }
 
     #[test]
-    fn with_no_complete_window_the_odds_take_the_ten_minute_estimate_or_the_day() {
-        let young = windows(rate(0.3e12, true), rate(0.3e12, true), rate(1.1e12, true));
-        assert_eq!(odds_rate(&young), rate(1.1e12, true));
-        let quiet = windows(rate(0.3e12, true), rate(0.3e12, true), rate(0.0, true));
-        assert_eq!(odds_rate(&quiet), rate(0.3e12, true));
+    fn the_odds_are_estimating_until_they_take_the_hour() {
+        let pool = paying("solo", Portion::Ppm(PPM));
+        let chain = Chain {
+            height: 1,
+            difficulty: 1e14,
+        };
+        let solo = |rates: &Rates| Solo::of(Some(&pool), rates, 0.0, Some(&chain)).unwrap();
+        let minute = windows(Rate::NONE, rate(1.1e12, true), rate(1.2e12, false));
+        assert!(solo(&minute).estimating);
+        assert!(matches!(solo(&minute).odds, Figure::Known(_)));
+        let hour = windows(
+            rate(1.0e12, false),
+            rate(1.1e12, false),
+            rate(1.2e12, false),
+        );
+        assert!(!solo(&hour).estimating);
+        let first_minute = windows(Rate::NONE, rate(1.1e12, true), rate(0.4e12, true));
+        assert!(matches!(
+            solo(&first_minute).odds,
+            Figure::Unavailable {
+                unavailable: Lacking::HashRate
+            }
+        ));
     }
 
     /// A fresh database, its writer, and a reader.

@@ -40,8 +40,9 @@ GitHub Pages, an S3 bucket, or anything else.
   from a link is saved only with "Save to my fleets". `/fleet.html` alone lists
   the saved fleets when there are two or more, read every 30 s, and opens the
   one when there is one.
-* `/worker.html#<handle>`: one device, live, with its chart and blocks. While
-  it is offline, "Forget" hides it from its fleet page in this browser until it
+* `/worker.html#<handle>`: one device, live, with its chart and blocks, and a
+  link back to its fleet where this browser saved that fleet. While it is
+  offline, "Forget" hides it from its fleet page in this browser until it
   connects again, and follows "My fleet" where this browser saved one.
 * `/stats.html`: the round, with the group's totals when the pool is in a
   group, the top hashrates by shortened address, the best shares in one card
@@ -95,10 +96,11 @@ src/
   js/common.js     what every page runs: theme button, "My fleet", health, footer
   js/api.js        every call to the pool: fetch, errors, live streams
   js/format.js     how figures read: hashrates, odds, BTC, times
+  js/ease.js       eases the 1-minute hashrate from one figure to the next
   js/chart.js      the hash-rate chart
   js/blocks.js     the blocks tables
   js/copy.js       the Copy buttons
-  js/store.js      what this browser keeps: the saved fleets, device names, the chart range, the stats tab, the theme
+  js/store.js      what this browser keeps: the saved fleets, device names and fleets, the chart range, the stats tab, the theme
   js/theme.js      applies the saved theme before the page paints
   js/pages/        one module per page: reads the API and fills the page
   vendor/          uPlot and its licence
@@ -146,17 +148,21 @@ The API sends raw values, and some of what the portal does is up to the
 client. This app keeps the same rules, and an app built on this one should too:
 
 * Odds read as odds, never as a forecast. A window estimate is labelled an
-  estimate, credited only if the pool finds a block, never a balance. A hashrate
-  that rests on fewer than 10 shares shows "–", not a noisy figure, and one whose
-  window has not filled says the time it covers: 1.07 TH/s over 3 min.
+  estimate, credited only if the pool finds a block, never a balance. The
+  10-minute and 1-hour hashrates show "–" until their window has filled and
+  while they rest on fewer than 10 shares, not a partial or noisy figure. The
+  1-minute one shows from the first share, rising over the device's first
+  minute.
 * No worker name, address, username, fleet password, or token ever goes into a
   URL. A lookup sends the username and any fleet password in a POST body, and
   the balance sends its token in an `Authorization` header. None is stored. A
   handle goes only in the fragment, which never leaves the browser.
-* The worker page never links to a fleet and shows no address. It shows a
-  device's name only if this browser saved it from the fleet page.
+* The worker page shows a device's name only if this browser saved it from the
+  fleet page, and links back to its fleet, by the fleet's shortened address,
+  only if this browser saved that fleet. Opened anywhere else, it shows no
+  address and no fleet.
 * The fleets a lookup saved for "My fleet", each by its handle and its
-  shortened address, device names, the devices forgotten, the chart range, the
+  shortened address, device names and fleets, the devices forgotten, the chart range, the
   stats page's tab, and the theme stay in this browser's `localStorage`. A
   fleet opened from a link is saved only when asked. The pool never names
   "your" fleet.

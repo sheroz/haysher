@@ -4,6 +4,8 @@
 //   data-bind="hash_rate.1m"   the text: the value at that path, "–" when it is null, missing, or []
 //   data-format="rate"         ...written by that function of format.js, or one the page adds
 //   data-empty="none yet"      ...or this text in place of "–"
+//   data-ease="1m:{pool}"      ...a rate whose figure eases from the one this key showed last (ease.js), with
+//                              each {path} filled in as data-href's
 //   data-if="window"           shown only when the value is present: not null, missing, false, "", or []
 //   data-if="kind=pooled"      shown only when the value is that text
 //   data-if="!window"          shown only when the test after the ! fails: "!kind=pooled" too
@@ -19,6 +21,7 @@
 // A path is read from the item a <template> was copied for, and from the data around it when the item has no
 // such field, so a pool's row can read "chain.tip_height" from its fleet. "." is the item itself.
 
+import { ease } from "./ease.js";
 import * as f from "./format.js";
 
 const NONE = "–";
@@ -65,6 +68,9 @@ function attribute(scope, spec, formats) {
   return missing(value) ? null : write(value, name, formats);
 }
 
+// `pattern` with each {path} replaced by its value, written by `escape`.
+const fill = (scope, pattern, escape) => pattern.replace(/\{([^}]+)\}/g, (_, path) => escape(read(scope, path) ?? ""));
+
 function set(element, name, value) {
   if (value === null) element.removeAttribute(name);
   else element.setAttribute(name, value);
@@ -77,10 +83,12 @@ function apply(element, scope, formats) {
     element.hidden = !test(scope, d.if);
     if (element.hidden) return false;
   }
-  if (d.bind !== undefined) element.textContent = text(scope, element, formats);
-  if (d.href !== undefined) {
-    element.href = d.href.replace(/\{([^}]+)\}/g, (_, path) => encodeURIComponent(read(scope, path) ?? ""));
+  if (d.bind !== undefined) {
+    const value = read(scope, d.bind);
+    if (d.ease !== undefined && !missing(value)) ease(element, fill(scope, d.ease, String), value, formats[d.format]);
+    else element.textContent = text(scope, element, formats);
   }
+  if (d.href !== undefined) element.href = fill(scope, d.href, encodeURIComponent);
   if (d.link !== undefined) {
     const url = read(scope, d.link);
     set(element, "href", typeof url === "string" && /^https?:\/\//i.test(url) ? url : null);

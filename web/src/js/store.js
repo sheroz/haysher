@@ -1,6 +1,6 @@
 // What this browser keeps (API reference section 3): the saved fleets for "My fleet", each by its handle and
-// shortened address, device names by handle, the devices forgotten, the chart range, the stats page's tab, and
-// the theme. The pool never names "your" fleet. Storage that fails or is empty only loses the convenience;
+// shortened address, device names and fleets by handle, the devices forgotten, the chart range, the stats page's
+// tab, and the theme. The pool never names "your" fleet. Storage that fails or is empty only loses the convenience;
 // every page still works.
 
 // The saved fleets: a JSON list of { handle, label }, the most recently saved first.
@@ -8,6 +8,8 @@ export const FLEETS = "haysher.fleets";
 // The one fleet an earlier version saved, read once into the list.
 const FLEET = "haysher.fleet";
 export const NAME = "haysher.name.";
+// By handle: the handle of the fleet each device was listed in on the fleet page.
+export const FLEET_OF = "haysher.fleet-of.";
 // By handle: each forgotten device's last-seen time, in Unix seconds, when it was forgotten.
 export const FORGOTTEN = "haysher.forgotten.";
 export const RANGE = "haysher.range";
@@ -63,6 +65,14 @@ export function labelFleet(handle, label) {
 
 export function removeFleet(handle) {
   saveFleets(fleets().filter((entry) => entry.handle !== handle));
+}
+
+// The saved fleet the fleet page last listed `device` in, as { handle, label } with the label the fleets' tabs
+// show; null when that fleet is not saved here, so a worker link opened elsewhere names no fleet.
+export function fleetOf(device) {
+  const handle = get(FLEET_OF + device);
+  const entry = fleets().find((saved) => saved.handle === handle);
+  return entry ? { handle, label: entry.label || handle.slice(0, 6) } : null;
 }
 
 // Whether `device`, a fleet or worker resource's live values, stays off its fleet page: it was forgotten here

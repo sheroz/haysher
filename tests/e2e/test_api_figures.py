@@ -1,8 +1,9 @@
 """The figures (API reference sections 1.3, 2.5 to 2.7): hashrate over 1 and 10 minutes, 1 hour, and 24
 hours, each marked while its window fills, in the worker's resource and its stream, the hour's figure matching the
-rollup rows; a solo worker's odds of a block, marked while its day's hashrate fills; and the chart's ranges,
-each point matching the rollup rows it sums, each reaching back its own length to now however few rows it holds,
-a fleet's series the sum of its devices', and an unknown range refused."""
+rollup rows, the minute's the minute's work over the whole minute; a solo worker's odds of a block, marked until
+they take the hour; and the chart's ranges, each point matching the rollup rows it sums, the last over the part of
+its bucket up to the series' end, each reaching back its own length to now however few rows it holds, a fleet's
+series the sum of its devices', and an unknown range refused."""
 
 import json
 import re
@@ -56,8 +57,10 @@ def test_four_windows_in_the_resource_and_its_stream(pool, miner_username):
     before = time.time()
     live = pool.portal.api(f"/api/v1/workers/{handle}").json["live"]
     after = time.time()
-    minute, _ = rate(live, "1m")
-    assert minute > 0, "the shares came in the last minute"
+    minute, estimating = rate(live, "1m")
+    assert estimating, "connected under a minute ago"
+    total = sum(r["work"] for r in rows)
+    assert minute == pytest.approx(total / 60, rel=1e-9), "the minute's work over the whole minute, while it fills"
     ten, estimating = rate(live, "10m")
     assert ten > 0 and estimating, "connected under 10 minutes ago"
     # A device newer than the hour and the day: their work is over the time since its run's second period, its
@@ -69,7 +72,7 @@ def test_four_windows_in_the_resource_and_its_stream(pool, miner_username):
     assert hour == pytest.approx(work / span if span else 0.0, rel=1e-9), hour
     assert rate(live, "24h") == (pytest.approx(hour, rel=1e-9), True)
 
-    assert live["solo"]["estimating"], "the odds rest on a day's hashrate still filling"
+    assert live["solo"]["estimating"], "the odds rest on a window shorter than the hour"
 
     # The stream sends the same windows, each marked as the resource marks it.
     events = pool.portal.events(f"/api/v1/workers/{handle}/events")
@@ -84,7 +87,13 @@ def test_four_windows_in_the_resource_and_its_stream(pool, miner_username):
 def test_a_solo_worker_has_its_odds_and_its_best_share_against_the_network(pool, miner_username):
     """A pooled worker has neither: test_api_worker.py."""
     miner, handle = mined(pool, miner_username)
+    live = pool.portal.api(f"/api/v1/workers/{handle}").json["live"]
+    assert live["solo"]["odds"] == {"unavailable": "no_hash_rate"}, "none in the device's first minute"
+    # Past its first minute, the odds take the minute's figure, marked until they take the hour.
+    time.sleep(max(0.0, live["connected_since_at"] + 62 - time.time()))
+    assert miner.submit(miner.share()) is True
     solo = pool.portal.api(f"/api/v1/workers/{handle}").json["live"]["solo"]
+    assert solo["estimating"]
     odds = solo["odds"]
     assert set(odds) == {"day", "month", "year", "median_wait_secs", "average_wait_secs"}, odds
     assert 0 < odds["day"] <= odds["month"] <= odds["year"] <= 1, odds
@@ -93,8 +102,9 @@ def test_a_solo_worker_has_its_odds_and_its_best_share_against_the_network(pool,
     miner.client.close()
 
 
-def expected(rows, bucket):
-    """The series the rows make in buckets of `bucket` seconds: {start: (hash_rate, accepted, refused)}."""
+def expected(rows, bucket, until):
+    """The series the rows make in buckets of `bucket` seconds up to `until`: {start: (hash_rate, accepted,
+    refused)}, the last bucket's rate over the part of it up to `until`."""
     sums = defaultdict(lambda: [0.0, 0, 0])
     for row in rows:
         refused = sum(row[c] for c in ("stale", "duplicate", "low_difficulty", "bad_version", "invalid"))
@@ -102,7 +112,10 @@ def expected(rows, bucket):
         bucketed[0] += row["work"]
         bucketed[1] += row["accepted"]
         bucketed[2] += refused
-    return {start: (work / bucket, accepted, refused) for start, (work, accepted, refused) in sorted(sums.items())}
+    return {
+        start: (work / min(bucket, until - start), accepted, refused)
+        for start, (work, accepted, refused) in sorted(sums.items())
+    }
 
 
 def points(series):
@@ -139,20 +152,20 @@ def test_each_range_matches_the_rows_it_sums_and_a_fleet_sums_its_devices(pool, 
     b, second = mined(pool, f"{address}.two", shares=2)
 
     rows = {handle: pool.rollups(handle) for handle in (first, second)}
-    for range_, bucket in ((None, PERIOD), ("1h", PERIOD), ("24h", PERIOD), ("7d", TEN_MINUTES)):
+    for range_, bucket in ((None, PERIOD), ("1h", PERIOD), ("24h", PERIOD), ("7d", TEN_MINUTES), ("30d", HOUR)):
         got = series(pool, f"/api/v1/workers/{first}/series", range_)
         assert got["period"] == bucket
-        same(points(got), expected(rows[first], bucket))
+        same(points(got), expected(rows[first], bucket, got["until"]))
 
     [fleet] = {r["fleet"] for r in pool.rows("SELECT fleet FROM fleets WHERE handle IN (?, ?)", first, second)}
-    for range_, bucket in (("1h", PERIOD), ("7d", TEN_MINUTES)):
+    for range_, bucket in (("1h", PERIOD), ("7d", TEN_MINUTES), ("30d", HOUR)):
         got = series(pool, f"/api/v1/fleets/{fleet}/series", range_)
         [solo] = got["pools"]
         assert (solo["pool"], solo["name"]) == ("solo", "Solo"), "a series for each pool its workers mine in"
-        same(points(solo), expected(rows[first] + rows[second], bucket))
+        same(points(solo), expected(rows[first] + rows[second], bucket, solo["until"]))
 
     for path in (f"/api/v1/workers/{first}/series", f"/api/v1/fleets/{fleet}/series"):
-        for bad in ("5m", "", "7D"):
+        for bad in ("5m", "", "7D", "90d"):
             refused = pool.portal.api(f"{path}?range={bad}")
             assert (refused.status, refused.json["error"]) == (400, "bad_request"), (path, bad)
     for path in ("/api/v1/workers/aaaaaaaaaaaaaaaa/series", "/api/v1/fleets/aaaaaaaaaaaaaaaa/series"):
@@ -165,9 +178,14 @@ def test_each_range_spans_its_own_time_however_few_rows_it_holds(pool, regtest_c
     miner, handle = mined(pool, f"{regtest_cluster.miner_address(0)}.span")
     [fleet] = {r["fleet"] for r in pool.rows("SELECT fleet FROM fleets WHERE handle = ?", handle)}
     now = time.time()
-    got = {range_: series(pool, f"/api/v1/workers/{handle}/series", range_) for range_ in ("1h", "24h", "7d")}
+    got = {range_: series(pool, f"/api/v1/workers/{handle}/series", range_) for range_ in ("1h", "24h", "7d", "30d")}
     # Under a minute of rows, and each range still reaches back its own length to now.
-    for range_, length, bucket in (("1h", HOUR, PERIOD), ("24h", DAY, PERIOD), ("7d", 7 * DAY, TEN_MINUTES)):
+    for range_, length, bucket in (
+        ("1h", HOUR, PERIOD),
+        ("24h", DAY, PERIOD),
+        ("7d", 7 * DAY, TEN_MINUTES),
+        ("30d", 30 * DAY, HOUR),
+    ):
         span = got[range_]
         assert span["since"] % bucket == 0 and span["until"] % PERIOD == 0, range_
         assert span["since"] == pytest.approx(now - length, abs=bucket + 5), range_
