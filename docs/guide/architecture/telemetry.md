@@ -120,8 +120,9 @@ database.
   the disconnect, so a session that ends any way at all is counted out.
 * **Hashrate.** Each accepted share adds the work of the target it was credited at, not what its
   hash reached. The rate is the work in the window over the time it covers: 10 minutes (`WINDOW`)
-  and 1 minute (`MINUTE`). While the worker has been connected for less than the window, the rate is
-  over the time since it connected, and is marked `estimating`.
+  and 1 minute (`MINUTE`). A worker's run starts when it connects with no share in the last 10 minutes.
+  While the run is younger than the window, the rate is over the time since it started, marked `estimating`,
+  and the time it covers goes with it.
 * **Status.** `Status` is online with a share accepted in the last 10 minutes, idle when connected
   without one, and offline when no connection is open.
 * **Also held.** The last share, the best share, the current difficulty, when the session began, the
@@ -177,9 +178,13 @@ counts them twice.
 * `history`: the pool, last transport, best share, last share, and last seen of a worker that
   telemetry no longer holds, from the rollups, blocks, and fleets.
 * `windows`: the 1-hour and 24-hour hashrates, from the rollups up to the last period boundary, each
-  with the accepted shares it rests on.
-  Before a worker's first row fills the window, the rate is over the time since that row, marked
-  `estimating`, so a device that joined ten minutes ago reads its own rate, not a sixth of it.
+  with the time it covers and the accepted shares it rests on. They count from the worker's current run
+  (`current_run`): its first row after its last gap of more than 10 minutes and a period between rows. While
+  the run started after the window did, the rate is over the time since the run's second period, its first
+  holding only part of one, marked `estimating`, so a device that joined ten minutes ago, or came back after
+  an hour away, reads its own rate, not a sixth of it. A worker whose last row is more than 10 minutes and a
+  period old has no current run, and no hashrate. A block's finder and pool hashrates count from the
+  finder's and the pool's run the same way.
 * `series`: chart data, summed over the given handles and both transports, in buckets that are a
   multiple of the period.
 * `known`: whether a handle has a rollup row, a block, or a fleet row. The portal's username lookup

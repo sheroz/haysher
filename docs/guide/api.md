@@ -34,32 +34,40 @@ strings.
 
 ### 1.3 Hash-rate windows
 
-A hashrate is always sent with its `estimating` flag and the accepted shares it rests on:
+A hashrate is always sent with its `estimating` flag, the seconds it covers, and the accepted shares it rests
+on:
 
 ```json
-{ "hash_rate": 1.06e12, "estimating": false, "shares": 59 }
+{ "hash_rate": 1.06e12, "estimating": false, "span_secs": 600, "shares": 59 }
 ```
 
-`estimating` is true while the window has not yet filled since the device started mining here, so the
-average covers only part of it and reads low. `shares` counts the accepted shares in the window. Each counts
-at the difficulty the pool assigned it, not what its hash reached, so a figure from n shares is off by about
-1/√n: a device that sends a few shares a window, such as a small one the difficulty floor holds above its
-aim, reads several times its rate in one window and a fraction of it in the next. The portal shows a figure
-from fewer than 10 shares as "–", and a client should too. Where the portal shows four windows, they come as
-one object keyed by window:
+A window counts from the start of the device's current run of mining: when it started, or came back after more
+than 10 minutes without a share. `estimating` is true while the run is younger than the window: the figure is
+then the work since the run started over that time, which `span_secs` gives, so a device that joined three
+minutes ago, or came back after a day away, reads its own rate, not a fraction of it spread over the window.
+Once the window has filled, `span_secs` is its length. A shorter pause, such as a restart, stays in the run and
+in its windows. A device with no current run has no hashrate: `0`, `estimating`, and no shares.
+
+`shares` counts the accepted shares in the window. Each counts at the difficulty the pool assigned it, not
+what its hash reached, so a figure from n shares is off by about 1/√n: a device that sends a few shares a
+window, such as a small one the difficulty floor holds above its aim, reads several times its rate in one
+window and a fraction of it in the next. The portal shows a figure from fewer than 10 shares as "–", and one
+still estimating with the time it covers, "1.07 TH/s over 3 min"; a client should too. Where the portal shows
+four windows, they come as one object keyed by window:
 
 ```json
 "hash_rate": {
-  "1m":  { "hash_rate": 1.10e12, "estimating": false, "shares": 6 },
-  "10m": { "hash_rate": 1.06e12, "estimating": false, "shares": 59 },
-  "1h":  { "hash_rate": 1.04e12, "estimating": false, "shares": 351 },
-  "24h": { "hash_rate": 0.98e12, "estimating": true, "shares": 7930 }
+  "1m":  { "hash_rate": 1.10e12, "estimating": false, "span_secs": 60, "shares": 20 },
+  "10m": { "hash_rate": 1.06e12, "estimating": false, "span_secs": 600, "shares": 199 },
+  "1h":  { "hash_rate": 1.04e12, "estimating": false, "span_secs": 3600, "shares": 1203 },
+  "24h": { "hash_rate": 0.98e12, "estimating": true, "span_secs": 19200, "shares": 6410 }
 }
 ```
 
 `1m` and `10m` come from in-memory telemetry and are current to the second. `1h` and `24h` come from the
 stored rollups, one per `[telemetry] rollup_secs` period (a minute in the shipped configs), and advance at
-the end of each period.
+the end of each period. A run's first period holds only the part after the device started, so while a run is
+younger than the window, these count from its second period.
 
 ### 1.4 Figures that may be unavailable
 
@@ -376,7 +384,7 @@ Every device that has mined to the fleet's address, with a summary per pool. A d
       "status": "online",
       "last_seen_at": 1760261515,
       "connections": 1,
-      "hash_rate": { "hash_rate": 1.06e12, "estimating": false, "shares": 59 },
+      "hash_rate": { "hash_rate": 1.06e12, "estimating": false, "span_secs": 600, "shares": 199 },
       "best_share": 4123456.7,
       "last_share_at": 1760261512,
       "accepted": 2210,
@@ -574,8 +582,10 @@ portal does.
   stored rollups once the period of the find is written: `null` for a minute or so after it, where the pool
   holds no work for it, and where fewer than 10 shares remain (section 1.3). The find's own share is left
   out, as one of the finder's shares of that minute at their average work: a window read at a find always
-  holds it, so with it the figure would read a share high. The rollups cannot tell a window that was still
-  filling, so a device's first minutes read low.
+  holds it, so with it the figure would read a share high. Like a live window, it counts from the start of
+  the finder's run (section 1.3): a device that finds a block three minutes after it starts reads its rate
+  over those minutes, from its run's second minute, and one that finds it in its run's first minute has no
+  figure.
 * `hash_difficulty` is the difficulty the block's hash reached, the difficulty-1 target divided by the hash: at
   least `network_difficulty`, often well above it. `network_difficulty` is that of the target the block was
   mined against, its header's `bits`; `null` where the pool could read no copy of the block.
@@ -630,7 +640,8 @@ it, and what its own page shows besides.
 ```
 
 * `pool_hash_rate` is the pool's hashrate over the 10 minutes up to the find, every worker's work summed, as
-  `hash_rate` is the finder's, the find's own share left out alike.
+  `hash_rate` is the finder's, the find's own share left out alike, and from the start of the pool's run of
+  mining: on a pool with one device, the finder's figure.
 * `answer` is the node's answer to the block: `accepted`, or its reason for refusing it, such as
   `time-too-new`; `null` until it answers.
 * `confirmations` counts the blocks on the active chain from this one to the tip, this one included; `null`
@@ -945,8 +956,8 @@ The portal, [web/](../../web/), is itself a client of this API: it does some thi
 of its wording is required. It keeps these rules, and any other app must too:
 
 * Wording: show odds as odds, never as a forecast. Label `estimate_sats` as an estimate,
-  credited only if the pool finds a block, and never as a balance. Show a hashrate as "–" (not as the low
-  partial number) while `estimating` is true, and while `shares` is below 10 (section 1.3).
+  credited only if the pool finds a block, and never as a balance. Show a hashrate as "–" while `shares` is
+  below 10, and while `estimating` is true, say it covers only `span_secs` (section 1.3).
 * Privacy: never link a worker view to its fleet, and never put a worker name or address in a URL.
   The portal shows a worker's name on its worker page only from what this browser saved on the fleet page. An
   app may do the same.

@@ -50,7 +50,8 @@ def mined(pool, username, port=None, shares=3):
 def test_four_windows_in_the_resource_and_its_stream(pool, miner_username):
     miner, handle = mined(pool, miner_username)
     rows = pool.rollups(handle)
-    work, first = sum(r["work"] for r in rows), min(r["start"] for r in rows)
+    first = min(r["start"] for r in rows)
+    work = sum(r["work"] for r in rows if r["start"] > first)
 
     before = time.time()
     live = pool.portal.api(f"/api/v1/workers/{handle}").json["live"]
@@ -59,11 +60,13 @@ def test_four_windows_in_the_resource_and_its_stream(pool, miner_username):
     assert minute > 0, "the shares came in the last minute"
     ten, estimating = rate(live, "10m")
     assert ten > 0 and estimating, "connected under 10 minutes ago"
-    # A device newer than the hour and the day: their work is over the time since its first row, which ends on
-    # the period boundary the resource was read after.
-    since_first = {int(t) - int(t) % PERIOD - first for t in (before, after)}
+    # A device newer than the hour and the day: their work is over the time since its run's second period, its
+    # first holding only part of one, to the period boundary the resource was read after.
+    spans = {int(t) - int(t) % PERIOD - first - PERIOD for t in (before, after)}
     hour, estimating = rate(live, "1h")
-    assert estimating and any(hour == pytest.approx(work / span, rel=1e-9) for span in since_first), hour
+    assert estimating and live["hash_rate"]["1h"]["span_secs"] in spans, live["hash_rate"]["1h"]
+    span = live["hash_rate"]["1h"]["span_secs"]
+    assert hour == pytest.approx(work / span if span else 0.0, rel=1e-9), hour
     assert rate(live, "24h") == (pytest.approx(hour, rel=1e-9), True)
 
     assert live["solo"]["estimating"], "the odds rest on a day's hashrate still filling"

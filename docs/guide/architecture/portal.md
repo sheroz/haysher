@@ -86,10 +86,10 @@ The resource adds only what a stream must not carry or need not repeat: a fleet'
 privacy flag, and its ranks on the stats lists; a worker's handle, pool, miner type, and finder terms.
 
 Shared shapes live in [api.rs](../../../src/portal/api.rs). `Rates` sends a hashrate over 1 minute,
-10 minutes, 1 hour, and 24 hours, each with its `estimating` flag. `Figure<T>` sends either the figure or
-`{"unavailable": reason}`, where `Lacking` names the reason: no template, no hashrate, or no shares
-in the window. `Portion` sends a fee or part as parts per million or as satoshis. The API sends raw values
-only; wording and units are the app's.
+10 minutes, 1 hour, and 24 hours, each with its `estimating` flag and the time it covers. `Figure<T>` sends
+either the figure or `{"unavailable": reason}`, where `Lacking` names the reason: no template, no hashrate,
+or no shares in the window. `Portion` sends a fee or part as parts per million or as satoshis. The API sends
+raw values only; wording and units are the app's.
 
 [device.rs](../../../src/portal/device.rs) reads one device from two sources: its live values while
 telemetry holds it, and what the rollups, fleets, and blocks tables record. A device telemetry no longer
