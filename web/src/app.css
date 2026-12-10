@@ -58,6 +58,15 @@ a { color: var(--accent); }
   color: light-dark(#000, #fff);
 }
 .brand img { display: block; }
+/* The logo: logo.svg's shape filled with the accent, so the colour tokens recolour it. */
+header .brand::before {
+  content: "";
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: var(--accent);
+  mask: url("/logo.svg") center / contain no-repeat;
+}
 h1 { font-size: 1.5rem; line-height: 1.25; }
 h2 { font-size: 1.125rem; margin-top: 0; }
 code { overflow-wrap: anywhere; }

@@ -4,6 +4,7 @@
 
 ## [0.3.1] 2026-12-10
 
+* feat: the portal's new logo and favicon, the logo drawn in the accent colour.
 * fix: block and best-share hashrates leave out the finding share, and show "–" below 10 shares.
 * feat: each hashrate window carries `shares`; the portal shows "–" for a window below 10 shares.
 * chore: a migration refills stored block hashrates; the previous binary refuses a migrated database.
