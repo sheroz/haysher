@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-
 ## [0.3.1] 2026-12-10
 
 * feat: the portal's new logo and favicon, the logo drawn in the accent colour.
