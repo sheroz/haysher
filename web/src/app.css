@@ -207,6 +207,12 @@ td .hash { font-size: 0.75rem; }
   font-size: 0.875rem;
 }
 .muted { color: var(--muted); }
+/* A 1-minute hashrate whose minute is still filling: muted, over a small "filling" that pulses slowly, and holds
+   still for a reader who asks for reduced motion. bind.js keeps the pulse in step when a card is rebuilt. */
+td:has(> .filling:not([hidden])) { color: var(--muted); }
+.filling { display: block; font-size: 0.75rem; animation: filling 2s ease-in-out infinite; }
+@keyframes filling { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .filling { animation: none; } }
 /* The worker page's way back to its fleet, above its name. */
 .crumb { color: var(--muted); font-size: 0.875rem; margin: 0 0 0.25rem; }
 .plot { min-height: 1rem; }

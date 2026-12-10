@@ -141,6 +141,11 @@ pub struct PoolSetup {
     /// None for a protocol the pool does not serve.
     pub stratum_v1: Option<String>,
     pub stratum_v2: Option<String>,
+    /// The URLs' host and ports apart, for a device that asks for them in fields of their own; the host None
+    /// where the pool serves neither protocol.
+    pub stratum_host: Option<String>,
+    pub stratum_v1_port: Option<u16>,
+    pub stratum_v2_port: Option<u16>,
     /// What a block pays its finder of its reward, capped at the miner portion.
     pub finder: Portion,
     /// The miner portion with the pool's fees; None when a fee is a fixed amount, which takes a different part
@@ -288,6 +293,10 @@ impl Portal {
                     stratum_v2: pool
                         .public_v2
                         .map(|port| format!("stratum2+tcp://{host}:{port}/{}", self.authority_key)),
+                    stratum_host: (pool.public_v1.is_some() || pool.public_v2.is_some())
+                        .then_some(host),
+                    stratum_v1_port: pool.public_v1,
+                    stratum_v2_port: pool.public_v2,
                     finder: pool.finder.into(),
                     miner: miner(pool.fees.iter().map(|fee| &fee.portion)),
                     fees: fees(&pool.fees),

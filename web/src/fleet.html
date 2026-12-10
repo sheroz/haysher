@@ -57,12 +57,12 @@
 
 <div data-state="none" hidden>
   <h1>My fleet</h1>
-  <p>No fleet is saved in this browser yet. Look up the username one of your devices mines with on the <a href="/">overview</a>, and its fleet opens here.</p>
+  <p>No fleet is saved in this browser yet. Look up the username one of your devices mines with, and its fleet opens here.</p>
 </div>
 
 <div data-state="not-found" hidden>
   <h1>Not found</h1>
-  <p>No fleet has this link. Look up the username one of your devices mines with on the <a href="/">overview</a>.</p>
+  <p>No fleet has this link. Look up the username one of your devices mines with.</p>
 </div>
 
 <div data-state="failed" hidden><template>
@@ -74,11 +74,12 @@
   <!-- "My fleet" for a fleet this browser saved; "Fleet" for one opened from a link and not saved. -->
   <h1 id="fleet-title"><span data-if="saved">My fleet</span><span data-if="!saved">Fleet</span></h1>
 
-  <!-- Filled from the fleet resource and what this browser saved: "Forget" for a saved fleet, "Save to my
-       fleets" for one that is not. -->
+  <!-- Filled from the fleet resource and what this browser saved: "Forget" and "Add a fleet" for a saved fleet,
+       "Save to my fleets" for one that is not. -->
   <p id="fleet-head">
     <code class="hash" data-if="address" data-bind="address" data-format="shortAddress" data-title="address"></code>
     <button type="button" class="link" id="forget" data-if="saved">Forget</button>
+    <button type="button" class="link" id="add-fleet-open" data-if="saved">Add a fleet</button>
     <button type="button" class="link" id="save" data-if="!saved">Save to my fleets</button>
   </p>
   <!-- On an open fleet, keyed on the address alone: how to make it private. -->
@@ -102,7 +103,7 @@
             <dd class="group"><table>
               <tr><th>1 min</th><th>10 min</th><th>1 h</th></tr>
               <tr>
-                <td data-bind="hash_rate.1m" data-format="minute" data-ease="1m:{pool}"></td>
+                <td data-title="filling"><span data-bind="hash_rate.1m" data-format="minute" data-ease="1m:{pool}"></span><span class="filling" data-if="filling">filling</span></td>
                 <td data-bind="hash_rate.10m" data-format="rate"></td>
                 <td data-bind="hash_rate.1h" data-format="rate"></td>
               </tr>
@@ -282,6 +283,13 @@
     </div>
   </section>
 </div>
+
+<!-- The lookup, as on the overview, to save another fleet: shown under the "My fleets" summary, and where no fleet
+     is saved or the link names none. On a fleet, "Add a fleet" moves it under the fleet's head and shows it. -->
+<section class="card" id="add-fleet" hidden>
+  <h2>Add a fleet</h2>
+<!--#include lookup.html -->
+</section>
 
 </main>
 <!--#include footer.html -->

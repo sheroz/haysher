@@ -13,8 +13,8 @@ API in the browser, so the pages need JavaScript.
 
 | Page | What it shows |
 | --- | --- |
-| `/` | The username lookup; a setup card per pool with its Stratum URLs, payout rule, and fees; the payout terms, the miner settings with the share difficulty floor and ceiling, and the V2 authority key |
-| `/fleet.html#<handle>` | Every device mining to one address, live, with a card per pool, a hash-rate chart, and the fleet's blocks; tabs between the fleets this browser saved; `/fleet.html` alone, with two or more fleets saved, lists them with each one's workers online, hashrate, and best share |
+| `/` | The username lookup, below the setup cards once this browser saved a fleet; a setup card per pool with its Stratum URLs, their host and ports apart, payout rule, and fees; the payout terms, the miner settings with the share difficulty floor and ceiling, and the V2 authority key |
+| `/fleet.html#<handle>` | Every device mining to one address, live, with a card per pool, a hash-rate chart, and the fleet's blocks; tabs between the fleets this browser saved; `/fleet.html` alone, with two or more fleets saved, lists them with each one's workers online, hashrate, and best share; the username lookup, to add a fleet |
 | `/worker.html#<handle>` | One device, live, with its odds or window share, its chart, and its blocks |
 | `/stats.html` | The round: hashrate, connected workers and fleets, best share, and blocks found, the group's totals when the pool is in a group, with the chain, the round's start, and how many of the group's instances report; the top hashrates, the best shares this round and over the last 24 hours with the hashrate of the worker that reached each, miner types, and countries with a country database; in a group, every instance's together, each row with its region while the group names its instances, and a Regions card with each region's hashrate, connected workers, blocks found, and round start, which the Round card then leaves to it |
 | `/blocks.html` | The pool's blocks, each with its finder, by its address shortened where the pool shows addresses, its hashrate at the find, and the hash and network difficulty; in a group, every instance's, each with its region while the group names its instances |
@@ -227,7 +227,8 @@ these rules, and an app built on it, or on the API alone, should too:
 * Odds read as odds, never as a forecast. A window estimate is labelled an estimate, credited only
   if the pool finds a block, never a balance. The 10-minute and 1-hour hashrates show "–" until their
   window has filled and while they rest on fewer than 10 shares, not a partial or noisy figure. The
-  1-minute one shows from the first share, rising over the device's first minute.
+  1-minute one shows from the first share, rising over the device's first minute, and is marked
+  "filling" until its minute has filled.
 * No worker name, address, username, fleet password, or token goes into a URL. A lookup sends the
   username and any fleet password in a POST body, and the balance page sends its token in an
   `Authorization` header; none is stored. A handle goes only in the fragment.

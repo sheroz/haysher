@@ -1,0 +1,18 @@
+    <!-- The username lookup, on the overview and the fleet page; js/lookup.js runs it. A full username opens its
+         address's fleet, the private one with its fleet password. Both go to the pool by POST, never in a URL. -->
+    <form id="lookup-form">
+      <input type="text" name="username" placeholder="address.worker" aria-label="Username" required
+             autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <input type="password" name="password" placeholder="fleet password, if set" aria-label="Fleet password"
+             autocomplete="off">
+      <button type="submit">Look up</button>
+    </form>
+    <!-- One answer at a time, by the pool's error code; an error without its own shows "unreachable". -->
+    <div id="lookup-answer" role="status">
+      <p class="error" data-if="invalid_username" hidden>Enter the username your device mines with: your Bitcoin address, a dot, and the worker name.</p>
+      <p class="error" data-if="worker_name_required" hidden>An address alone finds nothing: enter the username your device mines with, the address, a dot, and the worker name.</p>
+      <p class="error" data-if="not_found" hidden>No worker has mined under that username here. Check it is the one your device mines with, worker name included, and its fleet password, if it sets one.</p>
+      <p class="error" data-if="rate_limited" hidden>Too many lookups came from your network in the last minute. Try again in <span data-bind="retry_after_secs"></span> s.</p>
+      <p class="error" data-if="unreachable" hidden>The lookup did not go through. Try again in a minute.</p>
+    </div>
+    <p class="muted">The username of any one worker opens a fleet page of every worker mining to its address, and with its fleet password, of every worker that sets it.</p>

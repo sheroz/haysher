@@ -205,6 +205,9 @@ def test_the_pool_resource_lists_every_pool_in_config_order(pool_factory, regtes
         "kind": "hybrid",
         "stratum_v1": f"stratum+tcp://127.0.0.1:{pool.port('bonus', 'v1')}",
         "stratum_v2": f"stratum2+tcp://127.0.0.1:{pool.port('bonus', 'v2')}/{key}",
+        "stratum_host": "127.0.0.1",
+        "stratum_v1_port": pool.port("bonus", "v1"),
+        "stratum_v2_port": pool.port("bonus", "v2"),
         "finder": {"sats": 50_000_000},
         "miner": None,
         "fees": [
@@ -220,6 +223,9 @@ def test_the_pool_resource_lists_every_pool_in_config_order(pool_factory, regtes
     }
     assert (v1_only["kind"], v1_only["stratum_v2"], v1_only["window"]) == ("solo", None, None)
     assert v1_only["stratum_v1"] == f"stratum+tcp://127.0.0.1:{pool.port('v1-only', 'v1')}"
+    assert (v1_only["stratum_host"], v1_only["stratum_v1_port"], v1_only["stratum_v2_port"]) == (
+        "127.0.0.1", pool.port("v1-only", "v1"), None,
+    )
     assert (v1_only["finder"], v1_only["miner"]) == ({"ppm": 1_000_000}, {"ppm": 985_000}), "98.5% to the finder"
 
 
