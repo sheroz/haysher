@@ -1,10 +1,11 @@
-// The overview, index.html: fills the page from the pool resource and runs the username lookup.
+// The overview, index.html: fills the page from the pool resource and runs the username lookup (lookup.js).
 
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
 import { payoutTerms } from "../common.js";
 import "../copy.js";
 import * as f from "../format.js";
+import { attachLookup } from "../lookup.js";
 import * as store from "../store.js";
 
 const page = document.querySelector("main");
@@ -33,38 +34,15 @@ const formats = {
       .join(""),
 };
 
-// The lookup: a full username opens its address's fleet, the private one with its fleet password. Both go to the
-// pool by POST, never in a URL. A refusal
-// shows the answer index.html words for its code, or the one for an unreachable pool.
-function lookup() {
-  const form = document.getElementById("lookup-form");
-  const button = form.querySelector("button");
-  const answer = document.getElementById("lookup-answer");
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    button.disabled = true;
-    bind(answer, {});
-    try {
-      const { fleet } = await api.lookup(form.elements.username.value.trim(), form.elements.password.value);
-      // A lookup saves the fleet it opens first, beside any saved before, and leaves a saved one in its place; a
-      // fleet opened from a link saves nothing.
-      store.addFleet(fleet);
-      location.assign(`/fleet.html#${fleet}`);
-    } catch (e) {
-      const worded = answer.querySelector(`[data-if="${CSS.escape(e.code)}"]`);
-      bind(answer, { ...e.body, [worded ? e.code : "unreachable"]: true });
-      button.disabled = false;
-    }
-  });
-}
-
 async function open() {
   const pool = await api.poolOnce();
   bind(document.querySelector("[data-state=ready]"), view(pool), formats);
   state(page, "ready");
+  // Once this browser saved a fleet, the lookup goes below the setup cards: the header's "My fleet" opens it.
+  if (store.fleets().length) document.querySelector("section[data-each=pools]").after(document.getElementById("lookup"));
   // A link to one of the page's cards, such as /#miner-settings, found it hidden until the pool answered.
   document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  lookup();
+  attachLookup();
 }
 
 open().catch(() => state(page, "failed"));

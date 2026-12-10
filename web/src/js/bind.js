@@ -138,6 +138,15 @@ export function bind(root, data, formats = {}) {
   const all = { ...f, ...formats };
   const scope = { data, parent: null };
   if (apply(root, scope, all)) walk(root, scope, all);
+  inStep(root);
+}
+
+// An endless CSS animation, such as the pulse of a filling hashrate's label, runs on the page's clock, so one in
+// an element that data-each made anew, or that a state just showed, carries on in step rather than starting over.
+function inStep(root) {
+  for (const animation of root.getAnimations({ subtree: true })) {
+    if (animation.effect?.getTiming().iterations === Infinity) animation.startTime = 0;
+  }
 }
 
 // Shows the one element in `root` marked data-state="<name>", and hides the others: loading, ready, failed. A
@@ -149,4 +158,5 @@ export function state(root, name) {
     const template = element.querySelector(":scope > template");
     if (template) element.replaceChildren(template, ...(element.hidden ? [] : [template.content.cloneNode(true)]));
   }
+  inStep(root);
 }

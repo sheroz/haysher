@@ -81,6 +81,11 @@ export function rate(r) {
 // divides the minute's work by the whole minute, so it rises from 0 over the first one and needs no "over".
 export const minute = (r) => (r.shares > 0 ? hashRate(r.hash_rate) : "–");
 
+// The note on a 1-minute hashrate whose minute is still filling, as after a device connects or the pool restarts:
+// "Filling: 23 of 60 s". The figure is the work so far over the whole minute, low until the minute has filled, not
+// an estimate of the rate. None for a full minute, or one with no share, as an offline device's is.
+export const filling = (r) => (r.estimating && r.shares > 0 ? `Filling: ${r.span_secs} of 60 s` : null);
+
 // A difficulty in SI steps, always with two digits after the point: 512.00, 12.90 k, 1.23 T.
 export function difficulty(value) {
   if (value === 0) return "0.00";

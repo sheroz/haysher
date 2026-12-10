@@ -87,7 +87,7 @@
       <dd class="group"><table>
         <tr><th>1 min</th><th>10 min</th><th>1 h</th></tr>
         <tr>
-          <td data-bind="hash_rate.1m" data-format="minute" data-ease="1m"></td>
+          <td data-title="filling"><span data-bind="hash_rate.1m" data-format="minute" data-ease="1m"></span><span class="filling" data-if="filling">filling</span></td>
           <td data-bind="hash_rate.10m" data-format="rate"></td>
           <td data-bind="hash_rate.1h" data-format="rate"></td>
         </tr>

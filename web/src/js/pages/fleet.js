@@ -3,7 +3,7 @@
 // fleets this browser saved, when there are two or more, and opens the one when there is one. A lookup saves a
 // fleet for "My fleet"; the page keeps each saved fleet's label and each device's name, which the worker page
 // shows: the pool never sends a worker's name with the worker. A fleet opened from a link is not saved unless
-// asked.
+// asked. The page has the lookup too, to add a fleet.
 
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
@@ -11,9 +11,13 @@ import { attachBlocks } from "../blocks.js";
 import { attachChart } from "../chart.js";
 import { handle, myFleet, reloadOnHandleChange } from "../common.js";
 import * as f from "../format.js";
+import { attachLookup } from "../lookup.js";
 import * as store from "../store.js";
 
 const page = document.querySelector("main");
+
+// "Add a fleet", the lookup's card: shown at the foot of the summary, or of a page that has no fleet to show.
+const adder = document.getElementById("add-fleet");
 
 // The formats the page's HTML names beyond format.js's: a pool by its name, a device's status, and how long
 // an offline device stays: "the last 7 days", or "the last day".
@@ -77,7 +81,9 @@ async function open(fleet) {
     const forgotten = hidden === 0 ? null : hidden === 1 ? "1 forgotten device hidden." : `${hidden} forgotten devices hidden.`;
     // The Window column shows only when a listed device has a window: a solo-only fleet never has one.
     const windows = devices.some((device) => device.window);
-    bind(live, { ...data, devices, listed: data.devices, forgotten, windows }, formats(data));
+    // A pool's 1-minute hashrate is marked while its minute is filling.
+    const pools = data.pools.map((p) => ({ ...p, filling: f.filling(p.hash_rate["1m"]) }));
+    bind(live, { ...data, pools, devices, listed: data.devices, forgotten, windows }, formats(data));
     for (const device of data.devices) {
       if (device.name) store.set(store.NAME + device.handle, device.name);
       store.set(store.FLEET_OF + device.handle, fleet);
@@ -101,6 +107,12 @@ async function open(fleet) {
   document.getElementById("save").addEventListener("click", () => {
     store.addFleet(fleet, label(resource, fleet));
     head(resource, fleet);
+  });
+  // "Add a fleet" shows the lookup under the fleet's head, ready for a username.
+  document.getElementById("add-fleet-open").addEventListener("click", () => {
+    document.getElementById("fleet-head").after(adder);
+    adder.hidden = false;
+    adder.querySelector("input").focus();
   });
   // "Forget" removes this fleet alone and opens the summary while two or more fleets remain, the one left when
   // one does, or the overview when none is left, out of the tab's history too, so Back cannot show the forgotten
@@ -177,6 +189,7 @@ function summary() {
   };
   draw();
   state(page, "fleets");
+  adder.hidden = false;
   refresh();
   setInterval(refresh, SUMMARY_EVERY_MS);
   // Back from a fleet page can show this page from the browser's cache, without running this script again.
@@ -186,6 +199,7 @@ function summary() {
 }
 
 reloadOnHandleChange();
+attachLookup();
 // fleet.html alone shows the summary with two or more saved fleets, and opens the one saved fleet under its own
 // address, so it can be bookmarked or shared.
 const saved = store.fleets();
@@ -194,7 +208,12 @@ if (!location.hash && saved.length > 1) {
   summary();
 } else if (!fleet || !/^[a-z2-7]{16}$/.test(fleet)) {
   state(page, location.hash ? "not-found" : "none");
+  adder.hidden = false;
 } else {
   if (!location.hash) history.replaceState(null, "", `#${fleet}`);
-  open(fleet).catch((e) => state(page, e instanceof api.ApiError && e.code === "not_found" ? "not-found" : "failed"));
+  open(fleet).catch((e) => {
+    const notFound = e instanceof api.ApiError && e.code === "not_found";
+    state(page, notFound ? "not-found" : "failed");
+    adder.hidden = !notFound;
+  });
 }

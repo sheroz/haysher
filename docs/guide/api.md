@@ -57,8 +57,8 @@ what its hash reached, so a figure from n shares is off by about 1/√n: a devic
 window, such as a small one the difficulty floor holds above its aim, reads several times its rate in one
 window and a fraction of it in the next. The portal shows the 10-minute and 1-hour figures as "–" until their
 window has filled and while they rest on fewer than 10 shares, and the 1-minute figure from the first share,
-"–" only for a minute with none; a client should do the same. The four windows come as one object keyed by
-window; the portal shows `1m`, `10m`, and `1h`:
+"–" only for a minute with none, marked as filling while `estimating`; a client should do the same. The four
+windows come as one object keyed by window; the portal shows `1m`, `10m`, and `1h`:
 
 ```json
 "hash_rate": {
@@ -189,6 +189,9 @@ refreshes.
       "kind": "solo",
       "stratum_v1": "stratum+tcp://pool.example.com:3333",
       "stratum_v2": "stratum2+tcp://pool.example.com:3334/<authority key>",
+      "stratum_host": "pool.example.com",
+      "stratum_v1_port": 3333,
+      "stratum_v2_port": 3334,
       "finder": { "ppm": 1000000 },
       "miner": { "ppm": 985000 },
       "fees": [
@@ -208,6 +211,9 @@ refreshes.
       "kind": "hybrid",
       "stratum_v1": null,
       "stratum_v2": "stratum2+tcp://pool.example.com:6334/<authority key>",
+      "stratum_host": "pool.example.com",
+      "stratum_v1_port": null,
+      "stratum_v2_port": 6334,
       "finder": { "sats": 50000000 },
       "miner": { "ppm": 990000 },
       "fees": [{ "name": "host", "portion": { "ppm": 10000 } }],
@@ -224,6 +230,9 @@ refreshes.
       "kind": "personal",
       "stratum_v1": null,
       "stratum_v2": "stratum2+tcp://pool.example.com:6335/<authority key>",
+      "stratum_host": "pool.example.com",
+      "stratum_v1_port": null,
+      "stratum_v2_port": 6335,
       "finder": { "ppm": 333300 },
       "miner": { "ppm": 990000 },
       "fees": [{ "name": "operator", "portion": { "ppm": 10000 } }],
@@ -291,7 +300,9 @@ refreshes.
   the chain, since every test chain starts from regtest's genesis; `null` before it is mined.
 * `pools` lists the configured pools in config order. `kind` is `solo`, `pooled`, `hybrid`, or `personal`, as
   the pool's `finder` and `personal` make it, for wording only: they decide what a block pays. A Stratum URL
-  is `null` for a protocol the pool does not serve.
+  is `null` for a protocol the pool does not serve. `stratum_host`, `stratum_v1_port`, and `stratum_v2_port`
+  are the URLs' host and ports apart, for a miner that asks for them in fields of their own; a port is `null`
+  where its URL is, and the host where both are.
 * `personal` is the range each worker may choose its finder part in, by a `+` option on its username, each
   bound a portion; `null` where every worker gets `finder`. On a personal pool, `finder` is the part of a
   worker that chooses none.
@@ -967,7 +978,8 @@ of its wording is required. It keeps these rules, and any other app must too:
 * Wording: show odds as odds, never as a forecast. Label `estimate_sats` as an estimate,
   credited only if the pool finds a block, and never as a balance. Show the 10-minute and 1-hour hashrates as
   "–" until their window has filled and while `shares` is below 10, and the 1-minute one from its first share
-  (section 1.3).
+  (section 1.3), marked as filling while `estimating`: until its minute has filled it reads low, and is not an
+  estimate of the rate.
 * Privacy: never link a worker view to a fleet the client has not saved, and never put a worker name or address
   in a URL. The portal shows a worker's name on its worker page only from what this browser saved on the fleet
   page, and links back to its fleet, by the fleet's shortened address, only where this browser saved that
@@ -979,8 +991,8 @@ of its wording is required. It keeps these rules, and any other app must too:
 * Times: send Unix seconds, show them in the viewer's time zone.
 * Status labels: `confirmed_immature` reads "confirmed, immature"; `offline` reads "offline, last seen …"
   from `last_seen_at`.
-* Copy buttons for Stratum URLs and the authority key, and the username advice the overview gives: that a
-  device's default worker name such as `bitaxe` is the first name anyone would guess.
+* Copy buttons for Stratum URLs, their host and ports, and the authority key, and the username advice the
+  overview gives: that a device's default worker name such as `bitaxe` is the first name anyone would guess.
 * The risk disclaimer every portal page carries in its footer.
 * Live updates: reconnect a dropped `EventSource` (the browser does it on its own) and keep the last values on
   screen meanwhile.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* feat: the portal marks the 1-minute hashrate "filling" until its minute has filled.
+* feat: the fleet page has the username lookup, to add a fleet; the overview's moves below the setup cards
+  once a fleet is saved.
+* feat: each pool's setup gives its Stratum host and ports apart, in the API and on the overview.
 * fix: fleet and worker reads no longer go through a device's whole rollup history on every refresh.
 * feat: the portal shows the 1 min, 10 min, and 1 h hashrates; 10 min and 1 h read "–" until filled.
 * feat: the 1-minute hashrate rises from 0 over a device's first minute, and the portal eases its figure.

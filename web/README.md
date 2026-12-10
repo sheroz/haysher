@@ -30,8 +30,8 @@ GitHub Pages, an S3 bucket, or anything else.
 
 ## Pages
 
-* `/`: the username lookup, each pool's Stratum URLs and payout rule, the
-  payout terms, the miner settings with the share difficulty floor and ceiling,
+* `/`: the username lookup, each pool's Stratum URLs, with their host and
+  ports apart, and payout rule, the payout terms, the miner settings with the share difficulty floor and ceiling,
   and the V2 authority key, with the next key and its day while a rotation is announced.
 * `/fleet.html#<handle>`: every device mining to one address, with a summary per
   pool, live over Server-Sent Events, a hash-rate chart, and the fleet's
@@ -39,7 +39,10 @@ GitHub Pages, an S3 bucket, or anything else.
   page shows a tab for each, in that order, after All fleets. A fleet opened
   from a link is saved only with "Save to my fleets". `/fleet.html` alone lists
   the saved fleets when there are two or more, read every 30 s, and opens the
-  one when there is one.
+  one when there is one. It has the lookup too, as "Add a fleet": under the
+  summary, where no fleet is saved or the link names none, and on a saved
+  fleet behind "Add a fleet" beside "Forget". Once this browser saved a fleet,
+  the overview shows its lookup below the setup cards.
 * `/worker.html#<handle>`: one device, live, with its chart and blocks, and a
   link back to its fleet where this browser saved that fleet. While it is
   offline, "Forget" hides it from its fleet page in this browser until it
@@ -88,6 +91,7 @@ src/
   index.html       the overview; each other page is a file beside it: fleet.html, …
   404.html         what a host shows for a path that names no file
   partials/        what every page includes: head, header, health notice, footer;
+                   the lookup, on the overview and the fleet page;
                    and the hooks a site fills: intro (the pool's name as the
                    overview's h1 here), about, nav-extra, footer-extra
   brand.css        the brand colour tokens for dark and light themes
@@ -100,6 +104,7 @@ src/
   js/chart.js      the hash-rate chart
   js/blocks.js     the blocks tables
   js/copy.js       the Copy buttons
+  js/lookup.js     the username lookup, on the overview and the fleet page
   js/store.js      what this browser keeps: the saved fleets, device names and fleets, the chart range, the stats tab, the theme
   js/theme.js      applies the saved theme before the page paints
   js/pages/        one module per page: reads the API and fills the page
@@ -152,7 +157,7 @@ client. This app keeps the same rules, and an app built on this one should too:
   10-minute and 1-hour hashrates show "–" until their window has filled and
   while they rest on fewer than 10 shares, not a partial or noisy figure. The
   1-minute one shows from the first share, rising over the device's first
-  minute.
+  minute, and is marked "filling" until its minute has filled.
 * No worker name, address, username, fleet password, or token ever goes into a
   URL. A lookup sends the username and any fleet password in a POST body, and
   the balance sends its token in an `Authorization` header. None is stored. A

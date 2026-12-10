@@ -36,6 +36,12 @@ def test_the_settings_name_the_public_host_and_ports_when_set(pool_factory):
         f"stratum+tcp://pool.example.com:{pool.hybrid_v1_port}",
         f"stratum2+tcp://pool.example.com:8443/{key}",
     ], "a port not configured is its listener's"
+    body = pool.portal.api("/api/v1/pool", headers={"Host": f"127.0.0.1:{pool.portal_port}"}).json
+    assert [(s["stratum_host"], s["stratum_v1_port"], s["stratum_v2_port"]) for s in body["pools"]] == [
+        ("pool.example.com", 443, pool.solo_v2_port),
+        ("pool.example.com", pool.pooled_v1_port, pool.pooled_v2_port),
+        ("pool.example.com", pool.hybrid_v1_port, 8443),
+    ], "the URLs' host and ports apart"
 
     lan = pool_factory(overrides={"public": {"host": "192.0.2.10"}})
     key = lan.authority_key()

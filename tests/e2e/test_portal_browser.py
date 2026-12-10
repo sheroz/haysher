@@ -2,7 +2,9 @@
 through Playwright on the host's own install, opens the pages the binary serves against a regtest pool. The
 lookup opens a fleet with no username, address, worker name, or password in any URL, and shows its refusals;
 the saved fleets' tabs keep their order, and the fleet page alone lists the saved fleets; the fleet and worker
-pages fill, take live events, and draw their charts with the 1-minute, 10-minute, and 1-hour figures; the worker
+pages fill, take live events, and draw their charts with the 1-minute, 10-minute, and 1-hour figures, the minute
+marked while it fills; the fleet page adds a fleet by its own lookup, and the overview moves its lookup below the
+setup cards once a fleet is saved; the setup cards give each URL's host and port apart; the worker
 page links back to a fleet this browser saved, and opened elsewhere shows no address, name, or fleet; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
 applies: the health notice warns of an outage and says when the status is unknown, a solo pool shows no Balance
 link and no Payouts card, and the overview says the pool's details are unavailable without hiding its intro. No
@@ -132,11 +134,21 @@ def handles(pool, event):
 def windows(card):
     """The hashrate table in `card`: 1 min, 10 min, and 1 h, the minute's figure shown and the others "–" for a
     device connected under 10 minutes ago."""
-    table = card.locator("table:has(td[data-bind='hash_rate.1m'])")
+    table = card.locator("table:has([data-bind='hash_rate.1m'])")
     expect(table.locator("th")).to_have_text(["1 min", "10 min", "1 h"])
-    expect(table.locator("td[data-bind='hash_rate.1m']")).to_have_text(re.compile(r"H/s$"), timeout=SHOWN_MS)
+    expect(table.locator("[data-bind='hash_rate.1m']")).to_have_text(re.compile(r"H/s$"), timeout=SHOWN_MS)
     expect(table.locator("td[data-bind='hash_rate.10m']")).to_have_text("–")
     expect(table.locator("td[data-bind='hash_rate.1h']")).to_have_text("–")
+
+
+def filling(page, card):
+    """The 1-minute figure in `card`, for a device that connected moments ago: marked "filling", with the seconds
+    so far in its cell's title, and the label's pulse on the page's clock, so a card made anew stays in step."""
+    label = card.locator(".filling")
+    expect(label).to_be_visible(timeout=SHOWN_MS)
+    expect(label).to_have_text("filling")
+    expect(card.locator("td:has(> .filling)")).to_have_attribute("title", re.compile(r"^Filling: \d+ of 60 s$"))
+    assert page.evaluate("document.querySelector('.filling').getAnimations()[0].startTime") == 0
 
 
 def lookup(pool, username, password=""):
@@ -252,6 +264,64 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
     browsing.check((400, "/api/v1/lookup"), (404, "/api/v1/lookup"))
 
 
+def test_the_fleet_page_adds_a_fleet_by_its_own_lookup(pool, regtest_cluster, session):
+    address = regtest_cluster.miner_address(0)
+    pool.portal.secrets.append(PASSWORD)
+    kitchen = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
+    garage = Sv1Miner(pool.solo_v1_port, f"{address}.garage", password=PASSWORD)
+    for miner in (kitchen, garage):
+        assert miner.submit(miner.share()) is True
+    open_fleet, private_fleet = lookup(pool, f"{address}.kitchen"), lookup(pool, f"{address}.garage", PASSWORD)
+    browsing = session(pool)
+    # With no fleet saved, the fleet page has the lookup itself.
+    page = browsing.open("/fleet.html")
+    adder = page.locator("#add-fleet")
+    expect(page.locator("[data-state=none] h1")).to_have_text("My fleet", timeout=SHOWN_MS)
+    expect(adder).to_be_visible()
+    adder.locator("input[name=username]").fill(f"{address}.kitchen")
+    adder.locator("button[type=submit]").click()
+    page.wait_for_url(f"**/fleet.html#{open_fleet}", timeout=SHOWN_MS)
+    ready(page)
+    # On a saved fleet, "Add a fleet" opens it under the fleet's head, ready for a username.
+    expect(adder).to_be_hidden()
+    page.click("#add-fleet-open")
+    expect(page.locator("#fleet-head + #add-fleet")).to_be_visible()
+    expect(adder.locator("input[name=username]")).to_be_focused()
+    adder.locator("input[name=username]").fill(f"{address}.garage")
+    adder.locator("input[name=password]").fill(PASSWORD)
+    adder.locator("button[type=submit]").click()
+    page.wait_for_url(f"**/fleet.html#{private_fleet}", timeout=SHOWN_MS)
+    ready(page)
+    expect(page.locator("#fleets a")).to_have_count(3)
+    # Looking up the fleet the page shows loads it again.
+    page.click("#add-fleet-open")
+    adder.locator("input[name=username]").fill(f"{address}.garage")
+    adder.locator("input[name=password]").fill(PASSWORD)
+    with page.expect_navigation(timeout=SHOWN_MS):
+        adder.locator("button[type=submit]").click()
+    ready(page)
+    # With two saved, the summary has the card at its foot, and a refusal answers there.
+    page.goto(browsing.base + "/fleet.html")
+    expect(page.locator("[data-state=fleets] tbody tr")).to_have_count(2, timeout=SHOWN_MS)
+    expect(adder).to_be_visible()
+    adder.locator("input[name=username]").fill(f"{address}.nobody")
+    adder.locator("button[type=submit]").click()
+    expect(adder.locator("#lookup-answer [data-if=not_found]")).to_be_visible(timeout=SHOWN_MS)
+    # A link to a fleet the pool does not know has it too.
+    unknown = "a" * 16
+    page.goto(browsing.base + f"/fleet.html#{unknown}")
+    expect(page.locator("[data-state=not-found] h1")).to_be_visible(timeout=SHOWN_MS)
+    expect(adder).to_be_visible()
+    # With a fleet saved, the overview's lookup follows the setup cards: "My fleet" opens the saved ones.
+    page.goto(browsing.base + "/")
+    ready(page)
+    expect(page.locator("section[data-each=pools] + #lookup")).to_have_count(1)
+    for url in browsing.urls:
+        for secret in (address.lower(), "kitchen", "garage", "nobody", PASSWORD):
+            assert secret not in url.lower(), url
+    browsing.check((404, "/api/v1/lookup"), (404, f"/api/v1/fleets/{unknown}"))
+
+
 def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtest_cluster, session):
     address = regtest_cluster.miner_address(0)
     miner = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
@@ -275,6 +345,7 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     expect(accepted).to_have_text("1", timeout=SHOWN_MS)
     assert miner.submit(miner.share()) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
+    filling(page, page.locator("#live article").first)
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
     expect(page.locator("#chart button[data-range='30d']")).to_have_text("30 days")
     # The 1-minute, 10-minute, and 1-hour figures: the minute's from the first share, the others "–" until their
@@ -341,6 +412,7 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool, r
     expect(live).to_contain_text("online", timeout=SHOWN_MS)
     accepted = live.locator("[data-bind=accepted]").first
     expect(accepted).to_have_text("1", timeout=SHOWN_MS)
+    filling(page, live)
     share = miner.share()
     assert miner.submit(share) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
@@ -372,6 +444,18 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     # Headings in sentence case, the pool's name keeping its capital.
     expect(page.locator("section.card:has(#lookup-form) h2")).to_have_text("Look up")
     expect(page.locator("article.card h2").first).to_have_text("Solo setup", use_inner_text=True)
+    # With no fleet saved, the lookup comes first.
+    expect(page.locator("#lookup + section[data-each=pools]")).to_have_count(1)
+    # Each pool's URLs, then their host and ports apart, as a miner's settings ask for them: a pool that takes
+    # both protocols says which port is for which.
+    setup = page.locator("article.card").first
+    expect(setup.locator("dt")).to_have_text(
+        ["Stratum V1", "Stratum V2", "Stratum Host", "Stratum Port (V1)", "Stratum Port (V2)"]
+    )
+    expect(setup.locator("code[data-bind=stratum_host]")).to_have_text("127.0.0.1")
+    expect(setup.locator("code[data-bind=stratum_v1_port]")).to_have_text(str(pool.solo_v1_port))
+    expect(setup.locator("code[data-bind=stratum_v2_port]")).to_have_text(str(pool.solo_v2_port))
+    expect(setup.locator("a[href='#authority-key']")).to_be_visible()
     # The share difficulty floor and ceiling, as configured, in a form d=N takes: 1000000, not 1,000,000 or 1.00 M.
     floor, ceiling = (repr(pool.config["vardiff"][bound]).removesuffix(".0") for bound in ("floor", "ceiling"))
     expect(page.locator("#share-difficulty")).to_contain_text(
@@ -525,11 +609,17 @@ def test_the_authority_key_card_shows_only_where_a_pool_serves_v2(pool_factory, 
         browsing = session(pool)
         page = browsing.open("/")
         ready(page)
+        setup = page.locator("article.card").first
         if shown:
             expect(page.locator(card)).to_be_visible()
             expect(page.locator(f"{card} code.key").first).not_to_have_text("–")
         else:
             expect(page.locator(card)).to_be_hidden()
+            # A V1-only pool's one port needs no protocol named, and no key.
+            expect(setup.locator("dt:visible")).to_have_text(
+                ["Stratum V1", "Stratum Host", "Stratum Port"], use_inner_text=True
+            )
+            expect(setup.locator("a[href='#authority-key']")).to_be_hidden()
         browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
 
 

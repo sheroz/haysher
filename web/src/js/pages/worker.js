@@ -58,7 +58,8 @@ async function open(worker) {
   const live = document.getElementById("live");
   const draw = (values) => {
     latest = values;
-    bind(live, values, formats);
+    // The 1-minute hashrate is marked while its minute is filling.
+    bind(live, { ...values, filling: f.filling(values.hash_rate["1m"]) }, formats);
     showForget();
   };
   draw(resource.live);
