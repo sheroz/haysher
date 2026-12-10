@@ -17,7 +17,7 @@ import pytest
 
 from chain import sats
 from pplns import reckoned, snapshot, weighted, work
-from clients.sv1 import Sv1Client, Sv1Miner
+from clients.sv1 import Sv1Client, Sv1Miner, stratum_prevhash
 from clients.sv2 import Sv2Client
 from wait import wait_until
 
@@ -200,6 +200,12 @@ def test_a_name_is_written_only_for_a_worker_that_asks_on_a_pool_that_lets_it(
         (pool.hybrid_v1_port, f"{address}.asker+name", False),  # neither flag on the hybrid pool
     ]:
         miner = Sv1Miner(port, username)
+        # The pool answers a block's share before its next job builds on that block, so a miner that connects
+        # just after the last one may get work on the tip before it, and its block would lose to that one: mine
+        # on a job that builds on the current tip.
+        tip = chain.tip()[1]
+        while miner.notify[1] != stratum_prevhash(tip):
+            miner.next_job()
         _, block_hash = solution_forcer(miner)
         miner.client.close()
         wait_until(lambda: chain.tip()[1] == block_hash, 10, "the block at the tip")
