@@ -78,9 +78,11 @@ pub struct Admission {
     pub connections_per_ip: Option<u32>,
     /// Connections the pool holds open in all.
     pub max_connections: Option<u32>,
-    /// The hashrate a V1 connection may show over a minute, in hashes a second.
+    /// The hashrate a connection may show over a minute, in hashes a second: a V2 connection's over all its
+    /// channels.
     pub max_hash_rate: Option<f64>,
-    /// What a connection over `max_hash_rate` is told, by `client.show_message`, before it is closed.
+    /// What a connection over `max_hash_rate` is told before it is closed: by `client.show_message` over V1,
+    /// and as each channel's CloseChannel reason over V2.
     pub over_message: String,
     /// How long its address is then refused.
     pub refusal: Duration,
@@ -825,7 +827,7 @@ impl FromStr for Config {
 
         let admission = raw
             .admission
-            .map(|raw| self::admission(raw, &pools))
+            .map(self::admission)
             .transpose()?
             .unwrap_or_default();
         let raw_rollup_secs = raw.telemetry.rollup_secs;
@@ -903,7 +905,7 @@ fn default_refusal_secs() -> u64 {
     DEFAULT_REFUSAL_SECS
 }
 
-fn admission(raw: RawAdmission, pools: &[Arc<Pool>]) -> Result<Admission, InvalidConfig> {
+fn admission(raw: RawAdmission) -> Result<Admission, InvalidConfig> {
     for (key, value) in [
         ("admission.connections_per_ip", raw.connections_per_ip),
         ("admission.max_connections", raw.max_connections),
@@ -912,23 +914,13 @@ fn admission(raw: RawAdmission, pools: &[Arc<Pool>]) -> Result<Admission, Invali
             return Err(invalid(key, "must be 1 or more"));
         }
     }
-    if let Some(rate) = raw.max_hash_rate {
-        if !(rate.is_finite() && rate > 0.0) {
-            return Err(invalid(
-                "admission.max_hash_rate",
-                "must be a positive number",
-            ));
-        }
-        if let Some(pool) = pools.iter().find(|pool| pool.v2.is_some()) {
-            return Err(invalid(
-                "admission.max_hash_rate",
-                format!(
-                    "measures V1 connections alone, but pool {} serves Stratum V2, whose channels may \
-                     each carry a farm",
-                    pool.id
-                ),
-            ));
-        }
+    if let Some(rate) = raw.max_hash_rate
+        && !(rate.is_finite() && rate > 0.0)
+    {
+        return Err(invalid(
+            "admission.max_hash_rate",
+            "must be a positive number",
+        ));
     }
     if raw.refusal_secs == 0 {
         return Err(invalid("admission.refusal_secs", "must be positive"));
@@ -3141,15 +3133,6 @@ mod tests {
 
     #[test]
     fn admission_limits_are_optional_and_checked() {
-        let without_v2 = || {
-            let mut config = table("regtest.toml");
-            for pool in config["pools"].as_array_mut().unwrap() {
-                let pool = pool.as_table_mut().unwrap();
-                pool.remove("v2");
-                pool.remove("public_v2");
-            }
-            config
-        };
         assert_eq!(
             parse(&table("regtest.toml")).unwrap().admission,
             Admission::default()
@@ -3163,7 +3146,8 @@ mod tests {
             config.insert("admission".into(), admission.into());
             parse(config)
         };
-        let mut config = without_v2();
+        // The shipped config's pools serve V1 and V2, which the ceiling holds alike.
+        let mut config = table("regtest.toml");
         let admission = with(
             &mut config,
             &[
@@ -3191,19 +3175,13 @@ mod tests {
             ("refusal_secs", 0.into(), "admission.refusal_secs"),
             ("over_message", " ".into(), "admission.over_message"),
         ] {
-            let mut config = without_v2();
+            let mut config = table("regtest.toml");
             assert_eq!(
                 rejected_key(with(&mut config, &[(key, value)])),
                 rejected,
                 "{key}"
             );
         }
-        // The shipped config's pools serve V2.
-        let mut config = table("regtest.toml");
-        assert_eq!(
-            rejected_key(with(&mut config, &[("max_hash_rate", 5e12.into())])),
-            "admission.max_hash_rate"
-        );
     }
 
     #[test]

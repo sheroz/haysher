@@ -21,7 +21,7 @@ use common_messages_sv2::{
     SetupConnectionOwned, SetupConnectionSuccessOwned,
 };
 use mining_sv2::{
-    ERROR_CODE_OPEN_MINING_CHANNEL_CHANNEL_CAPACITY_EXHAUSTED,
+    CloseChannelOwned, ERROR_CODE_OPEN_MINING_CHANNEL_CHANNEL_CAPACITY_EXHAUSTED,
     ERROR_CODE_SUBMIT_SHARES_DUPLICATE_SHARE, ERROR_CODE_SUBMIT_SHARES_INVALID_CHANNEL_ID,
     ERROR_CODE_UPDATE_CHANNEL_INVALID_CHANNEL_ID, OpenMiningChannelErrorOwned,
     SubmitSharesErrorOwned, UpdateChannelErrorOwned,
@@ -42,7 +42,7 @@ use crate::{
     metrics,
     mining::pool::Pool,
     node::template::Work,
-    stratum::{Context, Rejection, username},
+    stratum::{Context, Rejection, admission::Meter, username},
     telemetry::{Reject, fleet},
 };
 
@@ -63,6 +63,8 @@ const MAX_UNKNOWN_CHANNEL_SUBMITS: u32 = 16;
 /// The error code of a share refused because the journal failed: not one of SV2's own, which
 /// name faults of the share.
 const ACCOUNTING_UNAVAILABLE: &str = "accounting-unavailable";
+/// The longest text an SV2 string field holds, in bytes.
+const MAX_STR0255: usize = 255;
 
 /// Why a session ended.
 struct Close(String);
@@ -85,6 +87,8 @@ struct Session {
     last_channel_id: u32,
     refused_opens: u32,
     unknown_channel_submits: u32,
+    /// The hashrate the connection's accepted shares show, over all its channels, for `[admission]`.
+    meter: Meter,
 }
 
 pub async fn run(
@@ -126,6 +130,7 @@ pub async fn run(
         last_channel_id: 0,
         refused_opens: 0,
         unknown_channel_submits: 0,
+        meter: Meter::new(Instant::now()),
     };
     let Close(reason) = session.run(frames, deadline).await;
     tracing::info!(%peer, pool = %session.pool.id, transport = %TRANSPORT, %reason, "V2 disconnected");
@@ -199,7 +204,39 @@ impl Session {
         for id in ids {
             self.acknowledge(id).await?;
         }
-        Ok(())
+        self.hold_to_ceiling(Instant::now()).await
+    }
+
+    /// Sends the connection away when its shares, over all its channels, show more hashrate than
+    /// `[admission]` admits: a CloseChannel to each channel giving the reason, then the close, and its address
+    /// refused for a while. The miner's reported hashrate is not judged, only its shares, as over V1. A block it
+    /// found is already with the submitter, which the share check gave it before the share was credited.
+    async fn hold_to_ceiling(&mut self, now: Instant) -> Result<(), Close> {
+        let Some((ceiling, message)) = self.context.admission.ceiling() else {
+            return Ok(());
+        };
+        let Some(rate) = self.meter.rate(now).filter(|rate| *rate > ceiling) else {
+            return Ok(());
+        };
+        let reason = message::str0255(cut(message, MAX_STR0255));
+        let ids: Vec<u32> = self.channels.keys().copied().collect();
+        for channel_id in ids {
+            self.send(MiningOwned::CloseChannel(CloseChannelOwned {
+                channel_id,
+                reason_code: reason.clone(),
+            }))
+            .await?;
+        }
+        self.context.admission.send_away(self.peer.ip(), now);
+        metrics::connection_sent_away(&self.pool.id, TRANSPORT);
+        tracing::warn!(
+            peer = %self.peer,
+            pool = %self.pool.id,
+            rate,
+            ceiling,
+            "V2 connection over the hashrate ceiling: sent away"
+        );
+        Err(Close(format!("over the hashrate ceiling: {rate:.3e} H/s")))
     }
 
     async fn on_frame(
@@ -504,6 +541,8 @@ impl Session {
         if let Some(channel) = self.channels.get_mut(&id) {
             channel.accept(&passed, read);
         }
+        self.meter
+            .record(Instant::now(), passed.difficulty * 2f64.powi(32));
         Ok(passed.retarget)
     }
 
@@ -590,6 +629,15 @@ impl Session {
     }
 }
 
+/// `text`, cut to at most `max` bytes at a character's end.
+fn cut(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// SetupConnection's answer: success within the supported version and flags, or the SV2 error code and the
 /// flags it refuses.
 fn negotiate(setup: &SetupConnectionOwned) -> Result<(), (&'static str, u32)> {
@@ -629,6 +677,17 @@ mod tests {
             firmware: message::str0255(""),
             device_id: message::str0255(""),
         }
+    }
+
+    #[test]
+    fn a_text_is_cut_at_a_characters_end() {
+        assert_eq!(cut("short", 255), "short");
+        assert_eq!(cut("abc", 2), "ab");
+        // "é" is two bytes: a cut inside it drops it whole.
+        assert_eq!(cut("aé", 2), "a");
+        let long = "€".repeat(100);
+        assert_eq!(cut(&long, MAX_STR0255).len(), 255);
+        assert_eq!(cut("€€", 4), "€");
     }
 
     #[test]

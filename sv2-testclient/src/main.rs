@@ -651,6 +651,11 @@ fn describe(message: &AnyMessageOwned) -> Value {
                 "channel_id": e.channel_id,
                 "error_code": text(&e.error_code),
             }),
+            MiningOwned::CloseChannel(c) => json!({
+                "message": "CloseChannel",
+                "channel_id": c.channel_id,
+                "reason_code": text(&c.reason_code),
+            }),
             other => json!({"message": other.to_string()}),
         },
         other => json!({"message": other.to_string()}),

@@ -38,8 +38,9 @@ async function open() {
   const pool = await api.poolOnce();
   bind(document.querySelector("[data-state=ready]"), view(pool), formats);
   state(page, "ready");
-  // Once this browser saved a fleet, the lookup goes below the setup cards: the header's "My fleet" opens it.
-  if (store.fleets().length) document.querySelector("section[data-each=pools]").after(document.getElementById("lookup"));
+  // Once this browser saved a fleet, the lookup goes below the setup cards, where a site keeps them: the
+  // header's "My fleet" opens it.
+  if (store.fleets().length) document.querySelector("section[data-each=pools]")?.after(document.getElementById("lookup"));
   // A link to one of the page's cards, such as /#miner-settings, found it hidden until the pool answered.
   document.getElementById(location.hash.slice(1))?.scrollIntoView();
   attachLookup();

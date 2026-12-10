@@ -85,8 +85,8 @@ In the miner's pool settings:
 * **URL:** `stratum+tcp://<host>:3333`, the solo pool's Stratum V1 port.
 * **Username:** `<bc1 address>.<worker>`, your address, a dot, and a name for this device, such as
   `bc1q….bitaxe1`. A block the device finds pays that address in its coinbase.
-* **Password:** `x`, or a fleet password of 8 characters or more to make your fleet page private
-  ([private fleets](mining.md#private-fleets)).
+* **Password:** `x` or empty for none, or a fleet password of 8 characters or more to keep your fleet
+  page private ([private fleets](mining.md#private-fleets)).
 
 For Stratum V2, use `stratum2+tcp://<host>:3334/<authority key>` instead. The pool logs its
 authority key at startup, on the line `SV2 authority key`, and the portal's overview shows it.

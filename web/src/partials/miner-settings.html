@@ -1,0 +1,12 @@
+  <section class="card" id="miner-settings">
+    <h2>Miner settings</h2>
+    <p class="muted">Give each miner a worker name of up to 64 letters, digits, dots, dashes, and underscores. The username is your Bitcoin address and the worker name, separated by a dot.</p>
+    <dl class="settings">
+      <dt>Username</dt>
+      <dd><code>&lt;address&gt;.&lt;worker&gt;</code></dd>
+      <dt>Password</dt>
+      <dd><code>x</code> or empty for none, or a fleet password of 8 characters or more to keep your fleet page private</dd>
+    </dl>
+    <p class="muted">Without a fleet password, anyone who knows your address can open your fleet page. Set the same one on each device to make it private: in the password field over Stratum V1, or after a # in the username over Stratum V2, which has no password field: <code>address.worker#password</code>. A fleet password takes no +.</p>
+    <p class="muted" id="share-difficulty">Each device's share difficulty stays between the pool's floor and ceiling, over V1 and V2, so a small device at the floor shares less often than the pool aims for. A V1 device can start higher with <code>d=N</code> in its password, such as <code>x,d=262144</code>; a V2 device starts from the hashrate it reports. The pool's floor is currently <span data-bind="share_difficulty.floor" data-format="exact"></span> and its ceiling <span data-bind="share_difficulty.ceiling" data-format="exact"></span>.</p>
+  </section>

@@ -4,7 +4,8 @@ lookup opens a fleet with no username, address, worker name, or password in any 
 the saved fleets' tabs keep their order, and the fleet page alone lists the saved fleets; the fleet and worker
 pages fill, take live events, and draw their charts with the 1-minute, 10-minute, and 1-hour figures, the minute
 marked while it fills; the fleet page adds a fleet by its own lookup, and the overview moves its lookup below the
-setup cards once a fleet is saved; the setup cards give each URL's host and port apart; the worker
+setup cards once a fleet is saved; the setup cards give each URL's host and port apart, and a site may replace
+them, keeping a key card only for a coming key; the worker
 page links back to a fleet this browser saved, and opened elsewhere shows no address, name, or fleet; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
 applies: the health notice warns of an outage and says when the status is unknown, a solo pool shows no Balance
 link and no Payouts card, and the overview says the pool's details are unavailable without hiding its intro. No
@@ -21,6 +22,7 @@ from clients.http import listed, short
 from clients.sv1 import Sv1Miner
 from clients.sv2 import Sv2Miner
 from payouts import start
+from test_authority_rotation import SWITCH, make_next_key
 from wait import wait_until
 
 PHONE = {"width": 390, "height": 844}
@@ -461,6 +463,9 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     expect(page.locator("#share-difficulty")).to_contain_text(
         f"The pool's floor is currently {floor} and its ceiling {ceiling}."
     )
+    expect(page.locator("#miner-settings dd").nth(1)).to_have_text(
+        "x or empty for none, or a fleet password of 8 characters or more to keep your fleet page private"
+    )
     # A long value keeps its Copy button beside it, level with its first line, at phone and desktop width.
     for viewport in (PHONE, {"width": 1280, "height": 900}):
         page.set_viewport_size(viewport)
@@ -621,6 +626,43 @@ def test_the_authority_key_card_shows_only_where_a_pool_serves_v2(pool_factory, 
             )
             expect(setup.locator("a[href='#authority-key']")).to_be_hidden()
         browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
+
+
+def test_a_site_may_replace_the_setup_cards_and_show_the_key_card_only_for_a_coming_key(
+    pool_factory, session, tmp_path
+):
+    # A site that gives the settings in its intro: no setup or miner settings cards, and the key card only while
+    # a key change is announced.
+    overlay = tmp_path / "overlay"
+    (overlay / "partials").mkdir(parents=True)
+    (overlay / "partials" / "intro.html").write_text('<h1>{{name}}</h1>\n<p id="miner-settings">Settings</p>\n')
+    (overlay / "partials" / "setup.html").write_text("")
+    (overlay / "partials" / "miner-settings.html").write_text("")
+    (overlay / "partials" / "authority-key.html").write_text(
+        '<section class="card" id="authority-key" data-if="next_authority_key" hidden>\n'
+        '  <p>New key <code data-bind="next_authority_key.key"></code></p>\n</section>\n'
+    )
+    pool = pool_factory(overrides={**SOLO_ONLY, "portal": {"overlay": str(overlay)}})
+    browsing = session(pool)
+    page = browsing.open("/")
+    ready(page)
+    expect(page.locator("article.card")).to_have_count(0)
+    expect(page.locator("#miner-settings")).to_have_text("Settings")
+    expect(page.locator("#authority-key")).to_be_hidden()
+    # A returning visitor's lookup stays where the site put it.
+    page.evaluate(f"localStorage.setItem('haysher.fleets', JSON.stringify([{{handle: '{'a' * 16}', label: null}}]))")
+    page.reload()
+    ready(page)
+    expect(page.locator("#lookup")).to_be_visible()
+    browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
+
+    new = make_next_key(pool)
+    pool.config["public"] = {"authority_switch": SWITCH}
+    pool.restart()
+    page = browsing.open("/")
+    ready(page)
+    expect(page.locator("#authority-key code")).to_have_text(new)
+    browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
 
 
 def test_payout_terms_show_balance_and_the_payouts_card_with_only_the_status_that_applies(

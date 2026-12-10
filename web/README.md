@@ -93,7 +93,9 @@ src/
   partials/        what every page includes: head, header, health notice, footer;
                    the lookup, on the overview and the fleet page;
                    and the hooks a site fills: intro (the pool's name as the
-                   overview's h1 here), about, nav-extra, footer-extra
+                   overview's h1 here), about, nav-extra, footer-extra; and the
+                   overview's cards a site may replace: setup, miner-settings,
+                   authority-key
   brand.css        the brand colour tokens for dark and light themes
   app.css          shared layout and controls
   js/bind.js       fills a page's HTML from the API's data
@@ -275,6 +277,18 @@ here but the intro:
 * `partials/about.html`: below the overview, likewise.
 * `partials/nav-extra.html`: links at the end of the header's nav.
 * `partials/footer-extra.html`: extra footer content, preserving the shared disclaimer and credits.
+
+The overview's cards that tell a miner how to connect are partials too, filled here, so a site that gives
+the same settings in its own words, such as in its intro, can replace them, or empty them:
+
+* `partials/setup.html`: each pool's setup card, its URLs, host, ports, and payout rule.
+* `partials/miner-settings.html`: the username, the password, and the share difficulty. A site that
+  replaces it keeps an element with `id="miner-settings"` that explains the fleet password: the fleet page
+  links to `/#miner-settings`.
+* `partials/authority-key.html`: the Stratum V2 authority key, and a coming change of key.
+
+They are inside the overview's data-bound part, so a replacement may bind the pool resource's fields as
+they do.
 
 `brand.css` loads before `app.css`; an overlay replaces the theme tokens while keeping shared layout
 and controls. Accent-filled buttons and selected tabs use `--bg` for readable labels in both themes.

@@ -517,18 +517,21 @@ The Stratum connections the pool admits. Without `[admission]`, or for a key lef
 | --- | --- | --- | --- |
 | `connections_per_ip` | integer | none | Connections each client address may hold open, over every listener, V1 and V2. At least 1. |
 | `max_connections` | integer | none | Connections the pool holds open in all. At least 1. |
-| `max_hash_rate` | number | none | The hashrate a V1 connection may show, in hashes a second, such as `5e12` for 5 TH/s. Positive. |
+| `max_hash_rate` | number | none | The hashrate a connection may show, V1 or V2, in hashes a second, such as `5e12` for 5 TH/s. Positive. |
 | `over_message` | text | "This pool is for slower miners: connect to one for your hashrate" | What a connection over `max_hash_rate` is told before it is closed. |
 | `refusal_secs` | integer | 3600 | How long the address of a connection over `max_hash_rate` is then refused. Positive. |
 
 * A connection over a limit is closed as soon as it is accepted, before anything is read.
 * A connection counts until it closes. One whose miner vanished without closing, such as a device that
   restarted, is closed by TCP keepalive about 90 s after its last traffic.
-* A V1 connection's hashrate is measured from its accepted shares over the last minute, first once it has
-  been open a minute and then at each share. Over `max_hash_rate`, it is sent `over_message` by
-  `client.show_message`, which firmware such as AxeOS shows, and closed, and its address is refused for
-  `refusal_secs`. A block it found is never lost: the pool submits it before the share is credited.
-* `max_hash_rate` is refused while a pool serves Stratum V2, since one V2 channel may carry a whole farm.
+* A connection's hashrate is measured from its accepted shares over the last minute, first once it has
+  been open a minute and then at each share; a V2 connection's over all its channels, so a proxy carrying a
+  farm over one connection is held to `max_hash_rate` as one miner. The hashrate a V2 channel reports is not
+  judged. Over `max_hash_rate`, the connection is told `over_message` and closed, and its address is refused
+  on every listener for `refusal_secs`. A block it found is never lost: the pool submits it before the share
+  is credited.
+* A V1 connection is told by `client.show_message`, which firmware such as AxeOS shows. A V2 connection gets a
+  CloseChannel for each of its channels, with `over_message`, cut to 255 bytes, as the reason.
 * A connection sent away is logged as a warning. One refused when accepted is logged at debug only, since
   firmware retries every minute or so; `haysher_connections_refused_total` counts them by reason
   ([Operations](operations.md)).

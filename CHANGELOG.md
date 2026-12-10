@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* feat: the overview's setup, miner settings, and authority key cards are partials a site may replace.
+* feat: `[admission] max_hash_rate` holds Stratum V2 connections too, over all their channels.
 * test: the e2e worker-name test mines each block on a job built on the current tip.
 * chore: updated dependencies, rusqlite to 0.44.
 * feat: the portal marks the 1-minute hashrate "filling" until its minute has filled.
