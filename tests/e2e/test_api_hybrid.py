@@ -75,7 +75,8 @@ def test_a_hybrid_worker_is_found_and_shown_on_its_fleet_and_its_own(pool, regte
     assert worker["pool"] == "hybrid"
     solo = worker["live"]["solo"]
     assert solo["finder_payout"] is True, "the odds are those of a finder's payout"
-    assert 0 < solo["odds"]["day"] <= 1, solo["odds"]
+    # In its first minute it has no odds yet; how they follow its windows is test_api_figures.py's.
+    assert solo["odds"] == {"unavailable": "no_hash_rate"}, solo["odds"]
     assert solo["best_vs_network"] > 0
     miner.client.close()
 

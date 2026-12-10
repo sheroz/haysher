@@ -225,15 +225,17 @@ The API sends raw values, and some of what the portal does is up to the client. 
 these rules, and an app built on it, or on the API alone, should too:
 
 * Odds read as odds, never as a forecast. A window estimate is labelled an estimate, credited only
-  if the pool finds a block, never a balance. A hashrate that rests on fewer than 10 shares shows "–",
-  not a noisy figure, and one whose window has not filled says the time it covers: 1.07 TH/s over 3 min.
+  if the pool finds a block, never a balance. The 10-minute and 1-hour hashrates show "–" until their
+  window has filled and while they rest on fewer than 10 shares, not a partial or noisy figure. The
+  1-minute one shows from the first share, rising over the device's first minute.
 * No worker name, address, username, fleet password, or token goes into a URL. A lookup sends the
   username and any fleet password in a POST body, and the balance page sends its token in an
   `Authorization` header; none is stored. A handle goes only in the fragment.
-* The worker page never links to a fleet and shows no address. It shows a device's name only if this
-  browser saved it from the fleet page.
-* The fleets a lookup saved for "My fleet", each by its handle and its shortened address, device names,
-  forgotten devices, the chart range, the stats page's tab, and the theme stay in the browser's
+* The worker page shows a device's name only if this browser saved it from the fleet page, and links
+  back to its fleet, by the fleet's shortened address, only if this browser saved that fleet. Opened
+  anywhere else, it shows no address and no fleet.
+* The fleets a lookup saved for "My fleet", each by its handle and its shortened address, device names
+  and fleets, forgotten devices, the chart range, the stats page's tab, and the theme stay in the browser's
   `localStorage`. A fleet opened from a link is saved only when asked. The pool never names "your" fleet.
 * Text from the API is never inserted as HTML.
 * A stream the pool refuses for too many open streams is retried after 10 s.

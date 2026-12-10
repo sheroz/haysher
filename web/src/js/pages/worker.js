@@ -1,6 +1,7 @@
 // The worker page, worker.html: reads the device its address names, fills the page from its resource and then
 // its stream, and starts its chart and blocks. Its title is the name this browser saved on the fleet page, if
-// any: the pool never sends a worker's name with the worker.
+// any, and a link back to its fleet shows only where this browser saved that fleet: the pool never sends a
+// worker's name or fleet with the worker.
 
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
@@ -27,7 +28,8 @@ async function open(worker) {
   };
   const setup = pool && pool.pools.find((p) => p.id === resource.pool);
   const title = store.get(store.NAME + worker) || "Worker";
-  bind(document.getElementById("worker-head"), { ...resource, setup, title }, formats);
+  const fleet = store.fleetOf(worker);
+  bind(document.getElementById("worker-head"), { ...resource, setup, title, fleet }, formats);
 
   // "Forget", shown while the device is offline: hides it from its fleet page in this browser until it
   // connects again, and follows the header's "My fleet" where this browser saved one. Pressed once more, it

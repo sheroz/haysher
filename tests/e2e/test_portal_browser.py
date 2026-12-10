@@ -2,8 +2,8 @@
 through Playwright on the host's own install, opens the pages the binary serves against a regtest pool. The
 lookup opens a fleet with no username, address, worker name, or password in any URL, and shows its refusals;
 the saved fleets' tabs keep their order, and the fleet page alone lists the saved fleets; the fleet and worker
-pages fill, take live events, and draw their charts, the worker page with no address and
-no name; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
+pages fill, take live events, and draw their charts with the 1-minute, 10-minute, and 1-hour figures; the worker
+page links back to a fleet this browser saved, and opened elsewhere shows no address, name, or fleet; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
 applies: the health notice warns of an outage and says when the status is unknown, a solo pool shows no Balance
 link and no Payouts card, and the overview says the pool's details are unavailable without hiding its intro. No
 page logs a console error, an uncaught error, or a CSP violation, and no request fails but those a page
@@ -127,6 +127,16 @@ def text(page):
 
 def handles(pool, event):
     return re.findall(r"handle=([a-z2-7]{16})", "\n".join(l for l in pool.logs().splitlines() if event in l))
+
+
+def windows(card):
+    """The hashrate table in `card`: 1 min, 10 min, and 1 h, the minute's figure shown and the others "–" for a
+    device connected under 10 minutes ago."""
+    table = card.locator("table:has(td[data-bind='hash_rate.1m'])")
+    expect(table.locator("th")).to_have_text(["1 min", "10 min", "1 h"])
+    expect(table.locator("td[data-bind='hash_rate.1m']")).to_have_text(re.compile(r"H/s$"), timeout=SHOWN_MS)
+    expect(table.locator("td[data-bind='hash_rate.10m']")).to_have_text("–")
+    expect(table.locator("td[data-bind='hash_rate.1h']")).to_have_text("–")
 
 
 def lookup(pool, username, password=""):
@@ -266,6 +276,11 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     assert miner.submit(miner.share()) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
+    expect(page.locator("#chart button[data-range='30d']")).to_have_text("30 days")
+    # The 1-minute, 10-minute, and 1-hour figures: the minute's from the first share, the others "–" until their
+    # window fills.
+    card = page.locator("#live article").first
+    windows(card)
     # No block yet, so no found line.
     expect(page.locator("#live article .found").first).to_be_hidden()
     expect(page.locator("#live article").first).not_to_contain_text("Height")
@@ -281,6 +296,20 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
     expect(page.locator("#forget")).to_be_visible()
     expect(page.locator("#my-fleet")).to_be_visible()
+    # Saved, the fleet's worker pages link back to it by the label its tabs show.
+    page.locator("#live tbody[data-each=devices] a", has_text="kitchen").click()
+    ready(page)
+    crumb = page.locator("#worker-head .crumb")
+    expect(crumb).to_have_text(f"{listed(address)} › kitchen")
+    expect(crumb.locator("a")).to_have_attribute("href", f"/fleet.html#{fleet}")
+    worker = "/worker.html#" + urlparse(page.url).fragment
+    # The same link, in a browser that has not saved the fleet, names no fleet.
+    elsewhere = session(pool)
+    other = elsewhere.open(worker)
+    ready(other)
+    expect(other.locator("#worker-head h1")).to_have_text("Worker")
+    expect(other.locator("#worker-head .crumb")).to_be_hidden()
+    elsewhere.check()
     # The one fleet an earlier version saved opens as the first saved fleet.
     page.evaluate(
         f"localStorage.removeItem('haysher.fleets'); localStorage.setItem('haysher.fleet', '{fleet}')"
@@ -290,6 +319,12 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     ready(page)
     expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
     assert page.evaluate("localStorage.getItem('haysher.fleet')") is None
+    # Forgotten, the fleet's worker pages name it no more.
+    page.click("#forget")
+    page.wait_for_url(browsing.base + "/", timeout=SHOWN_MS)
+    page.goto(browsing.base + worker)
+    ready(page)
+    expect(page.locator("#worker-head .crumb")).to_be_hidden()
     sharing.client.close()
     browsing.check()
 
@@ -316,6 +351,8 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool, r
     expect(refused).to_contain_text("a duplicate of a share already sent", timeout=SHOWN_MS)
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
     expect(live.locator(".found")).to_be_hidden()
+    windows(live)
+    expect(page.locator("#worker-head .crumb")).to_be_hidden()
     text = page.locator("body").inner_text()
     assert address.lower() not in text.lower() and short(address) not in text, "no address"
     assert "kitchen" not in text, "no name this browser did not save from the fleet page"

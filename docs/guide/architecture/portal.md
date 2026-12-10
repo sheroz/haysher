@@ -214,8 +214,10 @@ day. The overview shows the key's card only where a pool serves Stratum V2.
 **Fleet.** Every device seen in the last `keep_offline_days`, by 10-minute hashrate, with a summary per
 pool: devices online, the four hashrates, best share, shares, blocks, and the odds or window part. Share
 and block counts take every device the fleet ever had in the pool, shown or not. The chart series sums the
-fleet's devices per pool from the rollups, over `1h`, `24h`, or `7d`; the 7-day range buckets to about a
-thousand points. The block list names each finder by worker name, since the fleet knows them.
+fleet's devices per pool from the rollups, over `1h`, `24h`, `7d`, or `30d`; the 7-day range buckets to about
+a thousand points, and the 30-day range to an hour a point. The odds take the longest complete window of the
+hour, the last 10 minutes, and the last minute, the windows the portal shows (`odds_rate`). The block list
+names each finder by worker name, since the fleet knows them.
 
 **Worker.** One device's status, the four hashrates, difficulty, shares and its last refusal's reason
 (`last_refused`, from telemetry, since the pool started), session times, odds or window part, and, from its

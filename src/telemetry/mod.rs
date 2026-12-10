@@ -135,7 +135,9 @@ pub struct Live {
     pub shares: u64,
     /// The time the estimate covers: the window, or while it is still filling, the time since it started.
     pub span: Duration,
-    /// The same over the last [`MINUTE`].
+    /// Hashes a second over the last [`MINUTE`]: its work over the whole minute, even while it fills, so the
+    /// figure rises from 0 over the worker's first minute and is the minute's average once it has filled,
+    /// with nothing to switch between. The other fields as for the window.
     pub minute_hash_rate: f64,
     pub minute_estimating: bool,
     pub minute_shares: u64,
@@ -326,15 +328,18 @@ impl Worker {
         }
     }
 
-    /// The work in `window`, at most [`WINDOW`], over the time it covers ([`Worker::span`]).
-    fn hash_rate(&self, now: Instant, window: Duration) -> f64 {
-        let work: f64 = self
-            .shares
+    /// The work accepted in `window`, at most [`WINDOW`].
+    fn work(&self, now: Instant, window: Duration) -> f64 {
+        self.shares
             .iter()
             .filter(|(at, _)| now.saturating_duration_since(*at) <= window)
             .map(|(_, work)| work)
-            .sum();
-        work / self.span(now, window).as_secs_f64()
+            .sum()
+    }
+
+    /// The work in `window`, at most [`WINDOW`], over the time it covers ([`Worker::span`]).
+    fn hash_rate(&self, now: Instant, window: Duration) -> f64 {
+        self.work(now, window) / self.span(now, window).as_secs_f64()
     }
 
     /// The time `window` covers: at most the window, and at least a second, so the first share does not read as
@@ -373,7 +378,7 @@ impl Worker {
             estimating: now.saturating_duration_since(self.since) < WINDOW,
             shares: self.shares(now, WINDOW),
             span: self.span(now, WINDOW),
-            minute_hash_rate: self.hash_rate(now, MINUTE),
+            minute_hash_rate: self.work(now, MINUTE) / MINUTE.as_secs_f64(),
             minute_estimating: now.saturating_duration_since(self.since) < MINUTE,
             minute_shares: self.shares(now, MINUTE),
             minute_span: self.span(now, MINUTE),
@@ -763,6 +768,47 @@ mod tests {
 
     fn handle(n: char) -> Handle {
         n.to_string().repeat(16).parse().unwrap()
+    }
+
+    #[test]
+    fn the_minute_rises_from_the_first_share_to_the_minutes_average() {
+        let telemetry = Telemetry::new(60);
+        let start = Instant::now();
+        let _link = telemetry.connect_at(
+            handle('a'),
+            id("solo"),
+            Transport::V1,
+            start,
+            SystemTime::now(),
+        );
+        let minute = |secs: u64| {
+            let live = telemetry
+                .live_at(handle('a'), start + Duration::from_secs(secs))
+                .unwrap();
+            (live.minute_hash_rate, live.minute_estimating)
+        };
+        // A share of work 1e12 every 2 s is 5e11 H/s.
+        for n in 1..=60 {
+            let at = start + Duration::from_secs(2 * n);
+            telemetry.accept(
+                handle('a'),
+                Transport::V1,
+                1e12,
+                1.0,
+                None,
+                at,
+                SystemTime::now(),
+            );
+            match 2 * n {
+                // Half a minute in, half the minute's work: half the rate, still filling.
+                30 => assert_eq!(minute(30), (15e12 / 60.0, true)),
+                60 => assert_eq!(minute(60), (30e12 / 60.0, false)),
+                _ => {}
+            }
+        }
+        // Then the last 60 s alone: 30 shares, and the one on the window's edge.
+        assert_eq!(minute(120), (31e12 / 60.0, false));
+        assert_eq!(minute(121), (30e12 / 60.0, false));
     }
 
     #[test]

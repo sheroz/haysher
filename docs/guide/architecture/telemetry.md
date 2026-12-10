@@ -122,7 +122,8 @@ database.
   hash reached. The rate is the work in the window over the time it covers: 10 minutes (`WINDOW`)
   and 1 minute (`MINUTE`). A worker's run starts when it connects with no share in the last 10 minutes.
   While the run is younger than the window, the rate is over the time since it started, marked `estimating`,
-  and the time it covers goes with it.
+  and the time it covers goes with it. The minute's rate is the exception: always its work over the whole
+  minute, so it rises from 0 over a worker's first minute and is the minute's average once it has filled.
 * **Status.** `Status` is online with a share accepted in the last 10 minutes, idle when connected
   without one, and offline when no connection is open.
 * **Also held.** The last share, the best share, the current difficulty, when the session began, the

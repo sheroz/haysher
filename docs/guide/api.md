@@ -48,12 +48,17 @@ minutes ago, or came back after a day away, reads its own rate, not a fraction o
 Once the window has filled, `span_secs` is its length. A shorter pause, such as a restart, stays in the run and
 in its windows. A device with no current run has no hashrate: `0`, `estimating`, and no shares.
 
+`1m` is the exception: its `hash_rate` is always the work of the last 60 s over 60 s, even while `estimating`,
+so it rises from 0 over a device's first minute and is the minute's average once it has filled, with nothing
+to switch between. Its `span_secs` still gives the time the minute has covered.
+
 `shares` counts the accepted shares in the window. Each counts at the difficulty the pool assigned it, not
 what its hash reached, so a figure from n shares is off by about 1/√n: a device that sends a few shares a
 window, such as a small one the difficulty floor holds above its aim, reads several times its rate in one
-window and a fraction of it in the next. The portal shows a figure from fewer than 10 shares as "–", and one
-still estimating with the time it covers, "1.07 TH/s over 3 min"; a client should too. Where the portal shows
-four windows, they come as one object keyed by window:
+window and a fraction of it in the next. The portal shows the 10-minute and 1-hour figures as "–" until their
+window has filled and while they rest on fewer than 10 shares, and the 1-minute figure from the first share,
+"–" only for a minute with none; a client should do the same. The four windows come as one object keyed by
+window; the portal shows `1m`, `10m`, and `1h`:
 
 ```json
 "hash_rate": {
@@ -81,7 +86,7 @@ computed, its object is replaced with a reason code, so the client can say why:
 | Reason | Meaning |
 | --- | --- |
 | `no_template` | The node gives no work right now (an outage). |
-| `no_hash_rate` | The device has no hashrate yet, in any window, so it has no odds. |
+| `no_hash_rate` | No hashrate window the odds take is complete yet, as in a device's first minute, or none holds work: no odds. |
 | `no_shares` | The pool's window holds no shares yet. |
 
 A figure that does not apply at all is `null`. For example, `solo` is `null` on a pooled device and `window`
@@ -414,6 +419,8 @@ Every device that has mined to the fleet's address, with a summary per pool. A d
 * `solo` is present on a pool that pays a finder. Where the pool also pays a pool output, `finder_payout` is
   `true`: the odds are those of the finder's payout. `odds` may be `{ "unavailable": ... }`, and
   `best_vs_network` is `null` during an outage.
+* The odds take the longest complete window of `1h`, `10m`, and `1m`, so they match a figure the page shows,
+  and have none in a device's first minute. `estimating` is `true` until they take the hour.
 * `window` is present on a pool that pays a pool output, and on its devices:
 
   ```json
@@ -517,10 +524,10 @@ data: {"outage":false,"status":"online",...}
 
 ### 2.7 Series: `GET /api/v1/workers/{handle}/series` and `GET /api/v1/fleets/{fleet}/series`
 
-Chart data from the rollups, with `?range=1h|24h|7d` (default `24h`; anything else is `400 bad_request`). A
-worker's response is one series. A fleet's is its devices summed per pool, `{"pools": [...]}`, each entry
-the series below with the pool's `pool` id and `name`, in the order of the fleet resource's `pools`. A
-worker's series has this shape:
+Chart data from the rollups, with `?range=1h|24h|7d|30d` (default `24h`; anything else is
+`400 bad_request`). A worker's response is one series. A fleet's is its devices summed per pool,
+`{"pools": [...]}`, each entry the series below with the pool's `pool` id and `name`, in the order of the
+fleet resource's `pools`. A worker's series has this shape:
 
 ```json
 {
@@ -535,9 +542,11 @@ worker's series has this shape:
 }
 ```
 
-Buckets are `period` seconds: the rollup period for `1h` and `24h`, and about 10 minutes for `7d`. A bucket with
-no row is absent from the arrays, and the chart draws it as zero. The data only changes at the end of a bucket,
-so the client refetches just after `until + period` instead of polling.
+Buckets are `period` seconds: the rollup period for `1h` and `24h`, about 10 minutes for `7d`, and about an hour
+for `30d`. A bucket's `hash_rate` is its work over its length; the last one, still filling, divides by the part
+of it up to `until`, so it reads at its rate rather than low. A bucket with no row is absent from the arrays:
+the portal's chart starts at the first bucket with a row, and draws a later one with none as zero. The data
+only changes at the end of a bucket, so the client refetches just after `until + period` instead of polling.
 
 ### 2.8 Blocks: `GET /api/v1/blocks`, `/api/v1/workers/{handle}/blocks`, `/api/v1/fleets/{fleet}/blocks`
 
@@ -956,14 +965,17 @@ The portal, [web/](../../web/), is itself a client of this API: it does some thi
 of its wording is required. It keeps these rules, and any other app must too:
 
 * Wording: show odds as odds, never as a forecast. Label `estimate_sats` as an estimate,
-  credited only if the pool finds a block, and never as a balance. Show a hashrate as "–" while `shares` is
-  below 10, and while `estimating` is true, say it covers only `span_secs` (section 1.3).
-* Privacy: never link a worker view to its fleet, and never put a worker name or address in a URL.
-  The portal shows a worker's name on its worker page only from what this browser saved on the fleet page. An
-  app may do the same.
+  credited only if the pool finds a block, and never as a balance. Show the 10-minute and 1-hour hashrates as
+  "–" until their window has filled and while `shares` is below 10, and the 1-minute one from its first share
+  (section 1.3).
+* Privacy: never link a worker view to a fleet the client has not saved, and never put a worker name or address
+  in a URL. The portal shows a worker's name on its worker page only from what this browser saved on the fleet
+  page, and links back to its fleet, by the fleet's shortened address, only where this browser saved that
+  fleet. An app may do the same.
 * Saved state: the fleets a lookup saved for a "My Fleet" link, each by its handle and its address shortened as
-  the stats list shows it, worker names by handle, the chart range, the stats page's tab, and the theme stay in
-  the client. A fleet opened from a link is saved only when asked. The server never names "your" fleet.
+  the stats list shows it, worker names and fleets by handle, the chart range, the stats page's tab, and the
+  theme stay in the client. A fleet opened from a link is saved only when asked. The server never names
+  "your" fleet.
 * Times: send Unix seconds, show them in the viewer's time zone.
 * Status labels: `confirmed_immature` reads "confirmed, immature"; `offline` reads "offline, last seen …"
   from `last_seen_at`.

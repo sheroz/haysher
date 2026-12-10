@@ -260,7 +260,7 @@ pub enum Lacking {
     /// The node gives no work right now.
     #[serde(rename = "no_template")]
     Template,
-    /// No 24-hour hashrate yet, so no odds.
+    /// No hashrate window complete yet, as in a device's first minute, or none with work in it: no odds.
     #[serde(rename = "no_hash_rate")]
     HashRate,
     /// The pool's window holds no shares yet.
@@ -444,7 +444,7 @@ fn span(
     query
         .ok()
         .and_then(|Query(range)| range.span(portal.rollup_secs))
-        .ok_or(ApiError::BadRequest("range must be 1h, 24h, or 7d"))
+        .ok_or(ApiError::BadRequest("range must be 1h, 24h, 7d, or 30d"))
 }
 
 async fn worker_series(

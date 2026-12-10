@@ -273,7 +273,7 @@ pub fn live_stream(portal: Arc<Portal>, handle: Handle, guard: StreamGuard) -> R
 /// The snapshots of the workers being watched.
 pub type WorkerSnapshots = Snapshots<Handle, Option<Live>>;
 
-/// A chart's range: `?range=1h|24h|7d`, 24 hours by default.
+/// A chart's range: `?range=1h|24h|7d|30d`, 24 hours by default.
 #[derive(Deserialize)]
 pub struct Range {
     range: Option<String>,
@@ -289,6 +289,11 @@ impl Range {
             "24h" => (24 * rollup::HOUR, period),
             // About a thousand points.
             "7d" => (7 * 24 * rollup::HOUR, 600_u64.div_ceil(period) * period),
+            // 720 points of an hour.
+            "30d" => (
+                30 * 24 * rollup::HOUR,
+                rollup::HOUR.div_ceil(period) * period,
+            ),
             _ => return None,
         };
         let now = unix(SystemTime::now());
@@ -307,5 +312,38 @@ impl Portal {
         self.reader
             .read(move |connection| rollup::series(connection, &[handle], since, until, bucket))
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn span(range: &str, period: u64) -> Option<(u64, u64, u64)> {
+        Range {
+            range: Some(range.into()),
+        }
+        .span(period)
+    }
+
+    #[test]
+    fn each_range_has_its_span_and_bucket() {
+        for (range, length, bucket) in [
+            ("1h", rollup::HOUR, 60),
+            ("24h", 24 * rollup::HOUR, 60),
+            ("7d", 7 * 24 * rollup::HOUR, 600),
+            ("30d", 30 * 24 * rollup::HOUR, 3600),
+        ] {
+            let (since, until, step) = span(range, 60).unwrap();
+            assert_eq!(step, bucket, "{range}");
+            assert_eq!(since % bucket, 0, "{range} starts on a bucket");
+            assert!(
+                until - since >= length && until - since < length + bucket,
+                "{range}"
+            );
+        }
+        // A bucket is a whole number of periods.
+        assert_eq!(span("30d", 7000).unwrap().2, 7000);
+        assert_eq!(span("90d", 60), None);
     }
 }

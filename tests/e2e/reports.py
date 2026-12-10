@@ -27,7 +27,7 @@ import tomllib
 from chain import Chain, RpcError, sats
 from clients.http import Http, PrivacyLeak
 
-RANGES = ("1h", "24h", "7d")
+RANGES = ("1h", "24h", "7d", "30d")
 # How long a stream may take to send its first event.
 EVENT_TIMEOUT = 15
 

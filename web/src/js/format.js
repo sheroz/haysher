@@ -71,22 +71,15 @@ export function hashRate(value) {
 // difficulty the pool assigned it, so a figure from n shares is off by about 1/√n, and from 10 by about a third.
 export const MIN_SHARES = 10;
 
-// A windowed hashrate, "–" while it rests on fewer than MIN_SHARES shares, too few to tell. While its window is
-// still filling, the figure covers only the time since the device started mining in this run, and says so:
-// 1.07 TH/s over 3 min. A rate from a version that sends no share count is shown; one still filling from a
-// version that sends no span is "–", as it was there.
+// A 10-minute or 1-hour hashrate: "–" until its window has filled, and while it rests on fewer than MIN_SHARES
+// shares, too few to tell.
 export function rate(r) {
-  if (r.shares < MIN_SHARES) return "–";
-  if (!r.estimating) return hashRate(r.hash_rate);
-  return r.span_secs === undefined ? "–" : `${hashRate(r.hash_rate)} over ${brief(r.span_secs)}`;
+  return r.estimating || r.shares < MIN_SHARES ? "–" : hashRate(r.hash_rate);
 }
 
-// A span of seconds in its largest unit that keeps it above 2, as `ago` words it: 40 s, 3 min, 5 h.
-function brief(seconds) {
-  if (seconds < 120) return `${seconds} s`;
-  if (seconds < 2 * 3600) return `${Math.floor(seconds / 60)} min`;
-  return `${Math.floor(seconds / 3600)} h`;
-}
+// The 1-minute hashrate: a figure from the device's first share, "–" only for a minute with none. The engine
+// divides the minute's work by the whole minute, so it rises from 0 over the first one and needs no "over".
+export const minute = (r) => (r.shares > 0 ? hashRate(r.hash_rate) : "–");
 
 // A difficulty in SI steps, always with two digits after the point: 512.00, 12.90 k, 1.23 T.
 export function difficulty(value) {

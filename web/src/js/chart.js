@@ -28,12 +28,14 @@ function lines(json) {
   return pools.length > 0 ? pools : [["Hashrate", json.pools[0]]];
 }
 
-// The lines on one time axis across the whole range, with a zero for each bucket that had no row, and the
-// refused shares of them all.
+// The lines on one time axis from the first bucket any of them has, with a zero for each later bucket that had
+// no row, and the refused shares of them all. Starting at the first data, a device three days old does not draw
+// 27 days of zero on the 30-day chart; with no data at all, the axis spans the whole range.
 function points(sets) {
   const { since, until, period } = sets[0][1];
+  const first = Math.min(...sets.map(([, series]) => (series.start.length ? series.start[0] : until)));
   const time = [];
-  for (let t = since; t < until; t += period) time.push(t);
+  for (let t = first < until ? first : since; t < until; t += period) time.push(t);
   const index = new Map(time.map((t, i) => [t, i]));
   const refused = time.map(() => 0);
   const rates = sets.map(([, series]) => {

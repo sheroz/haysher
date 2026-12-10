@@ -8,7 +8,12 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use crate::{
     mining::pool::PoolId,
     stratum::Transport,
-    telemetry::{MIN_SHARES, WINDOW, handle::Handle, rollup::current_run, without_own},
+    telemetry::{
+        MIN_SHARES, WINDOW,
+        handle::Handle,
+        rollup::{DEVICE, current_run},
+        without_own,
+    },
 };
 
 /// A block found by a share, on its way to the node.
@@ -345,7 +350,7 @@ pub fn fill_rates(
             },
         )
     };
-    let finder = "handle = ?1 AND transport IN ('V1', 'V2-native')";
+    let finder = DEVICE;
     for (hash, handle, pool, found_at) in pending {
         // The period a block was found in starts at found_at / period * period, and its span at that start,
         // plus a period, less the span.
