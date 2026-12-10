@@ -133,10 +133,13 @@ pub struct Live {
     pub estimating: bool,
     /// The accepted shares the estimate rests on.
     pub shares: u64,
+    /// The time the estimate covers: the window, or while it is still filling, the time since it started.
+    pub span: Duration,
     /// The same over the last [`MINUTE`].
     pub minute_hash_rate: f64,
     pub minute_estimating: bool,
     pub minute_shares: u64,
+    pub minute_span: Duration,
     pub last_share: Option<SystemTime>,
     /// The highest difficulty a share's hash reached, 0 before the first.
     pub best_share: f64,
@@ -323,8 +326,7 @@ impl Worker {
         }
     }
 
-    /// The work in `window`, at most [`WINDOW`], over the time it covers: at most the window, and at least a
-    /// second, so the first share does not read as an absurd rate.
+    /// The work in `window`, at most [`WINDOW`], over the time it covers ([`Worker::span`]).
     fn hash_rate(&self, now: Instant, window: Duration) -> f64 {
         let work: f64 = self
             .shares
@@ -332,10 +334,14 @@ impl Worker {
             .filter(|(at, _)| now.saturating_duration_since(*at) <= window)
             .map(|(_, work)| work)
             .sum();
-        let span = now
-            .saturating_duration_since(self.since)
-            .clamp(Duration::from_secs(1), window);
-        work / span.as_secs_f64()
+        work / self.span(now, window).as_secs_f64()
+    }
+
+    /// The time `window` covers: at most the window, and at least a second, so the first share does not read as
+    /// an absurd rate.
+    fn span(&self, now: Instant, window: Duration) -> Duration {
+        now.saturating_duration_since(self.since)
+            .clamp(Duration::from_secs(1), window)
     }
 
     /// The accepted shares in `window`, at most [`WINDOW`].
@@ -366,9 +372,11 @@ impl Worker {
             hash_rate: self.hash_rate(now, WINDOW),
             estimating: now.saturating_duration_since(self.since) < WINDOW,
             shares: self.shares(now, WINDOW),
+            span: self.span(now, WINDOW),
             minute_hash_rate: self.hash_rate(now, MINUTE),
             minute_estimating: now.saturating_duration_since(self.since) < MINUTE,
             minute_shares: self.shares(now, MINUTE),
+            minute_span: self.span(now, MINUTE),
             last_share: self.last_share,
             best_share: self.best_share,
             difficulty: self.difficulty.filter(|_| connections > 0),

@@ -106,13 +106,10 @@ impl Device {
             Some(live) => Rate {
                 hash_rate: live.hash_rate,
                 estimating: live.estimating,
+                span_secs: live.span.as_secs(),
                 shares: live.shares,
             },
-            None => Rate {
-                hash_rate: 0.0,
-                estimating: false,
-                shares: 0,
-            },
+            None => Rate::NONE,
         }
     }
 
@@ -122,13 +119,10 @@ impl Device {
             Some(live) => Rate {
                 hash_rate: live.minute_hash_rate,
                 estimating: live.minute_estimating,
+                span_secs: live.minute_span.as_secs(),
                 shares: live.minute_shares,
             },
-            None => Rate {
-                hash_rate: 0.0,
-                estimating: false,
-                shares: 0,
-            },
+            None => Rate::NONE,
         }
     }
 
@@ -327,6 +321,7 @@ mod tests {
         Rate {
             hash_rate,
             estimating,
+            span_secs: 600,
             shares: 60,
         }
     }

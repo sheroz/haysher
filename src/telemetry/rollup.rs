@@ -219,32 +219,36 @@ pub fn history(
     }))
 }
 
-/// A hashrate over a window, whether the window reaches back before the worker's first activity, so that the
-/// figure is still an estimate, and the accepted shares it rests on, which a figure needs at least
-/// [`MIN_SHARES`](super::MIN_SHARES) of to be told.
+/// A hashrate over a window; whether the window reaches back before the worker's current run of mining, so that
+/// the figure covers only the time since the run started; the seconds it covers, the window's length once
+/// filled; and the accepted shares it rests on, which a figure needs at least [`MIN_SHARES`](super::MIN_SHARES)
+/// of to be told.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Rate {
     pub hash_rate: f64,
     pub estimating: bool,
+    pub span_secs: u64,
     pub shares: u64,
 }
 
 impl Rate {
+    /// No hashrate: a worker with no current run.
+    pub const NONE: Rate = Rate {
+        hash_rate: 0.0,
+        estimating: true,
+        span_secs: 0,
+        shares: 0,
+    };
+
     /// The rates of several workers summed: estimating while every one of them is, since a window is
-    /// part-filled only while it reaches back before the first of them.
+    /// part-filled only while it reaches back before the first of them, and over the longest of their spans.
     pub fn sum(rates: impl IntoIterator<Item = Rate>) -> Rate {
-        rates.into_iter().fold(
-            Rate {
-                hash_rate: 0.0,
-                estimating: true,
-                shares: 0,
-            },
-            |sum, rate| Rate {
-                hash_rate: sum.hash_rate + rate.hash_rate,
-                estimating: sum.estimating && rate.estimating,
-                shares: sum.shares + rate.shares,
-            },
-        )
+        rates.into_iter().fold(Rate::NONE, |sum, rate| Rate {
+            hash_rate: sum.hash_rate + rate.hash_rate,
+            estimating: sum.estimating && rate.estimating,
+            span_secs: sum.span_secs.max(rate.span_secs),
+            shares: sum.shares + rate.shares,
+        })
     }
 }
 
@@ -258,9 +262,11 @@ pub struct Windows {
 pub const HOUR: u64 = 3600;
 
 /// The worker's hashrate over the hour and the day that end on the last period boundary before Unix time
-/// `now`: the work of the window's rows, both transports summed, over the window's length. A window is
-/// estimating while it starts before the worker's first row, and its work is then over the time since that
-/// row's start: a device that joined ten minutes ago reads its rate, not a sixth of it over the hour.
+/// `now`: the work of the window's rows, both transports summed, over the time they cover. A window counts from
+/// the start of the worker's current run ([`current_run`]): it is estimating while the run started after the
+/// window's start, and then starts at the run's second period, since the run's first row holds only the part
+/// of its period after the device started. A device that joined ten minutes ago, or came back after an hour
+/// away, reads its rate, not a sixth of it over the hour. A worker with no current run has no hashrate.
 pub fn windows(
     connection: &Connection,
     handle: Handle,
@@ -268,47 +274,69 @@ pub fn windows(
     period: u64,
 ) -> rusqlite::Result<Windows> {
     let boundary = now - now % period;
-    let (hour_since, day_since) = (boundary.saturating_sub(HOUR), boundary.saturating_sub(DAY));
-    let (first, hour, day, hour_shares, day_shares): (Option<i64>, f64, f64, i64, i64) = connection
-        .query_row(
-            "SELECT min(start), \
-             total(work) FILTER (WHERE start >= ?2 AND start < ?4), \
-             total(work) FILTER (WHERE start >= ?3 AND start < ?4), \
-             coalesce(sum(accepted) FILTER (WHERE start >= ?2 AND start < ?4), 0), \
-             coalesce(sum(accepted) FILTER (WHERE start >= ?3 AND start < ?4), 0) \
-             FROM rollups WHERE handle = ?1",
-            params![
-                handle.to_string(),
-                hour_since as i64,
-                day_since as i64,
-                boundary as i64
-            ],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
-        )?;
-    let rate = |work: f64, shares: i64, span: u64, since: u64| {
-        let estimating = first.is_none_or(|first| first as u64 > since);
-        let span = match first {
-            Some(first) if estimating => boundary.saturating_sub(first as u64).max(period),
-            _ => span,
+    let key = handle.to_string();
+    let reach = DAY + super::WINDOW.as_secs() + period;
+    let run = current_run(connection, "handle = ?1", &key, boundary, reach, period)?;
+    let rate = |length: u64| -> rusqlite::Result<Rate> {
+        let Some(run) = run else {
+            return Ok(Rate::NONE);
         };
-        Rate {
-            hash_rate: work / span as f64,
+        let since = boundary.saturating_sub(length);
+        let estimating = run > since;
+        let from = if estimating { run + period } else { since };
+        let (work, shares): (f64, i64) = connection.query_row(
+            "SELECT total(work), coalesce(sum(accepted), 0) FROM rollups \
+             WHERE handle = ?1 AND start >= ?2 AND start < ?3",
+            params![key, from as i64, boundary as i64],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let span_secs = boundary.saturating_sub(from);
+        Ok(Rate {
+            hash_rate: if span_secs == 0 {
+                0.0
+            } else {
+                work / span_secs as f64
+            },
             estimating,
+            span_secs,
             shares: shares as u64,
-        }
+        })
     };
     Ok(Windows {
-        hour: rate(hour, hour_shares, HOUR, hour_since),
-        day: rate(day, day_shares, DAY, day_since),
+        hour: rate(HOUR)?,
+        day: rate(DAY)?,
     })
+}
+
+/// The start of the run of mining current at the period boundary `until`, among the rows `filter` takes with
+/// `key` as ?1 that start in the `reach` seconds before it: the first row after the last pause of more than a
+/// [`WINDOW`](super::WINDOW) without a share, as a device that reconnects after one starts its live estimate
+/// afresh. None when there is no such row, or the run ended more than a WINDOW before `until`. Rows with
+/// starts more than a WINDOW and a period apart are a pause of more than a WINDOW whatever their shares'
+/// times. The first row in reach may start a run that began earlier; a caller only asks whether the run
+/// started after a time at least a WINDOW and a period into the reach, and either way it did not.
+pub fn current_run(
+    connection: &Connection,
+    filter: &str,
+    key: &str,
+    until: u64,
+    reach: u64,
+    period: u64,
+) -> rusqlite::Result<Option<u64>> {
+    let pause = super::WINDOW.as_secs() + period;
+    let (start, last): (Option<i64>, Option<i64>) = connection.query_row(
+        &format!(
+            "SELECT max(start) FILTER (WHERE previous IS NULL OR start - previous > ?4), max(start) FROM \
+             (SELECT start, lag(start) OVER (ORDER BY start) AS previous FROM rollups \
+             WHERE {filter} AND start >= ?2 AND start < ?3)"
+        ),
+        params![key, until.saturating_sub(reach) as i64, until as i64, pause as i64],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(start
+        .zip(last)
+        .filter(|&(_, last)| until.saturating_sub(last as u64) <= pause)
+        .map(|(start, _)| start as u64))
 }
 
 /// Rollups as chart series: one entry per bucket that has a row, summed over the workers and both
@@ -518,15 +546,10 @@ mod tests {
     async fn a_new_device_reads_its_rate_and_an_old_one_its_average() {
         let start = 10 * DAY;
         // Worker a joined ten minutes ago and has mined 60 work a minute since; worker b has mined for days,
-        // three rows of 8640 work in the last day.
+        // 600 work every 10 minutes.
         let mut shares: Vec<(char, u64, f64)> =
             (0..10).map(|m| ('a', start + 60 * m, 60.0)).collect();
-        shares.extend([
-            ('b', start - 2 * DAY, 1.0),
-            ('b', start - DAY + 3600, 8640.0),
-            ('b', start - 3600, 8640.0),
-            ('b', start, 8640.0),
-        ]);
+        shares.extend((0..=288).map(|k| ('b', start - 2 * DAY + 600 * k, 600.0)));
         let store = written("present", &shares).await;
         let (a, b): (Handle, Handle) = (
             "a".repeat(16).parse().unwrap(),
@@ -541,31 +564,32 @@ mod tests {
             })
             .await
             .unwrap();
+        // Its first row holds only part of its minute, so a's windows start at its second.
         let steady = Rate {
             hash_rate: 1.0,
             estimating: true,
-            shares: 10,
+            span_secs: 540,
+            shares: 9,
         };
         assert_eq!((a.hour, a.day), (steady, steady));
         assert_eq!(
             b.day,
             Rate {
-                hash_rate: 3.0 * 8640.0 / 86_400.0,
+                hash_rate: 1.0,
                 estimating: false,
-                shares: 3
+                span_secs: 86_400,
+                shares: 144
             }
         );
     }
 
     #[tokio::test]
-    async fn computes_each_window_and_marks_it_estimating_while_part_filled() {
+    async fn computes_each_window_from_the_start_of_the_current_run() {
         let first = 10 * DAY;
-        // Worker a: 60 work in its first minute, then 3600 an hour later, then nothing.
-        let store = written(
-            "windows",
-            &[('a', first, 60.0), ('a', first + HOUR, 3600.0)],
-        )
-        .await;
+        // Worker a has mined 600 work every 10 minutes since `first`, for a day and an hour.
+        let shares: Vec<(char, u64, f64)> =
+            (0..=150).map(|k| ('a', first + 600 * k, 600.0)).collect();
+        let store = written("windows", &shares).await;
         let handle: Handle = "a".repeat(16).parse().unwrap();
         let at = |now: u64| {
             let store = store.clone();
@@ -577,88 +601,115 @@ mod tests {
             }
         };
 
-        // Within the first period, nothing is written for the window yet.
-        let w = at(first + 30).await;
+        // Within the first period, nothing is written yet: no run, no hashrate.
+        assert_eq!(at(first + 30).await.hour, Rate::NONE);
+        // While the hour reaches back before the run, it covers the time since the run's second period.
         assert_eq!(
-            w.hour,
+            at(first + 600).await.hour,
             Rate {
                 hash_rate: 0.0,
                 estimating: true,
+                span_secs: 540,
                 shares: 0
             }
         );
-        // While the hour reaches back before the first row, its work is over the time since that row.
-        let w = at(first + HOUR - 1).await;
         assert_eq!(
-            w.hour,
+            at(first + 1200).await.hour,
             Rate {
-                hash_rate: 60.0 / (3600.0 - 60.0),
+                hash_rate: 600.0 / 1140.0,
                 estimating: true,
+                span_secs: 1140,
                 shares: 1
             }
         );
-        // An hour after the first row's start, the hour window starts on it: filled.
-        let w = at(first + HOUR).await;
-        assert_eq!(
-            w.hour,
-            Rate {
-                hash_rate: 60.0 / 3600.0,
-                estimating: false,
-                shares: 1
-            }
-        );
-        assert!(w.day.estimating);
-        // The hour's own row counts once its period has ended.
+        // Once the run started before the hour did, the hour is filled; the day is not yet.
         let w = at(first + HOUR + 60).await;
-        assert_eq!(w.hour.hash_rate, 3600.0 / 3600.0);
-        assert_eq!(
-            w.day,
-            Rate {
-                hash_rate: 3660.0 / 3660.0,
-                estimating: true,
-                shares: 2
-            }
-        );
-        let w = at(first + DAY).await;
-        assert_eq!(
-            w.day,
-            Rate {
-                hash_rate: 3660.0 / 86_400.0,
-                estimating: false,
-                shares: 2
-            }
-        );
         assert_eq!(
             w.hour,
             Rate {
-                hash_rate: 0.0,
+                hash_rate: 1.0,
                 estimating: false,
-                shares: 0
+                span_secs: 3600,
+                shares: 6
             }
         );
-        // A worker with no rows estimates zero.
-        let none: Handle = "c".repeat(16).parse().unwrap();
-        let w = store
-            .commit(move |t| windows(t, none, first, 60))
-            .await
-            .unwrap();
+        assert_eq!((w.day.estimating, w.day.span_secs), (true, 3600));
+        let w = at(first + DAY + 60).await;
         assert_eq!(
             w.day,
             Rate {
-                hash_rate: 0.0,
-                estimating: true,
-                shares: 0
+                hash_rate: 1.0,
+                estimating: false,
+                span_secs: 86_400,
+                shares: 144
             }
         );
+    }
+
+    #[tokio::test]
+    async fn a_device_back_after_a_pause_reads_its_rate_from_its_return() {
+        let first = 10 * DAY;
+        // Worker a mined 60 work a minute for 10 minutes, was away two hours, and has mined 120 a minute for
+        // five minutes since. Worker b mined 60 a minute for two hours with a five-minute pause after the first.
+        let mut shares: Vec<(char, u64, f64)> =
+            (0..10).map(|m| ('a', first + 60 * m, 60.0)).collect();
+        shares.extend((0..5).map(|m| ('a', first + 3 * HOUR + 60 * m, 120.0)));
+        shares.extend(
+            (0..120)
+                .filter(|m| !(60..65).contains(m))
+                .map(|m| ('b', first + 60 * m, 60.0)),
+        );
+        let store = written("returning", &shares).await;
+        let (a, b): (Handle, Handle) = (
+            "a".repeat(16).parse().unwrap(),
+            "b".repeat(16).parse().unwrap(),
+        );
+        let at = |handle: Handle, now: u64| {
+            let store = store.clone();
+            async move {
+                store
+                    .commit(move |t| windows(t, handle, now, 60))
+                    .await
+                    .unwrap()
+            }
+        };
+
+        // The day holds a's earlier 600 work too, but over the day it would read a few percent of its rate.
+        let back = Rate {
+            hash_rate: 2.0,
+            estimating: true,
+            span_secs: 240,
+            shares: 4,
+        };
+        let w = at(a, first + 3 * HOUR + 300).await;
+        assert_eq!((w.hour, w.day), (back, back));
+        // A pause shorter than a window does not split b's run: its hour is filled, the pause in it.
+        let w = at(b, first + 2 * HOUR).await;
+        assert_eq!(
+            w.hour,
+            Rate {
+                hash_rate: 55.0 * 60.0 / 3600.0,
+                estimating: false,
+                span_secs: 3600,
+                shares: 55
+            }
+        );
+        // Within a window and a period of a's last row, its run is current, the pause since in its span; past
+        // that, the run has ended, and a has no hashrate.
+        let last = first + 3 * HOUR + 240;
+        assert_eq!(at(a, last + 660).await.hour.span_secs, 240 - 60 + 660);
+        assert_eq!(at(a, last + 720).await.hour, Rate::NONE);
 
         let filled = Rate {
             hash_rate: 1.0,
             estimating: false,
+            span_secs: 600,
             shares: 1,
         };
         let part = Rate {
             hash_rate: 2.0,
             estimating: true,
+            span_secs: 300,
             shares: 2,
         };
         assert_eq!(
@@ -666,6 +717,7 @@ mod tests {
             Rate {
                 hash_rate: 3.0,
                 estimating: false,
+                span_secs: 600,
                 shares: 3
             }
         );
@@ -674,6 +726,7 @@ mod tests {
             Rate {
                 hash_rate: 4.0,
                 estimating: true,
+                span_secs: 300,
                 shares: 4
             }
         );

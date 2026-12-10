@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use crate::{
     mining::pool::PoolId,
     stratum::Transport,
-    telemetry::{MIN_SHARES, handle::Handle, without_own},
+    telemetry::{MIN_SHARES, WINDOW, handle::Handle, rollup::current_run, without_own},
 };
 
 /// A block found by a share, on its way to the node.
@@ -294,8 +294,11 @@ pub fn fill_bits(transaction: &Transaction, dir: &Path) -> rusqlite::Result<usiz
 /// pool's hashrate over the `span` seconds that end with the period of `period` seconds it was found in, as the
 /// best shares read a worker's hashrate then, and the accepted shares each rests on. The find's own share is
 /// left out, as one of the finder's shares of its period at their average work: a window read at a find always
-/// holds that share, which would read a share high. A figure the rollups hold no work for stays None, and is
-/// tried again at the next boundary.
+/// holds that share, which would read a share high. Each counts from the start of the finder's or the pool's
+/// run of mining then ([`current_run`]), as a live hashrate does: from the run's second period, since the first
+/// holds only part of one, so a device that finds a block three minutes after it starts reads its rate, not
+/// three tenths of it; one that finds it in its run's first period has no full period to tell, and no figure.
+/// A figure the rollups hold no work for stays None, and is tried again at the next boundary.
 pub fn fill_rates(
     transaction: &Transaction,
     boundary: u64,
@@ -311,19 +314,34 @@ pub fn fill_rates(
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    // The work and the accepted shares of the rows `filter` takes from the find's span, the first period's start
-    // ?2 to the find's own ?3, as (work, shares), or None where there is none.
-    let span_of = |filter: &str, key: &str, first: i64, own: i64| {
+    let reach = span + WINDOW.as_secs() + period;
+    // The work, the accepted shares, and the seconds of the rows `filter` takes with `key` as ?1, from the start
+    // of the find's span `first`, or of its run's second period if later, to its own period `own`, the find's
+    // share left out as one of `own_shares`; zero where the run began in the find's own period, and None where
+    // there is no row.
+    let rate = |filter: &str, key: &str, first: i64, own: i64, own_shares: (f64, u64)| {
+        let end = own + period as i64;
+        let run = current_run(transaction, filter, key, end as u64, reach, period)?;
+        let from = match run {
+            Some(run) if run as i64 > first => run as i64 + period as i64,
+            _ => first,
+        };
+        if from > own {
+            return Ok(Some((0.0, 0, 0)));
+        }
         transaction.query_row(
             &format!(
                 "SELECT sum(work), sum(accepted) FROM rollups \
                  WHERE {filter} AND start BETWEEN ?2 AND ?3"
             ),
-            params![key, first, own],
+            params![key, from, own],
             |row| {
                 let work: Option<f64> = row.get(0)?;
                 let shares: Option<i64> = row.get(1)?;
-                Ok(work.zip(shares.map(|shares| shares as u64)))
+                Ok(work.zip(shares).map(|(work, shares)| {
+                    let (work, shares) = without_own(work, shares as u64, own_shares);
+                    (work, shares, (end - from) as u64)
+                }))
             },
         )
     };
@@ -343,23 +361,21 @@ pub fn fill_rates(
                     params![handle, own],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
-                (
-                    span_of(finder, handle, first, own)?,
-                    (own_shares.0, own_shares.1 as u64),
-                )
+                let own_shares = (own_shares.0, own_shares.1 as u64);
+                (rate(finder, handle, first, own, own_shares)?, own_shares)
             }
             None => (None, (0.0, 0)),
         };
-        let pool_rate = span_of("pool = ?1", &pool, first, own)?;
+        let pool_rate = rate("pool = ?1", &pool, first, own, own_shares)?;
         for (rate, column) in [(finder_rate, "hash_rate"), (pool_rate, "pool_hash_rate")] {
-            if let Some((work, shares)) = rate {
-                let (work, shares) = without_own(work, shares, own_shares);
+            if let Some((work, shares, secs)) = rate {
+                let hash_rate = if secs == 0 { 0.0 } else { work / secs as f64 };
                 transaction.execute(
                     &format!(
                         "UPDATE blocks SET {column} = ?2, {column}_shares = ?3 \
                          WHERE hash = ?1 AND {column}_shares IS NULL"
                     ),
-                    params![hash, work / span as f64, shares as i64],
+                    params![hash, hash_rate, shares as i64],
                 )?;
             }
         }
@@ -695,12 +711,14 @@ mod tests {
                 insert(t, &sparse, 2980)?;
                 // Periods of 60 s: the first find's starts at 960, and its 600 s span at 420. The row at 360 is
                 // outside it, and the other worker's counts toward the pool alone. The second find's period
-                // starts at 2940, where the finder had 3 shares in its span.
+                // starts at 2940, where the finder had 3 shares in its span; the pool's run starts at 2640, after
+                // a pause, so its figure starts at 2700.
                 for (start, handle, accepted, work) in [
                     (360, "aaaaaaaaaaaaaaaa", 5, 9e9),
                     (420, "aaaaaaaaaaaaaaaa", 5, 7000.0),
                     (960, "aaaaaaaaaaaaaaaa", 6, 6000.0),
                     (900, "bbbbbbbbbbbbbbbb", 12, 6000.0),
+                    (2640, "bbbbbbbbbbbbbbbb", 1, 600.0),
                     (2700, "bbbbbbbbbbbbbbbb", 20, 11_800.0),
                     (2940, "aaaaaaaaaaaaaaaa", 3, 300.0),
                 ] {
@@ -741,10 +759,63 @@ mod tests {
             rates(1020).await,
             [(11, None, None), (10, Some(20.0), Some(30.0))]
         );
-        // The second finder's 2 other shares are too few to tell; its pool's, with the other worker's 20, are not.
+        // The second finder's 2 other shares are too few to tell; its pool's, with the other worker's 20, are not:
+        // 12,000 work over the 300 s from 2700.
         assert_eq!(
             rates(3060).await,
-            [(11, None, Some(20.0)), (10, Some(20.0), Some(30.0))]
+            [(11, None, Some(40.0)), (10, Some(20.0), Some(30.0))]
         );
+    }
+
+    #[tokio::test]
+    async fn counts_the_finders_hashrate_from_the_start_of_its_run() {
+        let store = store("runs");
+        let back = found(1, 10);
+        let early = FoundBlock {
+            handle: "cccccccccccccccc".parse().unwrap(),
+            ..found(2, 11)
+        };
+        store
+            .commit(move |t| {
+                // Periods of 60 s. Worker a mined until 2100, was away 15 minutes, and came back at 3000; it finds
+                // a block at 3200, in the period at 3180, whose 600 s span starts at 2640. Worker c starts in the
+                // period at 4980 and finds a block at 5010, in that same period.
+                insert(t, &back, 3200)?;
+                insert(t, &early, 5010)?;
+                for (start, handle, accepted, work) in [
+                    (2100, "aaaaaaaaaaaaaaaa", 11, 1100.0),
+                    (3000, "aaaaaaaaaaaaaaaa", 11, 1100.0),
+                    (3060, "aaaaaaaaaaaaaaaa", 11, 1100.0),
+                    (3120, "aaaaaaaaaaaaaaaa", 11, 1100.0),
+                    (3180, "aaaaaaaaaaaaaaaa", 11, 1100.0),
+                    (4980, "cccccccccccccccc", 12, 1200.0),
+                ] {
+                    t.execute(
+                        "INSERT INTO rollups (start, handle, pool, transport, accepted, work, stale, \
+                         duplicate, low_difficulty, bad_version, invalid, best) \
+                         VALUES (?1, ?2, 'solo', 'V1', ?3, ?4, 0, 0, 0, 0, 0, 1)",
+                        params![start, handle, accepted, work],
+                    )?;
+                }
+                fill_rates(t, 5040, 60, 600)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let rates = store
+            .commit(move |t| {
+                Ok(list(t, Finders::All, 2)?
+                    .into_iter()
+                    .map(|b| (b.height, b.hash_rate, b.pool_hash_rate))
+                    .collect::<Vec<_>>())
+            })
+            .await
+            .unwrap();
+        // a's run starts at 3000, so its figure starts at the run's second period: 3,300 work in 33 shares, less
+        // the find's share of 100, over the 180 s to its find's period's end, not over 600 s. Its pool's run is
+        // its own, so the pool's figure is the same. c's find came in its run's first period, and its pool's:
+        // no figure.
+        let back = (3300.0 - 100.0) / 180.0;
+        assert_eq!(rates, [(11, None, None), (10, Some(back), Some(back))]);
     }
 }

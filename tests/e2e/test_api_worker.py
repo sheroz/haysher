@@ -77,7 +77,7 @@ def test_every_field_of_a_solo_worker_and_its_nulls(pool, regtest_cluster):
     assert isinstance(live["connected_since_at"], int) and isinstance(live["first_seen_at"], int)
     assert set(live["hash_rate"]) == {"1m", "10m", "1h", "24h"}
     for rate in live["hash_rate"].values():
-        assert set(rate) == {"hash_rate", "estimating", "shares"}
+        assert set(rate) == {"hash_rate", "estimating", "span_secs", "shares"}
     assert live["window"] is None, "a solo worker has no window"
     assert live["solo"]["odds"] == {"unavailable": "no_hash_rate"}
     assert live["solo"]["finder_payout"] is False

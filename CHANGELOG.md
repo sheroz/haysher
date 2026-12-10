@@ -4,6 +4,8 @@
 
 ## [0.3.1] 2026-12-10
 
+* fix: hashrate windows and finder hashrates count from the device's current run, not over its time away.
+* feat: each hashrate window carries `span_secs`; the portal shows a filling window's figure with its span.
 * feat: the portal's new logo and favicon, the logo drawn in the accent colour.
 * fix: block and best-share hashrates leave out the finding share, and show "–" below 10 shares.
 * feat: each hashrate window carries `shares`; the portal shows "–" for a window below 10 shares.
