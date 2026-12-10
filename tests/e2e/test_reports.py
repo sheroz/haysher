@@ -85,8 +85,8 @@ def test_the_privacy_scan_covers_every_route_of_a_populated_pool(pool_factory, r
     assert scan.stdout.rstrip().endswith("no payout address leaked"), scan.stdout
     lines = scan.stdout.splitlines()
     fetched = lambda pattern: [line for line in lines if pattern in line]
-    assert len(fetched("GET /api/v1/fleets/")) == 2 * (1 + 1 + 3 + 1), "a resource, blocks, three series, a stream"
-    assert len(fetched("GET /api/v1/workers/")) == 6 * (1 + 1 + 3 + 1)
+    assert len(fetched("GET /api/v1/fleets/")) == 2 * (1 + 1 + 4 + 1), "a resource, blocks, four series, a stream"
+    assert len(fetched("GET /api/v1/workers/")) == 6 * (1 + 1 + 4 + 1)
     resources = fetched("GET /api/v1/fleets/") + fetched("GET /api/v1/workers/")
     assert all(line.endswith(": 200") or ": event " in line for line in resources), scan.stdout
     assert all(line.endswith(": 200") for line in fetched("/series?")), scan.stdout
