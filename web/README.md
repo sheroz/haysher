@@ -320,7 +320,10 @@ The pages call the pool's API in one of two ways:
 ## Rebranding
 
 Change `name` and `description` in `site.json`, the colour tokens in
-`src/brand.css`, and `src/logo.png`. To keep them out of `web/`, put them in
+`src/brand.css`, and the logo: `src/logo.svg`, a shape the header fills with
+the accent colour, so new colour tokens recolour it; `src/favicon.svg`, the tab
+icon, whose colours are its own; and `src/logo.png`, the icon for browsers
+without SVG ones. To keep them out of `web/`, put them in
 an overlay ([A Site Built on This One](#a-site-built-on-this-one)), which the
 pool's own portal takes too ([Served by the Pool](#served-by-the-pool)).
 

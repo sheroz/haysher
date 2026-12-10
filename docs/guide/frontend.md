@@ -109,8 +109,10 @@ The fleet, worker, and balance pages are kept out of search, so they get no cano
 Paths here are in `web/`.
 
 * **Rebrand:** change `name` and `description` in `site.json`, the colour tokens at the top of
-  `src/brand.css`, for the dark theme and the light one, and `src/logo.png`, or put them in a site of
-  your own (below), which the pool's `[portal] site` and `overlay` read too.
+  `src/brand.css`, for the dark theme and the light one, and the logo, or put them in a site of your
+  own (below), which the pool's `[portal] site` and `overlay` read too. The logo is `src/logo.svg`, a
+  shape the header fills with the accent colour, so new colour tokens recolour it; `src/favicon.svg`,
+  the tab icon, keeps its own colours; and `src/logo.png` is the icon for browsers without SVG ones.
 * **Wording and layout:** each page's HTML holds all its markup and text, and its module in
   `src/js/pages/` only reads the API and fills it in. An element names the value it shows with
   `data-bind`, `data-if`, and related attributes, which `src/js/bind.js` lists, so the text and

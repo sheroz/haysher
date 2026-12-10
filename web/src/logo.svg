@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none" color="#fb923c">
+
+  <!-- Outer Isometric Hexagon -->
+  <polygon
+    points="256,60 425.74,158 425.74,354 256,452 86.26,354 86.26,158"
+    stroke="currentColor"
+    stroke-width="24"
+    stroke-linejoin="miter"
+    fill="none"
+  />
+
+  <!-- Inner Cube Spokes -->
+  <line
+    x1="86.26"
+    y1="158"
+    x2="194"
+    y2="220.2"
+    stroke="currentColor"
+    stroke-width="24"
+    stroke-linecap="butt"
+  />
+  <line
+    x1="425.74"
+    y1="158"
+    x2="318"
+    y2="220.2"
+    stroke="currentColor"
+    stroke-width="24"
+    stroke-linecap="butt"
+  />
+  <line
+    x1="256"
+    y1="452"
+    x2="256"
+    y2="324"
+    stroke="currentColor"
+    stroke-width="24"
+    stroke-linecap="butt"
+  />
+
+  <!-- Stylized Isometric Hash (#) -->
+  <g fill="currentColor">
+    <!-- Left Vertical Bar -->
+    <polygon points="210,186.56 234,172.70 234,364.70 210,378.56" />
+    <!-- Right Vertical Bar -->
+    <polygon points="278,147.30 302,133.44 302,325.44 278,339.30" />
+    <!-- Upper Diagonal Crossbar -->
+    <polygon points="164,259.26 348,153.03 348,180.74 164,286.97" />
+    <!-- Lower Diagonal Crossbar -->
+    <polygon points="164,331.26 348,225.03 348,252.74 164,358.97" />
+  </g>
+</svg>
