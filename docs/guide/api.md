@@ -72,7 +72,9 @@ windows come as one object keyed by window; the portal shows `1m`, `10m`, and `1
 `1m` and `10m` come from in-memory telemetry and are current to the second. `1h` and `24h` come from the
 stored rollups, one per `[telemetry] rollup_secs` period (a minute in the shipped configs), and advance at
 the end of each period. A run's first period holds only the part after the device started, so while a run is
-younger than the window, these count from its second period.
+younger than the window, these count from its second period. After the pool restarts, telemetry starts afresh
+while a device's run goes on, so until telemetry's window has filled, `10m` comes from the rollups once they
+hold the whole of it: up to a period behind, and without the shares of the period the pool stopped in.
 
 ### 1.4 Figures that may be unavailable
 

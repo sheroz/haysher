@@ -276,21 +276,23 @@ impl Rate {
     }
 }
 
-/// A worker's hashrate over the last hour and day.
+/// A worker's hashrate over the last 10 minutes, hour, and day. The 10 minutes stand in for telemetry's while
+/// its window refills after the engine restarted: telemetry starts afresh then, and the rollups do not.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Windows {
+    pub ten_minutes: Rate,
     pub hour: Rate,
     pub day: Rate,
 }
 
 pub const HOUR: u64 = 3600;
 
-/// The worker's hashrate over the hour and the day that end on the last period boundary before Unix time
-/// `now`: the work of the window's rows, both transports summed, over the time they cover. A window counts from
-/// the start of the worker's current run ([`current_run`]): it is estimating while the run started after the
-/// window's start, and then starts at the run's second period, since the run's first row holds only the part
-/// of its period after the device started. A device that joined ten minutes ago, or came back after an hour
-/// away, reads its rate, not a sixth of it over the hour. A worker with no current run has no hashrate.
+/// The worker's hashrate over the 10 minutes, the hour, and the day that end on the last period boundary before
+/// Unix time `now`: the work of the window's rows, both transports summed, over the time they cover. A window
+/// counts from the start of the worker's current run ([`current_run`]): it is estimating while the run started
+/// after the window's start, and then starts at the run's second period, since the run's first row holds only
+/// the part of its period after the device started. A device that joined ten minutes ago, or came back after an
+/// hour away, reads its rate, not a sixth of it over the hour. A worker with no current run has no hashrate.
 pub fn windows(
     connection: &Connection,
     handle: Handle,
@@ -325,6 +327,7 @@ pub fn windows(
         })
     };
     Ok(Windows {
+        ten_minutes: rate(super::WINDOW.as_secs())?,
         hour: rate(HOUR)?,
         day: rate(DAY)?,
     })
@@ -714,6 +717,25 @@ mod tests {
 
         // Within the first period, nothing is written yet: no run, no hashrate.
         assert_eq!(at(first + 30).await.hour, Rate::NONE);
+        // The 10 minutes fill as the run's first 10 minutes end.
+        assert_eq!(
+            at(first + 300).await.ten_minutes,
+            Rate {
+                hash_rate: 0.0,
+                estimating: true,
+                span_secs: 240,
+                shares: 0
+            }
+        );
+        assert_eq!(
+            at(first + 600).await.ten_minutes,
+            Rate {
+                hash_rate: 1.0,
+                estimating: false,
+                span_secs: 600,
+                shares: 1
+            }
+        );
         // While the hour reaches back before the run, it covers the time since the run's second period.
         assert_eq!(
             at(first + 600).await.hour,

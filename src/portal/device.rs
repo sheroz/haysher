@@ -100,9 +100,14 @@ impl Device {
             .map_or(history, |live| live.best_share.max(history))
     }
 
-    /// The hashrate over the last 10 minutes, from telemetry.
+    /// The hashrate over the last 10 minutes, from telemetry. After the engine restarted, telemetry fills its
+    /// window afresh while the device's stored run goes on, so until it has filled, the rollups' 10 minutes stand
+    /// in once they have: up to a period older, and without the shares of the period the engine stopped in.
     pub fn rate(&self) -> Rate {
         match &self.live {
+            Some(live) if live.estimating && !self.windows.ten_minutes.estimating => {
+                self.windows.ten_minutes
+            }
             Some(live) => Rate {
                 hash_rate: live.hash_rate,
                 estimating: live.estimating,
@@ -290,8 +295,8 @@ impl Solo {
     }
 }
 
-/// The four windows of a device's hashrate: from telemetry over 1 and 10 minutes, and from the rollups over
-/// the hour and the day.
+/// The four windows of a device's hashrate: from telemetry over 1 and 10 minutes, the rollups standing in for the
+/// 10 minutes after a restart ([`Device::rate`]), and from the rollups over the hour and the day.
 pub fn rates(device: &Device) -> Rates {
     Rates {
         minute: device.minute_rate(),
@@ -450,6 +455,57 @@ mod tests {
             counts(&reader, &restarted, handle).await,
             (5, 1),
             "after a restart"
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_the_stored_ten_minutes_while_telemetry_refills_after_a_restart() {
+        let (store, reader) = database("restart");
+        let (a, b): (Handle, Handle) = (
+            "a".repeat(16).parse().unwrap(),
+            "b".repeat(16).parse().unwrap(),
+        );
+        // Device a has mined 60 work a minute for 20 minutes, the minute in progress included, so the last 10
+        // whole minutes hold 10 rows whichever minute the read falls in.
+        let now = unix(SystemTime::now());
+        let minute = now - now % 60;
+        store
+            .commit(move |t| {
+                for m in 0..=20 {
+                    t.execute(
+                        "INSERT INTO rollups VALUES (?1, ?2, 'solo', 'V1', 1, 60.0, 0, 0, 0, 0, 0, 1.0)",
+                        rusqlite::params![(minute - 60 * m) as i64, a.to_string()],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        // The engine restarted: telemetry holds a's share since, and b's, a device that has only now started.
+        let telemetry = Telemetry::new(60);
+        let _links = [a, b].map(|handle| {
+            let link = telemetry.connect(handle, id("solo"), Transport::V1);
+            link.accepted(60.0, 1.0, None);
+            link
+        });
+        let read = devices(&reader, &telemetry, 60, vec![a, b]).await.unwrap();
+        let (a, b) = (&read[0], &read[1]);
+
+        assert!(a.live.as_ref().unwrap().estimating, "telemetry refills");
+        assert_eq!(
+            a.rate(),
+            Rate {
+                hash_rate: 1.0,
+                estimating: false,
+                span_secs: 600,
+                shares: 10
+            },
+            "the stored 10 minutes stand in"
+        );
+        assert_eq!(
+            (b.rate().estimating, b.rate().shares),
+            (true, 1),
+            "no stored run that long, so telemetry's"
         );
     }
 }
