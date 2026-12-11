@@ -72,6 +72,14 @@ fn protected_worker(name: &str) -> bool {
     .is_match(name)
 }
 
+/// The part of `worker` a signature writes when its pool writes names: the name cut to
+/// [`MAX_WORKER_NAME_LEN`] bytes, or None for no name or a name matching a shipped pool tag.
+pub fn written_name(worker: &str) -> Option<&str> {
+    // Worker names are ASCII (username::parse), so any byte is a character boundary.
+    let name = &worker[..worker.len().min(MAX_WORKER_NAME_LEN)];
+    (!name.is_empty() && !protected_worker(name)).then_some(name)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoinbaseParts {
     /// The coinbase serialized without witness, up to the extranonce.
@@ -196,15 +204,10 @@ impl Signature {
     /// name is not written or it has none, else `<tag>Mined by <worker>/` with the name cut to
     /// [`MAX_WORKER_NAME_LEN`] bytes.
     pub fn text(&self, worker: &str, asked: bool) -> String {
-        if !self.writes(asked) || worker.is_empty() {
-            return self.tag.clone();
+        match written_name(worker) {
+            Some(name) if self.writes(asked) => format!("{}{MINED_BY}{name}/", self.tag),
+            _ => self.tag.clone(),
         }
-        // Worker names are ASCII (username::parse), so any byte is a character boundary.
-        let name = &worker[..worker.len().min(MAX_WORKER_NAME_LEN)];
-        if protected_worker(name) {
-            return self.tag.clone();
-        }
-        format!("{}{MINED_BY}{name}/", self.tag)
     }
 }
 
@@ -1363,6 +1366,7 @@ mod tests {
 mod script_budget_tests {
     use super::{
         EXTRANONCE_LEN, MAX_TAG_LEN, Signature, build, max_script_sig_len, protected_worker,
+        written_name,
     };
     use bitcoin::{Amount, ScriptBuf, TxOut};
 
@@ -1399,6 +1403,11 @@ mod script_budget_tests {
         assert!(protected_worker("btccom"));
         assert!(protected_worker("BTCcom"));
         assert!(!protected_worker("garage-rig-01"));
+        // The API's name_written follows the same rule as the signature.
+        assert_eq!(written_name("garage-rig-01"), Some("garage-rig-01"));
+        assert_eq!(written_name("BTCcom"), None);
+        assert_eq!(written_name(""), None);
+        assert_eq!(written_name(&"a".repeat(40)), Some("a".repeat(32).as_str()));
         let signature = Signature {
             tag: "/example/".into(),
             worker_names: true,

@@ -149,13 +149,16 @@ export function ago(at) {
   return `${Math.floor(s / DAY)} days ago`;
 }
 
-// A span of seconds in its two largest units: 45 s, 12 min 5 s, 3 h 12 min, 4 d 6 h.
+// Two units of a span, the smaller left out at 0: "12 min 5 s", "12 min".
+const pair = (big, bigUnit, small, smallUnit) => (small ? `${big} ${bigUnit} ${small} ${smallUnit}` : `${big} ${bigUnit}`);
+
+// A span of seconds in its two largest units: 45 s, 12 min 5 s, 1 min, 3 h 12 min, 4 d 6 h, 1 d.
 export function span(seconds) {
   const [days, hours, minutes] = [Math.floor(seconds / DAY), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60];
   if (seconds < 60) return `${seconds} s`;
-  if (seconds < 3600) return `${minutes} min ${seconds % 60} s`;
-  if (seconds < DAY) return `${hours} h ${minutes} min`;
-  return `${days} d ${hours} h`;
+  if (seconds < 3600) return pair(minutes, "min", seconds % 60, "s");
+  if (seconds < DAY) return pair(hours, "h", minutes, "min");
+  return pair(days, "d", hours, "h");
 }
 
 // The time since Unix time `at`: 3 h 12 min.
@@ -185,7 +188,7 @@ export const shortHash = (hash) => `${hash.slice(0, 8)}…${hash.slice(-8)}`;
 
 // Why a figure is missing (API reference section 1.4).
 const WHY = {
-  no_template: "no template from the node",
+  no_template: "no work from the node",
   no_hash_rate: "no hashrate yet",
   no_shares: "no shares in the window yet",
 };
@@ -203,6 +206,9 @@ export const refusal = (reason) => REFUSAL[reason] || reason;
 
 // A device's status: "offline, last seen 3 h ago" from `last_seen_at`.
 export const status = (status, lastSeenAt) => (status === "offline" ? `offline, last seen ${ago(lastSeenAt)}` : status);
+
+// The network the pool mines, as the portal names it: mainnet for the API's "main", regtest as it is.
+export const network = (name) => (name === "main" ? "mainnet" : name);
 
 // A block's status code as it reads.
 export const blockStatus = (code) => (code === "confirmed_immature" ? "confirmed, immature" : code);

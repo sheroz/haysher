@@ -39,16 +39,17 @@ in `web/src/js/pages/` reads the API and fills the page in the browser. One app 
 pool's own portal and any static host, and the API is the only contract between them.
 
 [site.rs](../../../src/portal/site.rs) embeds `web/src/` in the binary with `rust_embed`. `Site::build`
-assembles it once, before any listener opens, so a site that cannot be built stops the pool before a
-miner connects. A request never touches the filesystem. Assembly follows [build.py](../../../web/build.py)
-rule for rule:
+assembles it once, before the Stratum and portal listeners open, so a site that cannot be built stops the pool
+before a miner connects. A request never touches the filesystem. Assembly follows
+[build.py](../../../web/build.py) rule for rule:
 
 * `<!--#include NAME -->` takes `partials/NAME`, expanded up to five passes so a partial may include
   another. The line break after an empty partial goes with it, so an unused hook leaves no blank line.
-* `{{name}}`, `{{title}}`, `{{description}}`, and `{{connect_src}}` are filled from `site.json`,
-  HTML-escaped. A key with no value is an error, not an empty string.
+* `{{name}}`, `{{title}}`, and `{{description}}` are filled from `site.json`, HTML-escaped, and
+  `{{connect_src}}` is `'self'`, to which `build.py` adds the site's `api`. A key with no value is an error,
+  not an empty string.
 * A page gets a canonical link when `site.json` names an `origin`, except the 404 page and any page that
-  carries `noindex`: the fleet and worker pages, which are personal to one miner.
+  carries `noindex`: the fleet, worker, and balance pages, which are personal to one miner.
 * `partials/` is not served, and `config.js` is written with an empty `API`, the site's own origin.
 
 The site's values come from `[portal] site`, or the `site.json` compiled in, and `[portal] overlay` lays a
@@ -80,7 +81,7 @@ follows its stream never sees the two disagree.
 | Fleet ([fleet.rs](../../../src/portal/fleet.rs)) | `FleetResource`, with `FleetLive` flattened in | `fleet`: `FleetLive` |
 | Worker ([worker.rs](../../../src/portal/worker.rs)) | `Worker`, with its `Live` | `live`: `Live` and `outage` |
 | Blocks ([blocks.rs](../../../src/portal/blocks.rs)) | `Block`, for the pool's, a worker's, and a fleet's list | none |
-| Group ([group.rs](../../../src/portal/group.rs)) | `GroupTotals`, for the overview card and the endpoint | none |
+| Group ([group.rs](../../../src/portal/group.rs)) | `GroupTotals`, for the stats page's Round and Regions cards and the endpoint | none |
 
 The resource adds only what a stream must not carry or need not repeat: a fleet's handle, address,
 privacy flag, and its ranks on the stats lists; a worker's handle, pool, miner type, and finder terms.
@@ -96,18 +97,19 @@ telemetry holds it, and what the rollups, fleets, and blocks tables record. A de
 holds shows as offline with its stored best share and last share. Counts are the store's totals plus the
 shares telemetry has not written yet, so a share is counted once through writes, disconnects, and
 restarts. Hashrates are never blended across the two: 1 and 10 minutes come from telemetry, 1 hour and
-24 hours from the rollups. The one exception is a restart: telemetry then refills its 10 minutes while a
-device's stored run goes on, so until it has, the rollups' 10 minutes stand in once they hold the whole
-window (`Device::rate`).
+24 hours from the rollups. The one exception is a restart. Telemetry's 10-minute window then starts
+empty, while the device's stored run carries on. Until telemetry's window has filled, the rollups'
+10-minute figure is shown instead, as long as the rollups already cover the whole 10 minutes
+(`Device::rate`).
 
-[figures.rs](../../../src/portal/figures.rs) gives a solo device's odds: the chance of a block over a day,
-a month, and a year, and the median and average waits, from its hashrate against the current network
-difficulty: the 24-hour rate once a day has filled, until then the longest filled window, or the 10-minute
-estimate (`device::odds_rate`). `Solo` carries them in any pool that can pay a finder, with `finder_payout`
-set where the finder gets only part of the reward. [window.rs](../../../src/portal/window.rs) gives a
-device's or a fleet's part of its pool's current PPLNS window, and the estimate a block found now would
-credit it. It walks the window at the current template's difficulty and keeps each pool's walk for 5
-seconds, so pages and streams do not walk the share journal on every read.
+[figures.rs](../../../src/portal/figures.rs) gives a solo device's odds: the chance of a block over a day, a
+month, and a year, and the median and average waits, from its hashrate against the current network difficulty:
+the longest complete window of the hour, the last 10 minutes, and the last minute (`device::odds_rate`). A
+device's first minute has no odds. `Solo` carries them in any pool that can pay a finder, with `finder_payout`
+set where the finder gets only part of the reward. [window.rs](../../../src/portal/window.rs) gives a device's
+or a fleet's part of its pool's current PPLNS window, and the estimate a block found now would credit it. It
+walks the window at the current template's difficulty and keeps each pool's walk for 5 seconds, so pages
+and streams do not walk the share journal on every read.
 
 Pools are always listed the same way (`Portal::ordered`): the configured ones in config order, then any no
 longer configured, by id, so stored rows of a removed pool still show.
@@ -163,8 +165,8 @@ since the API uses no cookies. It exposes `Retry-After`, so a page on another or
 delay, and a response to an unlisted origin gets no CORS header at all.
 
 `api::json` sets `Cache-Control` per response: `no-cache` for public figures (`Cache::Public`), and
-`no-store` (`Cache::Private`) for anything with an address, a balance, or the pool's health, and for
-every error.
+`no-store` (`Cache::Private`) for anything with an address, a balance, or the pool's health, for the
+worker resource, and for every error.
 
 ## Privacy Rules
 
@@ -182,7 +184,9 @@ The portal names miners only by opaque handles, and the code keeps these rules:
 * The balance view takes its token as `Authorization: Bearer`, never in a URL, and names no address. The
   store keeps only the token's SHA-256.
 * The stats lists show a fleet by its address's first 6 and last 4 characters, and nothing for a private
-  fleet: no whole address, worker name, handle, or link.
+  fleet: no whole address, worker name, handle, or link. Block lists show the finder's address shortened the
+  same way, for an open fleet and a block that paid it. Both show it only when `[portal] public_addresses` is
+  on (the default).
 * Errors never echo the username, password, token, or address they were given. Nothing in the portal logs
   a request, so no lookup body or token reaches a log.
 * The health check never carries error text, which can name internal hosts, ports, and paths, and with
@@ -193,12 +197,12 @@ The portal names miners only by opaque handles, and the code keeps these rules:
 
 | Page | API it reads | Built in |
 | --- | --- | --- |
-| `/` overview | `/pool` every 30 s, `/group`, `/lookup` | [pool.rs](../../../src/portal/pool.rs), [group.rs](../../../src/portal/group.rs), [lookup.rs](../../../src/portal/lookup.rs) |
+| `/` overview | `/pool` once, `/lookup` | [pool.rs](../../../src/portal/pool.rs), [lookup.rs](../../../src/portal/lookup.rs) |
 | `/fleet.html#<handle>` | `/fleets/{fleet}`, its `events`, `series`, and `blocks`; `/lookup` to add a fleet | [fleet.rs](../../../src/portal/fleet.rs), [lookup.rs](../../../src/portal/lookup.rs) |
 | `/fleet.html`, two or more fleets saved | `/fleets/{fleet}` for each saved fleet every 30 s, with no stream; `/lookup` to add a fleet | [fleet.rs](../../../src/portal/fleet.rs), [lookup.rs](../../../src/portal/lookup.rs) |
 | `/worker.html#<handle>` | `/workers/{handle}`, its `events`, `series`, and `blocks` | [worker.rs](../../../src/portal/worker.rs) |
-| `/stats.html` | `/stats` every 30 s | [stats.rs](../../../src/portal/stats.rs) |
-| `/blocks.html` | `/blocks`, again when the tip moves | [blocks.rs](../../../src/portal/blocks.rs) |
+| `/stats.html` | `/group/stats` (or `/stats` without a group), `/pool`, and `/group`, every 30 s | [stats.rs](../../../src/portal/stats.rs), [group.rs](../../../src/portal/group.rs) |
+| `/blocks.html` | `/group/blocks` (or `/blocks` without a group), again when the tip moves and every 10 minutes | [blocks.rs](../../../src/portal/blocks.rs), [group.rs](../../../src/portal/group.rs) |
 | `/block.html#<hash>` | `/blocks/{hash}`, again when the tip moves | [block.rs](../../../src/portal/block.rs) |
 | `/balance.html` | `/balance`, with a token | [balance.rs](../../../src/portal/balance.rs) |
 
@@ -209,9 +213,9 @@ reads it again when the tip height changes.
 finder part, fees, PPLNS window policy and current size, and live hashrate and device count, the global
 fees, the share difficulty's floor and ceiling, the payout terms and standing, blocks found, and the round's
 best share. Each pool's Stratum URLs come with their host and ports apart, for a miner that asks for them in
-fields of their own. The Stratum URLs name
-`[public] host`, or a `stratum.` host under a configured domain the request's `Host` falls in, or that
-`Host` itself. The SV2 URL carries the authority key, and an announced rotation adds the next key and its
+fields of their own. The Stratum URLs name `[public] host`, or a `stratum.` host (`solo.` for a solo pool
+under `[public] solo_prefix`) under a configured domain the request's `Host` falls in, or that `Host`
+itself. The SV2 URL carries the authority key, and an announced rotation adds the next key and its
 day. The overview shows the key's card only where a pool serves Stratum V2.
 
 **Fleet.** Every device seen in the last `keep_offline_days`, by 10-minute hashrate, with a summary per
@@ -234,7 +238,8 @@ count folded into "Other". Each list's length comes from `[stats]`.
 
 **Blocks.** Newest first, at most 200 (`?limit=` from 1 to 200), each with its pool, transport, finder
 handle, miner type, status, what it paid the finder and the pool wallet, what its window was allocated,
-and blocks until its coinbase matures.
+blocks until its coinbase matures, the finder's hashrate over the 10 minutes up to the find, the difficulty
+its hash reached and the network difficulty, and the finder's shortened address where shown.
 
 **Balance.** Pending, available, reserved, and paid satoshis per pool, for the address the token opens.
 
@@ -250,7 +255,7 @@ database's licence asks for.
 
 ## The Group
 
-Instances can form a group whose overview shows combined figures. [group.rs](../../../src/group.rs)
+Instances can form a group whose stats page shows combined figures. [group.rs](../../../src/group.rs)
 polls each member's public `GET /api/v1/pool` every refresh and adds up its pools' hashrate and devices
 and its blocks found. It reads only a member's own figures, never its group's, so no figure counts twice.
 A good answer counts for three refreshes, so one missed poll changes nothing. Each fetch has a 5-second

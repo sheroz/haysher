@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+* feat: `GET /api/v1/pool` gives `public_addresses`, and the stats page reads "address hidden" where it is off.
+* fix: a known API path called with the wrong method answers a JSON 405, `method_not_allowed`.
+* docs: the guide is checked against the code: the odds window, vardiff, caching, units, CORS, and `solo_prefix`.
+* fix: the portal's footer says "mainnet", and a duration drops a zero last unit, such as "1 min".
+* fix: a newer database's error says to restore a snapshot or run the newer binary, never to delete it.
+* fix: deploy.sh's rollback copies and renames, so the running binary cannot block it.
+* docs: the security page says what the log records, the peer and payout addresses, and every table holding addresses.
+* fix: the outage notice says the pool gets no work from its node, not that it cannot reach it.
 * feat: the overview's lookup shows before the pool answers, and a site's `partials/connect.html` follows it.
 * fix: the overview keeps the username lookup first once a fleet is saved.
 * feat: the overview's setup, miner settings, and authority key cards are partials a site may replace.

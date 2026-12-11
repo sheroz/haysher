@@ -33,7 +33,7 @@ pub const SYNC_AFTER: Duration = Duration::from_millis(500);
 
 /// Numbered migrations, applied in order against PRAGMA user_version. The first is the whole schema as of
 /// 0.2.0; a schema change adds the next one and never changes the SQL of one a release has shipped, so every
-/// database reaches the same shape. Since mainnet payouts opened the database holds real balances and is never deleted.
+/// database reaches the same shape. The database can hold real balances, so an upgrade never deletes it.
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_schema.sql"),
     include_str!("migrations/0002_block_rates.sql"),
@@ -57,8 +57,8 @@ pub enum StoreError {
         source: rusqlite::Error,
     },
     #[error(
-        "database {} is at version {found}, above this binary's {known}: it was written by a newer binary, or \
-         predates the squashed schema, in which case delete it, keeping handle.key beside it",
+        "database {} is at version {found}, above this binary's {known}: it was written by a newer binary, so \
+         restore a snapshot or run the newer binary",
         path.display()
     )]
     Newer {
@@ -840,6 +840,6 @@ mod tests {
             refused.as_ref().err()
         );
         let message = refused.err().unwrap().to_string();
-        assert!(message.contains("handle.key"), "{message}");
+        assert!(message.contains("restore a snapshot"), "{message}");
     }
 }

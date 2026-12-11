@@ -66,6 +66,8 @@ const view = (stats, group, pool, totals, name) => ({
   pool,
   totals,
   totals_label: pool.pools.length === 1 ? pool.pools[0].name : "All pools",
+  // Without public addresses, a row without one is an open fleet's too, not only a private one's.
+  addresses_hidden: !pool.public_addresses,
   regions: group && stats.rounds.some((round) => round.instance.label),
   members: totals && totals.members ? titled(totals.members) : null,
   // This instance's round: the group's rounds list it first.

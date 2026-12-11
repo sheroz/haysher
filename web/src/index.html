@@ -47,9 +47,9 @@
       <dd>Credited pending when the block is found, and available once it has <span data-bind="accounting.available_after_confirmations"></span> confirmations.</dd>
       <div data-if="payouts">
         <dt>Threshold</dt>
-        <dd><span data-bind="payouts.threshold_sats" data-format="btc"></span> BTC, an address's balances in every pool together; a smaller balance carries forward and never expires.</dd>
+        <dd><span data-bind="payouts.threshold_sats" data-format="btc"></span> BTC: an address is paid once its available balances in all pools add up to this; a smaller balance carries forward and never expires.</dd>
         <dt>Schedule</dt>
-        <dd>A batch every <span data-bind="payouts.interval_secs" data-format="span"></span>, one on-chain transaction paying each address its whole balance, its fee from the operator's reserve.</dd>
+        <dd>A batch every <span data-bind="payouts.interval_secs" data-format="span"></span>, one on-chain transaction paying each address its whole balance; the operator pays its network fee.</dd>
         <dt>Last payout</dt>
         <dd data-if="payouts.last">Batch <span data-bind="payouts.last.batch"></span>, <span data-bind="payouts.last.state"></span>: <span data-bind="payouts.last.paid_sats" data-format="btc"></span> BTC to <span data-bind="payouts.last.payees"></span> <span data-if="payouts.last.payees=1">address</span><span data-if="!payouts.last.payees=1">addresses</span>, fee <span data-bind="payouts.last.fee_sats" data-format="btc"></span> BTC<span data-if="payouts.last.reserved_at">, reserved <span data-bind="payouts.last.reserved_at" data-format="ago"></span></span></dd>
         <dd data-if="!payouts.last">None yet</dd>

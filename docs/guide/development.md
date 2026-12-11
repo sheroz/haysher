@@ -33,7 +33,8 @@ cargo build --release --locked
 ```
 
 The binary is `target/release/haysher`. Its version names the commit it is built from, as
-`0.2.0+1a2b3c4d`, and ends in `-dirty` when the tree has uncommitted changes ([build.rs](../../build.rs)).
+`0.2.0+1a2b3c4d`, and ends in `-dirty` when its sources (`src/`, `web/src/`, `web/site.json`, `Cargo.toml`,
+`Cargo.lock`, `build.rs`) differ from that commit ([build.rs](../../build.rs)).
 The workspace also holds [sv2-testclient/](../../sv2-testclient/), the end-to-end suite's Stratum V2 client;
 `--workspace` builds it too.
 
@@ -138,9 +139,13 @@ CI runs all of these but the end-to-end suite on every pull request; run them al
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo deny check
 npx markdownlint-cli2@0.23.2 "**/*.md"
+python3 tests/references.py
 tests/e2e/run.sh
 ```
+
+`cargo deny check` needs cargo-deny: `cargo install --locked cargo-deny`.
 
 ## Where Things Live
 
@@ -166,10 +171,12 @@ tests/e2e/run.sh
   [site.rs](../../src/portal/site.rs) assemble pages by the same rules, and a test checks every file the
   binary serves against `build.py`'s output byte for byte, so a change to one is a change to the other.
 * **The guide follows the code.** A change to a setting, an endpoint, a Stratum option, or a component
-  updates its page of this guide in the same change.
-* **The changelog.** A change a user or an operator can see gets an entry at the top of
-  [CHANGELOG.md](../../CHANGELOG.md), under an `## Unreleased` heading, which the first change after a
-  release adds.
+  updates its page of this guide in the same change. A new page goes into the list in the guide's
+  [README](README.md), which sets its place in the website's sidebar; an architecture page goes into
+  [architecture/README.md](architecture/README.md)'s list instead.
+* **The changelog.** A change a user or an operator can see gets an entry in
+  [CHANGELOG.md](../../CHANGELOG.md), under `## Unreleased` at the top; the first change after a release adds
+  that heading.
 * **The database.** A schema change adds the next numbered file to
   [migrations/](../../src/store/migrations/) and to `MIGRATIONS` in [store/mod.rs](../../src/store/mod.rs).
   It never changes the SQL of a migration a release has shipped, since databases already at that version

@@ -16,9 +16,9 @@ deployment; [Operations](../operations.md) covers running a pool safely.
 | The payout wallet's passphrase | Never on the host | The pool outputs the payout wallet can spend |
 | Balance tokens | Shown once; only their SHA-256 is stored | One address's balance view |
 
-[secret.rs](../../../src/secret.rs) keeps the two key files: each is made on first run with mode 0600,
-created only if absent so a key is never overwritten, and refused at startup when group or others can read it
-or it does not parse. [config.rs](../../../src/config.rs) refuses an RPC password file that anyone but its
+[secret.rs](../../../src/secret.rs) keeps the key files: each is made on first run with mode 0600, created
+only if absent so a key is never overwritten, and refused at startup when group or others have any access to
+it, or it does not parse. [config.rs](../../../src/config.rs) refuses an RPC password file that anyone but its
 owner can read, and the cookie and the password file are read again on every call, so neither is cached
 beyond its use.
 
@@ -49,7 +49,7 @@ lies, so every node should be one the operator runs and controls.
 | Stratum V1 | Plain TCP, line-delimited JSON | No authentication or encryption: a username names where the reward goes, and the password carries only the fleet secret and difficulty hints |
 | Stratum V2 | Noise NX, then encrypted frames | Each connection gets a fresh static key and a certificate signed by the authority key, which miners pin ([Stratum](stratum.md#the-authority-key)) |
 | Portal and API | Plain HTTP | TLS, where wanted, is a reverse proxy's in front |
-| Metrics | Plain HTTP | Loopback by default, `[metrics] bind` |
+| Metrics | Plain HTTP | `[metrics] bind`, which has no default; keep it on loopback |
 | To the nodes | JSON-RPC over HTTP, ZMQ over TCP | Neither is encrypted: keep nodes on the same host or a private network |
 
 Because V1 carries the fleet secret in the clear, a private fleet's secret is only as private as the path
@@ -57,7 +57,7 @@ between the miner and the pool; V2 encrypts it.
 
 ## Privacy
 
-The portal and the logs name miners by opaque handles, and the code keeps these rules
+The portal names miners by opaque handles, and the code keeps these rules
 ([Telemetry](telemetry.md#handles), [Portal](portal.md#privacy-rules)):
 
 * A handle is an HMAC of the address, or of the address and worker, under `handle.key`, so an address cannot
@@ -65,17 +65,22 @@ The portal and the logs name miners by opaque handles, and the code keeps these 
 * A private fleet keys on the address and the fleet secret together; the secret is used for the handles alone
   and kept nowhere.
 * No URL carries an address, worker name, password, or token. Only the fleet resource carries the payout
-  address, so its owner can check it; no stream, list, or worker resource does. The stats lists show a
-  shortened address, and none for a private fleet.
+  address, so its owner can check it; no stream, list, or worker resource does. The stats and blocks lists
+  show an open fleet's address shortened to its first 6 and last 4 characters (a blocks list only for a block
+  that paid it), none for a private fleet, and none at all with `[portal] public_addresses = false`.
 * Nothing logs a portal request, and errors never echo a username, password, token, or address. A V1
   session never logs the raw `mining.authorize` line, nor a V2 session a channel's raw user identity; a
   refused username is logged with its secret blanked.
 * No metric has a per-worker label.
-* With `[geo]`, a connection's country is looked up once; the peer address is kept nowhere.
+* With `[geo]`, a connection's country is looked up once, and the database stores no peer address.
+
+The log is not anonymous. At the default `info` level it records each connection's peer address, and a
+worker's payout address when it authorizes over V1 or opens a channel over V2.
 
 What the pool does store about miners is in the database: payout addresses in the journal, allocations,
-ledger, and fleets tables, and the hashes of balance tokens. The database's snapshots hold the same, so they
-need the same care as the database ([Storage](storage.md)).
+ledger, fleets, and tokens tables, and in the payout transactions of the batches table, and the hashes of
+balance tokens. The database's snapshots hold the same, so they need the same care as the database
+([Storage](storage.md)), and so does the log.
 
 ## Hostile Input
 
@@ -87,12 +92,12 @@ need the same care as the database ([Storage](storage.md)).
 * **The pages.** Every page carries a Content-Security-Policy that allows no inline script or style,
   `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, and `nosniff`, and the app sets text, never
   markup, from what the API returns ([Portal](portal.md#the-binary-renders-no-page)).
-* **The database.** Every table is `STRICT` and checks its columns' forms, so a malformed pool id, handle,
-  or address cannot be stored ([Storage](storage.md#the-schema)).
+* **The database.** Every table is `STRICT` and checks its columns' forms, so a malformed pool id or address
+  cannot be stored, nor a malformed handle outside the `blocks` table ([Storage](storage.md#the-schema)).
 
-Without `[public] host`, the overview's Stratum URLs name the host the request named. A page shows that host
-only to the client that sent it, but behind a shared cache set `[public] host`, so every visitor sees the
-same URLs.
+Without `[public] host`, the overview's Stratum URLs use the host the request's `Host` header names, so each
+client sees only the host it sent. Behind a shared cache, one client's host could be served to everyone, so
+set `[public] host` there.
 
 ## Money
 
@@ -103,7 +108,8 @@ The accounting keeps its own invariants, each enforced in code ([Accounting](acc
 * A payout batch is signed once, stored before it is sent, and only ever resent as the same bytes.
 * Miners are paid in full; fees come from the operator's reserve, which cannot be credited beyond what the
   wallet holds over what miners are owed.
-* At startup the books are reconciled against the wallet and the chain, and any mismatch halts payouts.
+* With `[payouts]`, at every start the books are reconciled against the wallet and the chain, and any
+  mismatch halts payouts.
 
 ## Reporting a Vulnerability
 

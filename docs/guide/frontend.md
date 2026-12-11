@@ -18,6 +18,7 @@ API in the browser, so the pages need JavaScript.
 | `/worker.html#<handle>` | One device, live, with its odds or window share, its chart, and its blocks |
 | `/stats.html` | The round: hashrate, connected workers and fleets, best share, and blocks found, the group's totals when the pool is in a group, with the chain, the round's start, and how many of the group's instances report; the top hashrates, the best shares this round and over the last 24 hours with the hashrate of the worker that reached each, miner types, and countries with a country database; in a group, every instance's together, each row with its region while the group names its instances, and a Regions card with each region's hashrate, connected workers, blocks found, and round start, which the Round card then leaves to it |
 | `/blocks.html` | The pool's blocks, each with its finder, by its address shortened where the pool shows addresses, its hashrate at the find, and the hash and network difficulty; in a group, every instance's, each with its region while the group names its instances |
+| `/block.html#<hash>` | One block the pool found, linked from each blocks table's hash: the node's answer, its confirmations, its header, and its coinbase's text and outputs, each named by role; for a block whose record has expired, a note that says so |
 | `/balance.html` | A miner's balances, opened with a token the operator issues; linked from the header only where the pool has payout terms, and kept out of search |
 
 A fleet or worker handle travels in the fragment, after the `#`, which a browser never sends to the
@@ -35,6 +36,8 @@ remembers the choice.
 * `keep_offline_days`: the days an offline device stays on its fleet page, 7 by default.
 * `trusted_proxy`: behind a reverse proxy, its address, the only peer whose `X-Forwarded-For` names
   the client. Without it, a proxy's viewers would share the proxy's limits.
+* `public_addresses`: whether the stats and blocks pages show each open fleet by its shortened address,
+  true by default; a fleet's own page shows its address either way.
 * `site` and `overlay`: the portal's brand (below).
 
 ### Its Brand
@@ -80,8 +83,9 @@ python3 web/serve.py --api http://localhost:8080
 ```
 
 and open `http://localhost:8000`. `--api` takes the pool's origin, such as one on the LAN. The
-server needs only Python 3, and assembles each page on every request, so an edit shows on reload,
-where the pool's own portal reads `web/src/` only when it starts. `--port` changes its port.
+server needs only Python 3, and assembles each page on every request, so an edit shows on reload.
+`--port` changes its port. The pool's own portal serves `web/src/` as its binary was built, so a
+change there takes a rebuild.
 
 ### Build It
 

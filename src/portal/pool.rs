@@ -56,6 +56,9 @@ pub struct Overview {
     /// The key it changes to, and when; None unless a rotation is announced.
     pub next_authority_key: Option<NextAuthorityKey>,
     pub share_difficulty: ShareDifficulty,
+    /// Whether public lists show an open fleet's shortened address (`[portal] public_addresses`), so a page can
+    /// tell a fleet whose address is hidden from a private one.
+    pub public_addresses: bool,
     /// The configured pools, in config order.
     pub pools: Vec<PoolSetup>,
     pub reward: Reward,
@@ -330,6 +333,7 @@ impl Portal {
             authority_key: self.authority_key.clone(),
             next_authority_key: self.next_authority_key.clone(),
             share_difficulty: self.share_difficulty,
+            public_addresses: self.public_addresses,
             pools,
             reward: Reward {
                 miner: miner(self.fees.iter().map(|fee| &fee.portion)),

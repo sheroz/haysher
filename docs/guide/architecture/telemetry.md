@@ -45,8 +45,8 @@ Each handle is the first 10 bytes of an HMAC-SHA256 over a tag, a colon, and a t
 
 | Handle | Tag | Text |
 | --- | --- | --- |
-| Worker, open | the pool's id | `<address>.<worker>` |
-| Worker, private | `<pool id>#private` | `<address>.<worker>#<fleet secret>` |
+| Worker, open | the pool's id | `<address>.<worker>`, or `<address>` alone for a bare address |
+| Worker, private | `<pool id>#private` | `<address>.<worker>#<fleet secret>`, or `<address>#<fleet secret>` |
 | Fleet, open | `fleet` | `<address>` |
 | Fleet, private | `fleet#private` | `<address>#<fleet secret>` |
 
@@ -67,8 +67,8 @@ Each handle is the first 10 bytes of an HMAC-SHA256 over a tag, a colon, and a t
 * **Per pool.** The pool id is in a worker handle, so one username in two pools is two workers.
   Changing a pool's id gives its workers new handles.
 
-`Handle` parses only the exact form it prints. The tables add a check that admits nothing else in a
-handle column, so a handle can never carry other text.
+`Handle` parses only the exact form it prints. Every handle column but `blocks.handle` adds a check that
+admits nothing else, so a handle stored there can never carry other text.
 
 ## Fleets
 
@@ -78,15 +78,15 @@ name, the time it was first seen, the address, its miner type, and whether the f
 
 `Fleets::record` writes through the store's writer thread without waiting. It remembers in memory
 which workers it has written since startup, so a reconnect writes nothing unless the device names a
-new miner type. The insert keeps the first row for a handle, and only fills in an address or a miner
-type.
+new miner type. The insert keeps the first row for a handle; it fills in a missing address and records a
+newly reported miner type.
 
 ### Open and Private
 
 A device without a fleet secret is in its address's open fleet. A device with one is in a private
 fleet, keyed on the address and the secret together: the same address with another secret is another
-fleet. The secret comes after a `#` in the username, or from a V1 password once its `d=N` hints are
-removed, as [the username parser](../../../src/stratum/username.rs) reads it.
+fleet. The secret comes after a `#` in the username, or from a V1 password once its `d=N` and `fixed-d=N`
+hints are removed, as [the username parser](../../../src/stratum/username.rs) reads it.
 
 The secret enters the HMAC and is kept nowhere else. `Secret` hides its value from debug output, and
 `Secret::expose` exists for the handles alone. It is never written to the database, a log, or a
@@ -180,11 +180,12 @@ counts them twice.
   telemetry no longer holds, from the rollups, blocks, and fleets.
 * `windows`: the 10-minute, 1-hour, and 24-hour hashrates, from the rollups up to the last period
   boundary, each with the time it covers and the accepted shares it rests on. The 10 minutes stand in
-  for telemetry's while it refills after a restart (the portal's `Device::rate`). They count from the
-  worker's current run (`current_run`): its first row after its last gap of more than 10 minutes and a
-  period between rows. While the run started after the window did, the rate is over the time since the
-  run's second period, its first holding only part of one, marked `estimating`, so a device that joined ten
-  minutes ago, or came back after an hour away, reads its own rate, not a sixth of it. A worker whose last
+  for telemetry's while it refills after a restart (the portal's `Device::rate`). Each window counts from
+  the worker's current run (`current_run`): its first rollup row after the last gap of more than 10 minutes
+  plus one period. If the run started inside the window, the rate covers only the time since the run's
+  second period, since its first holds only part of one, and is marked `estimating`. So a device that
+  joined ten minutes ago, or came back after an hour away, reads its own rate over the hour, not a sixth of
+  it. A worker whose last
   row is more than 10 minutes and a period old has no current run, and no hashrate. A block's finder and
   pool hashrates count from the finder's and the pool's run the same way.
 * `series`: chart data, summed over the given handles and both transports, in buckets that are a
@@ -198,12 +199,12 @@ counts them twice.
 newest block a node accepted, each fleet's best share in it, each fleet's best in each of the last
 24 hours, and each miner type's best this round. The stats page lists it.
 
-* `Telemetry` passes every accepted share to `Round::share`, with the worker's `Listing` and its
-  10-minute hashrate before the share, or none while its window is still filling, which would read low, and
-  while it holds fewer than `MIN_SHARES` (10) shares. A window read at a share always holds that share, so
-  with it the figure would read a share high, and far too high for a device that sends a few shares a
-  window. Each best keeps that hashrate. The round keys fleets on the fleet handle and the shortened address
-  only; the whole address never enters it.
+* `Telemetry` passes every accepted share to `Round::share`, with the worker's `Listing` and its 10-minute
+  hashrate as it stood just before that share. The hashrate is left out while the worker's window is still
+  filling, and while it holds fewer than `MIN_SHARES` (10) shares. It is read before the share because a
+  window read at a share always includes it, which would make the figure too high for a device that sends only
+  a few shares a window. Each best keeps that hashrate. The round keys fleets on the fleet handle and the
+  shortened address only; the whole address never enters it.
 * The block submitter ([src/pool/submitter.rs](../../../src/pool/submitter.rs)) calls `Round::found`
   for a block a node accepted, which clears the round bests and starts the next round. A refused
   block starts nothing, nor does a late answer for a block found before the one that started the
@@ -218,10 +219,11 @@ newest block a node accepted, each fleet's best share in it, each fleet's best i
 and before any share counts. It reads the newest block a node answered and did not reject, then the
 best share of each whole day since from `best_shares`, and the rest of the block's day from
 `rollups`, leaving out the block's own period. The hourly bests come from the rollups of the workers
-with a best share today or yesterday. Each best's hashrate is read back from the worker's rollup `work`,
-every transport's, over the 10 minutes that end with the best's period, the best's own share left out as one
-of its period's shares at their average work, and none below `MIN_SHARES` shares; the rollups cannot tell a
-window still filling, so a share in a connection's first minutes reads low after a restart. Every rollup read
+with a best share today or yesterday. Each best's hashrate is rebuilt from the worker's rollup `work` on
+every transport, over the 10 minutes that end with the best's period, without the best's own share, taken as
+one of its period's shares at their average work. Below `MIN_SHARES` shares there is no hashrate. The rollups
+cannot tell whether a window was still filling, so after a restart a best reached in a connection's first
+minutes shows a low hashrate. Every rollup read
 goes by handle first, along the table's key, so a long round reads days, not periods. A restart loses at most
 the period not yet written.
 
@@ -230,8 +232,8 @@ the period not yet written.
 The portal holds the same `Telemetry` and `HandleKey` as the Stratum sessions. It takes:
 
 * **Live values** with `Telemetry::live`, and each pool's hashrate and connected workers with
-  `Telemetry::totals`. [The metrics endpoint](../../../src/metrics.rs) reads connection counts by
-  pool and transport with `Telemetry::connected`.
+  `Telemetry::totals`. [The metrics endpoint](../../../src/metrics.rs) reads connected workers by
+  pool and transport with `Telemetry::connected` (`haysher_workers_connected`).
 * **Stored values** through its read connection: `fleet::members`, `fleet::address`,
   `fleet::private`, `rollup::history`, `rollup::windows`, `rollup::totals`, and `rollup::series`.
   [src/portal/device.rs](../../../src/portal/device.rs) reads a device from both sources side by

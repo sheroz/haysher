@@ -21,7 +21,7 @@
      resource and its stream (API reference sections 2.3 and 2.4); js/bind.js lists what each data-* attribute
      does. Text and layout are free to change. -->
 
-<!-- The fleets this browser saved, when there are two or more, in the order they were saved, after "All fleets",
+<!-- The fleets this browser saved, when there are two or more, the newest saved first, after "All fleets",
      the summary; the one shown is marked. A fleet's link changes only the fragment, which loads the page again
      for that fleet. The span holds the saved fleets' links, since data-each replaces every child of its
      element. -->
@@ -200,7 +200,7 @@
         <table>
           <thead>
             <tr>
-              <th>Name</th><th>Miner</th><th>Status</th><th>Hashrate</th><th>Pool</th><th>Best share</th><th>Last share</th>
+              <th>Name</th><th>Miner</th><th>Status</th><th title="Over the last 10 minutes">Hashrate</th><th>Pool</th><th>Best share</th><th>Last share</th>
               <th data-if="windows" title="Its share of its pool's current window">Window</th>
             </tr>
           </thead>

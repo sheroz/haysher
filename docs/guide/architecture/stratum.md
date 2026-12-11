@@ -30,10 +30,12 @@ coming; until then it would hold its place under `[admission]`.
 Before a connection gets its task, [admission.rs](../../../src/stratum/admission.rs) admits it or closes it
 at once: `[admission]` may cap the connections per client address and in all, and refuses for a while the
 address of a connection sent away for its hashrate. An admitted connection holds a `Permit`, which gives its
-place back when the task ends. Each session, V1 or V2, keeps a `Meter` of its accepted shares' work over the
-last minute, a V2 session's over all its channels; over `max_hash_rate`, it tells the miner, by
-`client.show_message` over V1 and a CloseChannel to each channel over V2, and closes, after the share's reply
-and so after any block in it reached the submitter.
+place back when the task ends.
+
+Each session keeps a `Meter` of the work its accepted shares showed over the last minute; a V2 session counts
+all its channels together. When that rate passes `max_hash_rate`, the session tells the miner why
+(`client.show_message` over V1, a CloseChannel to each channel over V2) and closes. It does this only after
+answering the share, so any block in that share has already reached the submitter.
 
 ## The Shared Core
 
@@ -81,12 +83,13 @@ jobs. [Accounting](accounting.md) covers the journal.
 address, a worker name, nor a secret holds one, while a part such as `12.5` holds a dot; then at the first
 `#`; then at the first `.`.
 
-* **The address** must parse and be on the configured network.
+* **The address** must parse and be on the configured network, or on mainnet under
+  `[test_chain] mainnet_addresses`.
 * **The worker** is everything after the first dot: at most 64 ASCII letters, digits, `.`, `-`, and `_`.
 * **The secret** (`Secret`) makes the fleet private. It takes at least 8 characters. Over V1 the password
-  may carry it instead: `Secret::from_password` drops the comma-separated `d=N` hints, and treats what is
-  left as no secret when it is empty, `x`, or shorter than 8, as most firmware ships it. A username may
-  not carry a secret both ways.
+  may carry it instead: `Secret::from_password` drops the comma-separated `d=N` and `fixed-d=N` hints, and
+  treats what is left as no secret when it is empty, `x`, or shorter than 8, as most firmware ships it. A
+  username may not carry a secret both ways.
 * **The options** (`Options`) are each after a `+`, in any order, each at most once: a finder part, as a
   percent (`50`, `12.5`), `btc`, or `sats`, held to the config's precision and range, and `name`. A part is
   digits with at most one inner dot, so no sign, exponent, or bare dot a float parser would take slips
@@ -107,9 +110,9 @@ vardiff tick, and the authorize deadline.
 | Method | What the session does |
 | --- | --- |
 | `mining.subscribe` | Records the miner type from the user agent; answers with the 4-byte prefix as extranonce1 and 8 as the extranonce2 size |
-| `mining.authorize` | Requires a subscribe; parses the username with the password's secret; takes a `d=N` hint from the password; creates the worker and, the first time, the vardiff; then issues a clean job |
+| `mining.authorize` | Requires a subscribe; parses the username with the password's secret; takes a `d=N` hint, or on a test chain a `fixed-d=N`, from the password; creates the worker and, the first time, the vardiff; then issues a clean job |
 | `mining.configure` | Grants BIP310 version rolling within BIP320's bits, if that leaves the asked minimum bit count; declines every other extension |
-| `mining.suggest_difficulty` | Takes a positive difficulty as the hint; once work has started, re-seeds vardiff and issues a clean job |
+| `mining.suggest_difficulty` | Takes a positive difficulty as the hint; once work has started, re-seeds vardiff and issues a clean job. Refused with 20 under `fixed-d=N` |
 | `mining.extranonce.subscribe` | Answers true; the prefix never changes during a connection |
 | `mining.submit` | Checks and credits the share, below |
 
@@ -125,16 +128,18 @@ headers. Without work, nothing is sent and the socket stays open.
 session no longer holds (stale); with malformed params; with version bits outside the negotiated mask. Then
 the shared check and credit run, against the target recorded with the job. An accepted share feeds
 vardiff, and when the target changes a new job goes out at once, since a new target applies from the next
-job. Each refusal answers with its own error code:
+job.
+
+The session answers every V1 error, a refused submit or any other, with its own code:
 
 | Code | Error |
 | --- | --- |
-| 20 | Other: malformed params, version bits outside the mask, accounting unavailable, unknown method |
+| 20 | Other: malformed params, version bits outside the mask, accounting unavailable, unknown method, `suggest_difficulty` under `fixed-d=N` |
 | 21 | Job not found: stale, or never issued |
 | 22 | Duplicate share |
 | 23 | Low difficulty share |
-| 24 | Unauthorized worker |
-| 25 | Not subscribed |
+| 24 | Unauthorized worker: a refused authorization, or a submit from a worker not authorized |
+| 25 | Not subscribed: an authorize before `mining.subscribe` |
 
 ## Stratum V2
 
@@ -229,7 +234,10 @@ connection or V2 channel, and ease a quiet miner on a tick of one share interval
 miner steers it:
 
 * **V1.** A hint from `d=N` in the password or from `mining.suggest_difficulty` sets the starting
-  difficulty, clamped to `[vardiff]`'s floor and ceiling.
+  difficulty, clamped to `[vardiff]`'s floor and ceiling. On a test chain, a password `fixed-d=N` holds the
+  difficulty at N (`Vardiff::fixed`); `suggest_difficulty` is then refused with 20. An N that is not a
+  positive number or lies outside the floor and ceiling, or a `fixed-d=N` off a test chain, refuses the
+  authorization.
 * **V2.** The claimed `nominal_hash_rate` sets it, at one share per interval: rate × interval / 2^32. A
   claim of 0 starts at the floor; a negative or non-finite one is refused. The channel's `max_target`
   raises the floor to its difficulty, and an open whose `max_target` leaves no difficulty below the

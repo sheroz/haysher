@@ -303,6 +303,7 @@ def test_no_address_on_a_public_resource(pool_factory, fixed_node, regtest_clust
     )
     for row in [*stats["best_shares"]["round"], *stats["best_shares"]["last_24h"], *stats["hash_rates"]]:
         assert row["short_address"] is None, row
+    assert pool.portal.api("/api/v1/pool").json["public_addresses"] is False, "so a page labels the rows"
     detail = pool.portal.api(f"/api/v1/blocks/{block_hash}").json
     assert [o["role"] for o in detail["coinbase"]["outputs"]][0] == "finder"
     # The block names its finder by handle alone, and carries its figures at the find: its hash reached at least

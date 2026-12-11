@@ -6,9 +6,9 @@ and the submitter that sends a found block to every node. The code is in [src/no
 and block submission is in [submitter.rs](../../../src/pool/submitter.rs). What a found block pays, and when,
 is in [Accounting](accounting.md). The config keys named here are in [Configuration](../configuration.md).
 
-A pool has one node, the primary (`[node]`), and any number of secondaries (`[[secondary_nodes]]`), in
-config order. Together they are the fleet. With one node, everything below still runs: a fleet of one
-publishes that node's work.
+The pool process has one primary node (`[node]`) and any number of secondary nodes
+(`[[secondary_nodes]]`), in config order. Together they are the fleet, and every pool mines from it. With
+one node, everything below still runs: a fleet of one publishes that node's work.
 
 ```text
              +---------+   +---------+   +---------+
@@ -37,12 +37,12 @@ The rest of the engine sees a node only through the `NodeClient` trait in
 [fake.rs](../../../src/node/fake.rs) is an in-memory node behind the same trait, compiled only for tests. It
 serves responses recorded from real mainnet and regtest nodes, kept in
 [tests/data/node/](../../../tests/data/node/), and can be told to fail, hang, lose its peers, or move its
-tip. The fleet, health, and submitter tests run against it with Tokio's paused clock, so a 60-second window
-is tested without waiting 60 seconds.
+tip. The fleet, watcher, health, submitter, and lifecycle tests run against it; the fleet and watcher tests
+use Tokio's paused clock, so a 60-second window is tested without waiting 60 seconds.
 
 The pool reads only the fields it needs: `BlockchainInfo` (chain, height, best hash, chain work, whether the
 node is in initial block download), `NetworkInfo` (peer count, whether P2P is on), `BlockTemplate`, and
-`BlockHeaderInfo` (height, confirmations, chain work).
+`BlockHeaderInfo` (height, confirmations, chain work, time).
 
 A failed call is a `NodeError`. Its kinds stay apart because they are treated differently:
 
@@ -61,9 +61,9 @@ basic authentication from one of three sources: a cookie file, a user and passwo
 and a password file. The cookie file is read on every call, because Bitcoin Core writes a new cookie each time
 it starts; the password file is also read on every call, so a password changed on both sides needs no
 restart. Every call has `rpc_timeout_secs` as its timeout, except a long-polled `getblocktemplate`, which has
-`longpoll_timeout_secs`. Every call opens a connection of its own: a pooled connection, reused after a call,
+`longpoll_timeout_secs`. Every call opens a connection of its own. A pooled connection, reused after a call,
 can stall on a slow or lossy link to a distant node until the call times out, while a fresh one answers at
-once, and node calls are few enough that a connection each costs little.
+once. Node calls are few, so a connection each costs little.
 
 A response's `result` is kept as raw JSON until its type is known, and then decoded straight into that type.
 A full template parsed into a generic JSON value first would cost thousands of short-lived allocations.
@@ -108,9 +108,9 @@ node with `getblockheader`, because a template can arrive before the health chec
 
 On a fixed-target test chain (`[test_chain]`), the watcher checks each template's bits first. A node whose
 template carries other bits runs other consensus rules, so it is on another chain: its health becomes
-`WrongChain`, and the template is dropped. [first.rs](../../../src/node/first.rs) keeps block 1 of such a
-chain, read from the primary with `getblockhash` and `getblockheader` at each new tip, for the pool resource:
-every test chain starts from regtest's genesis, so block 1 is what names one.
+`WrongChain`, and the template is dropped. Every test chain starts from regtest's genesis block, so block 1
+tells one test chain from another. [first.rs](../../../src/node/first.rs) reads block 1 from the primary, with
+`getblockhash` and `getblockheader`, at each new tip, and the pool resource reports it.
 
 ## Health
 
@@ -124,10 +124,12 @@ every test chain starts from regtest's genesis, so block 1 is what names one.
 | `Outage` | The last call failed: `Refused`, `Hung`, or `Failed` |
 | `WrongChain` | On another chain than `network` names, or on a test chain, with templates of other bits |
 
-Any failed call puts the node in an outage, but only a `getblockchaininfo` answer brings it back; a
-successful call of another kind changes nothing. `WrongChain` is permanent for the life of the
-process; a later answer on the right chain does not clear it, only a restart with a corrected config does.
-Each transition is logged once and published as the `haysher_node_state` metric.
+Any failed call the watcher makes, besides the two template-loop errors above, puts the node in an outage, but
+only a `getblockchaininfo` answer brings it back; a successful call of another kind changes nothing. Calls
+made elsewhere, by the submitter, the lifecycle task, or the payout wallet, do not change its health.
+`WrongChain` is permanent for the life of the process; a later answer on the right chain does not clear it,
+only a restart with a corrected config does. Each transition is logged once and published as the
+`haysher_node_state` metric.
 
 ## Choosing the Template Source
 
@@ -191,11 +193,11 @@ handles blocks one at a time:
 1. **Fan out.** It sends `submitblock` to every node whose standing is not `Quarantined`, each call in a
    task of its own, before anything is written. A slow or hung node delays neither the others nor the
    record.
-2. **Persist.** At the same time it writes the hex to `blocks/<hash>.hex` in the data directory, through a
-   temporary file, synced, and a rename so a crash never leaves a partial file, and records the block in the
-   `blocks` table with a synced commit ([Storage](storage.md)). A failure of either is logged and does not
-   hold up submission. A block that pays a pool output is allocated here if its solution share is already
-   journaled.
+2. **Persist.** At the same time it writes the hex to `blocks/<hash>.hex` in the data directory and records
+   the block in the `blocks` table with a synced commit ([Storage](storage.md)). The file is written under a
+   temporary name, synced, and renamed, so a crash never leaves a partial file. A failure of either is logged
+   and does not hold up submission. A block that pays a pool output is allocated here if its solution share is
+   already journaled.
 3. **Settle.** It reads answers as they arrive and stops at the first success. The other answers are still
    logged as they come.
 4. **Record.** The answer is written to the block's row, once. A rejected block's allocations are voided in

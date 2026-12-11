@@ -110,7 +110,7 @@
           <template>
             <tr>
               <td data-bind="rank"></td>
-              <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address">private fleet</span></td>
+              <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address"><span data-if="addresses_hidden">address hidden</span><span data-if="!addresses_hidden">private fleet</span></span></td>
               <td><span data-if="!estimating" data-bind="hash_rate" data-format="hashRate"></span><span class="muted" data-if="estimating" title="Every worker is still filling its 10-minute window"><span data-bind="hash_rate" data-format="hashRate"></span>, estimating</span></td>
               <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
               <td data-bind="workers"></td>
@@ -142,7 +142,7 @@
           <template>
             <tr>
               <td data-bind="rank"></td>
-              <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address">private fleet</span></td>
+              <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address"><span data-if="addresses_hidden">address hidden</span><span data-if="!addresses_hidden">private fleet</span></span></td>
               <td data-bind="best" data-format="difficulty"></td>
               <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
               <td data-bind="miner"></td>
@@ -164,7 +164,7 @@
           <template>
             <tr>
               <td data-bind="rank"></td>
-              <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address">private fleet</span></td>
+              <td class="hash"><span data-if="short_address" data-bind="short_address"></span><span class="muted" data-if="!short_address"><span data-if="addresses_hidden">address hidden</span><span data-if="!addresses_hidden">private fleet</span></span></td>
               <td data-bind="best" data-format="difficulty"></td>
               <td data-if="regions"><a data-if="instance.link" data-link="instance.link" data-bind="instance.label"></a><span data-if="!instance.link" data-bind="instance.label"></span></td>
               <td data-bind="miner"></td>
