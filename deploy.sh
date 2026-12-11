@@ -53,7 +53,9 @@ done
 
 echo "error: the new binary did not come up ready within 30 s; restoring haysher.prev" >&2
 journalctl -u haysher -n 20 --no-pager -o cat >&2 || true
-cp -p haysher.prev haysher
+# A copy and a rename, as on the way forward: copying over the running binary fails with "Text file busy".
+cp -p haysher.prev haysher.new
+mv haysher.new haysher
 systemctl restart haysher
 exit 1
 EOF

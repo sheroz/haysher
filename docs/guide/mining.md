@@ -41,7 +41,7 @@ such as `bc1q….bitaxe1`. The whole form is `<address>[.<worker>][#<password>][
   device keeps the username it mines with and changes only the pool URL. Any standard type parses. A
   block a solo or hybrid device finds pays its finder's part to this address in the coinbase, and pooled
   balances are credited to it.
-* **The worker name** is everything after the first dot, up to the options: at most 64 letters,
+* **The worker name** is everything after the first dot, up to a `#` or the options: at most 64 letters,
   digits, `.`, `-`, and `_`, so `rack.1` is one name. It may be left out, but give every device a
   name of its own, and not the one it came with: the portal finds a fleet only by a full username,
   never by an address alone.
@@ -111,7 +111,8 @@ V1 is line-delimited JSON over plain TCP. The pool handles `mining.subscribe`, `
   miner can hold a difficulty far below its rate. A reconnect applies the password again.
 * **Version rolling:** `mining.configure` grants BIP 310 version rolling within BIP 320's bits,
   which ESP-Miner firmware such as AxeOS uses.
-* A connection that has not authorized within the pool's `authorize_timeout_secs` is closed.
+* A connection that has not authorized within `[stratum] authorize_timeout_secs` is closed (over V2,
+  one that has opened no channel).
 
 ## Stratum V2
 
@@ -130,7 +131,7 @@ to this pool, and no one on the path can read or alter what it sends.
 * **The username** goes in the channel's user identity, in the same form as V1's. V2 has no password
   field, so a fleet password goes in the username, after a `#`.
 * The pool accepts standard channels, the fit for Bitaxe-class devices, and extended channels, which
-  puntominer and proxies use, up to 64 on one connection. Group channels and job declaration are not
+  software miners and proxies use, up to 64 on one connection. Group channels and job declaration are not
   supported.
 * The nominal hashrate a channel claims when it opens sizes its first target, for one share per
   share interval. UpdateChannel re-sizes it. Without a claim, the channel starts at the pool's
@@ -144,9 +145,11 @@ per `share_interval_secs`, 10 s in the default config:
 
 * It starts at the miner's hint, or at the floor without one, within `[vardiff]`'s `floor` and
   `ceiling`.
-* It retargets once about ten shares' worth of work has arrived, or after ten intervals of quiet, so
-  a miner that goes quiet is eased.
-* Each step moves at most four times up or down, and a change under 15% is not sent.
+* It retargets once about ten shares' worth of work has arrived, or ten intervals after its last
+  retarget, whichever is first, so a miner that slows or goes quiet is eased.
+* Each retarget aims at the difficulty that would have given one share per interval. An aim within 15%
+  of the current difficulty changes nothing; otherwise the difficulty moves halfway to the aim,
+  geometrically, and at most four times up or down.
 
 A share is credited at the difficulty its job assigned, never at the difficulty its hash happened to
 reach. On V2, a share is checked and credited at the easier of its job's target and the channel's current
@@ -174,7 +177,7 @@ address, and its worker names. An open fleet's page says how to make it private.
 Every device mining to one address, in every pool, live:
 
 * A card per pool the devices mine in: how many are online, the hashrate over 1 minute, 10 minutes,
-  1 hour, and 24 hours, the best share, the shares accepted and refused, and the blocks found. On a
+  and 1 hour, the best share, the shares accepted and refused, and the blocks found. On a
   pool that can pay a finder it shows the odds of a block; on one that can pay a pool output, the
   fleet's share of the window.
 * The devices, by worker name: each one's miner type, status (online, idle, or offline with when it
@@ -182,7 +185,7 @@ Every device mining to one address, in every pool, live:
   that several devices share, by mining with one username, says how many. An
   offline device stays listed for the operator's `keep_offline_days`, 7 by default; "Forget" hides
   one in this browser.
-* A hash-rate chart over 1 hour, 24 hours, or 7 days, and the fleet's blocks.
+* A hash-rate chart over 1 hour, 24 hours, 7 days, or 30 days, and the fleet's blocks.
 
 ### The Worker Page
 
@@ -190,10 +193,11 @@ One device, live, linked from its fleet page and from every block it found:
 
 * Its pool, protocol, and miner type, but not its address: its link is public, since the blocks
   page links every finder's.
-* Its hashrate over the four windows, its current share difficulty, its best share against the
-  network difficulty, and its shares accepted and refused.
+* Its hashrate over 1 minute, 10 minutes, and 1 hour, its current share difficulty, its best share
+  against the network difficulty, and its shares accepted and refused.
 * On a pool that can pay a finder, its odds of a block per day, month, and year, and the median and
-  average wait for one. On a hybrid pool these are the odds of a finder's payout.
+  average wait for one. Where the pool can also pay a pool output, as on a hybrid or personal pool,
+  these are the odds of a finder's payout.
 * On a pool that can pay a pool output, its share of the window, and about what a block found now
   would credit it.
 * On a pool with a personal range, the part its coinbase pays for a block found now, and the part it
@@ -204,13 +208,13 @@ The fleet and worker pages are kept out of search engines, since each is persona
 
 ## Odds, Not Promises
 
-Solo mining is a lottery. A block takes, on average, the network difficulty times 2^32 hashes, so a
+Solo mining is a lottery. A block takes, on average, the network difficulty D times 2^32 hashes, so a
 device of hashrate H finds one in t seconds with probability 1 − e^(−H·t / (D·2^32)). The worker
-page quotes these odds from the device's 24-hour hashrate, marked "estimating" until a day's
-history has filled. Until then they take the longest window that has filled, the last hour's or the last
-10 minutes', or, before any has, the 10-minute estimate: a device back after a gap would otherwise read its
-work spread over the gap. They are odds, not a forecast: a small miner may never find a block, and nothing
-guarantees one, or any reward, ever.
+page quotes these odds from the device's 1-hour hashrate, marked "estimating" until that hour has
+filled. Until then they take the longest window that has filled, the last 10 minutes' or the last
+minute's. In a device's first minute none has filled, and the page shows no odds. The 24-hour figure
+is never used: it would count the device's downtime. They are odds, not a forecast: a small miner may
+never find a block, and nothing guarantees one, or any reward, ever.
 
 The window figure on a pooled or hybrid pool is an estimate too. It is credited only if the pool
 finds a block, and it is never a balance.

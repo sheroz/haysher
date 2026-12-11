@@ -22,12 +22,12 @@ the client's job, and section 3 lists the rules it must keep.
 | --- | --- | --- |
 | Hashrate | number, hashes per second | `1.06e12` |
 | Difficulty, best share, window work | number, difficulty-1 multiples | `4123456.7` |
-| Amount | integer satoshis, field name ending `_sats` | `"paid_sats": 1250000` |
-| Moment | integer Unix seconds (UTC), field name ending `_at` | `"last_share_at": 1760261512` |
-| Duration | integer seconds, field name ending `_secs` | `"interval_secs": 86400` |
+| Amount | integer satoshis, field name ending `_sats`, or `sats` in a portion or a coinbase output | `"paid_sats": 1250000` |
+| Moment | integer Unix seconds (UTC), field name ending `_at`, or named `at`, `time`, `since`, `until`, or `start` (a series' bucket starts); `switch_on` alone is a UTC day, `"YYYY-MM-DD"` | `"last_share_at": 1760261512` |
+| Duration | integer seconds, field name ending `_secs`, or a series' `period`; the odds' `median_wait_secs` and `average_wait_secs` are numbers, not integers, and `keep_offline_days` counts days | `"interval_secs": 86400` |
 | Fraction, probability | number from 0 to 1 | `0.0123` |
 | Fee or reward portion | `{"ppm": n}` (parts per million of the reward) or `{"sats": n}` (a fixed amount) | `{"ppm": 9000}` |
-| Enumerations | lower-case snake strings | `"confirmed_immature"` |
+| Enumerations | lower-case snake strings, but `transport`, which is `"V1"` or `"V2-native"` | `"confirmed_immature"` |
 
 Amounts below 21 million BTC fit exactly in a JSON number (under 2^53), so satoshis are never sent as
 strings.
@@ -41,12 +41,13 @@ on:
 { "hash_rate": 1.06e12, "estimating": false, "span_secs": 600, "shares": 59 }
 ```
 
-A window counts from the start of the device's current run of mining: when it started, or came back after more
-than 10 minutes without a share. `estimating` is true while the run is younger than the window: the figure is
-then the work since the run started over that time, which `span_secs` gives, so a device that joined three
-minutes ago, or came back after a day away, reads its own rate, not a fraction of it spread over the window.
-Once the window has filled, `span_secs` is its length. A shorter pause, such as a restart, stays in the run and
-in its windows. A device with no current run has no hashrate: `0`, `estimating`, and no shares.
+A window counts from the start of the device's current run of mining: when it started, or when it came back
+after more than 10 minutes without a share. While the run is younger than the window, `estimating` is true and
+the figure is the work since the run started divided by the time since then, which `span_secs` gives. So a
+device that joined three minutes ago, or came back after a day away, reads its own rate, not a fraction of it
+spread over the window. Once the window has filled, `span_secs` is its length. A shorter pause, such as a
+restart, stays in the run and in its windows. A device with no current run has no hashrate: `0`,
+`estimating`, and no shares.
 
 `1m` is the exception: its `hash_rate` is always the work of the last 60 s over 60 s, even while `estimating`,
 so it rises from 0 over a device's first minute and is the minute's average once it has filled, with nothing
@@ -108,7 +109,8 @@ Every error is JSON with a stable code and an English message meant for develope
 | 400 | `invalid_username` | The lookup's username does not parse |
 | 400 | `worker_name_required` | The lookup's username is a bare address |
 | 401 | `unauthorized` | The balance token is missing, or opens no balance |
-| 404 | `not_found` | Unknown or malformed handle; no worker under the looked-up username; unknown path |
+| 404 | `not_found` | Unknown or malformed handle or block hash; no worker under the looked-up username; a `/group` resource without `[group]`; unknown path |
+| 405 | `method_not_allowed` | A known path called with a method it does not take; `Allow` names those it does |
 | 410 | `expired` | A block whose record `[retention]` removed, though the node still has it |
 | 429 | `rate_limited` | Too many lookups; `Retry-After` header and `retry_after_secs` in the body |
 | 429 | `too_many_streams` | This client address already holds `streams_per_ip` open streams; `Retry-After` |
@@ -122,10 +124,8 @@ the one exception to this format: its 503 carries the health body of section 2.1
 
 | Response | `Cache-Control` |
 | --- | --- |
-| Anything carrying an address or a balance | `no-store` |
-| `GET /api/v1/health` | `no-store`, so no cache between a monitor and the pool answers for it |
-| `GET /api/v1/pool`, blocks, series | `no-cache` |
-| SSE streams | `no-cache` (axum's default for SSE) |
+| `GET /api/v1/fleets/{fleet}`, `GET /api/v1/workers/{handle}`, `POST /api/v1/lookup`, `GET /api/v1/balance`, `GET /api/v1/health`, and every error | `no-store` |
+| Every other response, SSE streams included | `no-cache` |
 
 ### 1.7 Logging
 
@@ -157,20 +157,27 @@ trusted_proxy = "127.0.0.1"
   refused stream on its own, so the client retries after the delay.
 * No other endpoint is limited in the binary. Mobile carriers and office networks put many users behind one
   address, so per-address limits on ordinary reads would refuse real users, while a flood spreads across
-  addresses. Reads are cheap, the more so since a fleet's figures are computed at most once a second and
-  shared by every reader. The balance token is 32 random bytes and cannot be guessed, so the balance endpoint
-  needs no limit.
+  addresses. Reads are cheap, and a stream's figures are computed at most once a second per fleet or
+  worker and shared by every stream that watches it. The balance token is 32 random bytes and cannot be
+  guessed, so the balance endpoint needs no limit.
 * Behind a proxy, every per-address limit keys on the last entry of `X-Forwarded-For`, the one the proxy
   added, and only when the request comes from `trusted_proxy`. From any other peer the header is ignored, so a
   client cannot choose its own address. Without `trusted_proxy`, the peer's address counts. When
   Cloudflare sits in front of Caddy, Caddy resolves the client address from Cloudflare's ranges, so the binary
   still trusts one proxy.
 
+### 1.9 Cross-origin calls
+
+Without `[api] allowed_origins` the API is same-origin only. A listed origin's browser pages may call it
+with `GET` and `POST`, sending `Authorization` and `Content-Type`; responses expose `Retry-After`, and a
+preflight is kept 10 minutes. An origin not on the list gets no CORS headers. No cookies or credentials are
+used: a balance call sends its token in the `Authorization` header.
+
 ## 2. Endpoints
 
 ### 2.1 `GET /api/v1/pool`
 
-The pool at a glance: what the overview page shows, naming no one. Poll it every 30 s, as the overview
+The pool at a glance: what the overview page shows, naming no one. Poll it every 30 s, as the stats page
 refreshes.
 
 ```json
@@ -184,6 +191,7 @@ refreshes.
   "authority_key": "<base58check key>",
   "next_authority_key": null,
   "share_difficulty": { "floor": 1.0, "ceiling": 1000000.0 },
+  "public_addresses": true,
   "pools": [
     {
       "id": "solo",
@@ -282,6 +290,8 @@ refreshes.
   `floor` and `ceiling`. A session starts at its hint, clamped to the range: a V1 device's `d=N` in its
   password or `mining.suggest_difficulty`, or a V2 channel's nominal hashrate. Without one, it starts at the
   floor.
+* `public_addresses` is `[portal] public_addresses`: whether the stats and blocks lists show an open fleet's
+  shortened address. With `false`, a row without one is not a private fleet's.
 * `round_best_share` is the best share any worker reached this round, since this instance's last block, as
   `GET /api/v1/stats` lists the round; `null` before one.
 * `round` is where the round starts, as `GET /api/v1/stats` gives it (section 2.12).
@@ -321,12 +331,13 @@ refreshes.
 * `payouts` is `null` without `[payouts]`: balances accrue but are not paid yet. `last` is `null` before the
   first batch, and `reserved_at` is `null` on batches from before it was recorded.
 * `standing.state` is `starting`, `running`, `deferred`, `paused`, `halted`, or `locked`. `deferred` carries a
-  `reason`, as the overview shows it today. `locked` means a batch is reserved and waits for the operator to
-  unlock the payout wallet to sign it.
+  `reason`, in English, which the overview shows as it is. `locked` means a batch is reserved and waits for
+  the operator to unlock the payout wallet to sign it.
 * Stratum hosts come from `[public].host`, or, when that is unset, from the request's `Host` header, with
-  `stratum.` before the domain it is or is under when that domain is in `[public].domains`. An app on
-  another origin should set one of them, because an external app's request names the API's host, which may
-  differ from where miners connect.
+  `stratum.` before the domain it is or is under when that domain is in `[public].domains`. With
+  `[public] solo_prefix = true` and no `host`, a solo pool's host takes `solo.` in place of `stratum.`. An
+  app on another origin should set `host` or `domains`, because an external app's request names the API's
+  host, which may differ from where miners connect.
 
 ### 2.2 `POST /api/v1/lookup`
 
@@ -335,7 +346,7 @@ The username lookup. The username and any fleet password travel in the body, nev
 Request (`Content-Type: application/json`):
 
 ```json
-{ "username": "bc1q....garage-2", "password": "garage-pass" }
+{ "username": "bc1q….garage-2", "password": "garage-pass" }
 ```
 
 Response `200`:
@@ -349,8 +360,10 @@ options are ignored. If that worker has mined here in any pool, the response is 
 private fleet of its fleet password, given in `password` or after a `#` in the username, or its address's open
 fleet without one. `password` is optional; one that is empty, `x`, or shorter than 8 characters, after its `d=N`
 and `fixed-d=N` parts, counts as none, as a V1 device's does. A wrong password is answered as an unknown
-username. It returns `400 invalid_username`, `400 worker_name_required`, `404 not_found`, or `429 rate_limited`
-otherwise, under a per-IP limit.
+username. Otherwise it returns `400 bad_request` for a body that is not a JSON object with a string `username`
+and, if any, a string `password`; `400 invalid_username` for a username that does not parse, or for a fleet
+password given both in `password` and after a `#`; `400 worker_name_required`; `404 not_found`;
+`429 rate_limited`, under a per-IP limit; or `500 internal`.
 
 ### 2.3 `GET /api/v1/fleets/{fleet}`
 
@@ -456,7 +469,7 @@ Every device that has mined to the fleet's address, with a summary per pool. A d
 
 Server-Sent Events. One `fleet` event goes out at once, then again on any change to one of the fleet's devices,
 and at least every 5 s so that hashrates decay and "ago" figures advance. Its data is the fleet resource above
-without `fleet` and `address`. The address is never in a stream.
+without `fleet`, `address`, `private`, and `ranks`. The address is never in a stream.
 
 ```text
 event: fleet
@@ -518,11 +531,13 @@ handles are public (the blocks list names each finder by handle), so any of them
   and the dust rules applied; `null` without a template, or in a pool that pays no finder or is no longer
   configured.
 * `name_written` says whether its pool writes its worker name into the blocks it finds: under
-  `worker_names`, or under `worker_names_opt_in` when it asked with `+name`. The name itself is never sent.
+  `worker_names`, or under `worker_names_opt_in` when it asked with `+name`. The name itself is never sent. A
+  name that matches another pool's tag is still left out of the coinbase ([Pools and
+  Modes](pools-and-modes.md)), and `name_written` does not say so.
 * `name_asked` says whether its last connection asked with `+name`. Under `worker_names_opt_in`, a worker that
   asked but whose name is not written mines as a bare address, with no name to write; a pool with neither flag
   writes no names, so its `+name` writes nothing.
-* `{}` above stands for the rate and odds objects shown in section 2.3.
+* `{}` above stands for a rate object as in section 1.3, and in `solo`, the odds object shown in section 2.3.
 * The client computes uptime as now minus `connected_since_at`.
 
 ### 2.6 `GET /api/v1/workers/{handle}/events`
@@ -539,8 +554,9 @@ data: {"outage":false,"status":"online",...}
 
 Chart data from the rollups, with `?range=1h|24h|7d|30d` (default `24h`; anything else is
 `400 bad_request`). A worker's response is one series. A fleet's is its devices summed per pool,
-`{"pools": [...]}`, each entry the series below with the pool's `pool` id and `name`, in the order of the
-fleet resource's `pools`. A worker's series has this shape:
+`{"pools": [...]}`, each entry the series below with the pool's `pool` id and `name`. It has an entry for
+every pool the fleet ever mined in, ordered as the fleet resource's `pools` is, which lists only the pools
+its shown devices mine in, so the two lists can differ. A worker's series has this shape:
 
 ```json
 {
@@ -600,14 +616,15 @@ portal does.
   finder or a solo block's pool. `allocated_sats` is `null` until the block's window is allocated, and always
   on a block with no pool output.
 * `blocks_to_maturity` is `0` once mature, and `null` off the chain or during an outage.
-* `hash_rate` is the finder's hashrate over the 10 minutes up to the find, in hashes a second, read from the
-  stored rollups once the period of the find is written: `null` for a minute or so after it, where the pool
-  holds no work for it, and where fewer than 10 shares remain (section 1.3). The find's own share is left
-  out, as one of the finder's shares of that minute at their average work: a window read at a find always
-  holds it, so with it the figure would read a share high. Like a live window, it counts from the start of
-  the finder's run (section 1.3): a device that finds a block three minutes after it starts reads its rate
-  over those minutes, from its run's second minute, and one that finds it in its run's first minute has no
-  figure.
+* `hash_rate` is the finder's hashrate over the 10 minutes up to the find, in hashes a second. It is read from
+  the stored rollups once the find's period is written, so it is `null` for a minute or so after the find.
+  It is also `null` where the pool holds no work for the finder, and where fewer than 10 shares remain
+  (section 1.3).
+* The find's own share is left out of `hash_rate`, as one of that minute's shares at their average work: a
+  window read at a find always holds it, so with it the figure would read a share high.
+* Like a live window, `hash_rate` counts from the start of the finder's run (section 1.3): a device that finds
+  a block three minutes after it starts reads its rate over those minutes, from its run's second minute, and
+  one that finds it in its run's first minute has no figure.
 * `hash_difficulty` is the difficulty the block's hash reached, the difficulty-1 target divided by the hash: at
   least `network_difficulty`, often well above it. `network_difficulty` is that of the target the block was
   mined against, its header's `bits`; `null` where the pool could read no copy of the block.
@@ -661,9 +678,10 @@ it, and what its own page shows besides.
 }
 ```
 
-* `pool_hash_rate` is the pool's hashrate over the 10 minutes up to the find, every worker's work summed, as
-  `hash_rate` is the finder's, the find's own share left out alike, and from the start of the pool's run of
-  mining: on a pool with one device, the finder's figure.
+* `pool_hash_rate` is the pool's hashrate over the 10 minutes up to the find: every worker's work summed,
+  with the find's own share left out as for `hash_rate`. It counts from the start of the pool's run of
+  mining, as `hash_rate` counts from the finder's. On a pool with one device it equals the finder's
+  `hash_rate`.
 * `answer` is the node's answer to the block: `accepted`, or its reason for refusing it, such as
   `time-too-new`; `null` until it answers.
 * `confirmations` counts the blocks on the active chain from this one to the tip, this one included; `null`
@@ -731,7 +749,7 @@ memory only, never the store, so it is cheap to poll every few seconds.
   the fleet's: `healthy` while every node is fit, `degraded` while work continues with a node out, and the
   primary's code while there is no work. The metrics endpoint's `refused`, `hung`, and `failed` all read
   `outage` here.
-* `nodes`, with secondary nodes only, is how many are fit of how many are configured, as
+* `nodes`, in `checks` with secondary nodes only, is how many are fit of how many are configured, as
   `{ "fit": 2, "configured": 3 }`; it never says which.
 * `work` is whether the pool has a template to give miners now. The `outage` flag of the other resources is
   its negation.
@@ -753,7 +771,7 @@ memory only, never the store, so it is cheap to poll every few seconds.
 ### 2.11 `GET /api/v1/group`
 
 The group's totals: this instance's figures plus those of each member of `[group]`
-whose last good answer is fresh. Poll it every 30 s, as the overview refreshes.
+whose last good answer is fresh. Poll it every 30 s, as the stats page refreshes.
 
 ```json
 {
@@ -839,18 +857,23 @@ the model of the portal's stats page, `/stats.html`, which reads it every 30 s. 
   block, and `null` before any share; `since_block` is that block's height, `null` before the first. A round
   starts at the newest block a node accepted, in any pool; one the node refuses starts nothing, and an
   orphaned one still started its round.
-* Each list holds at most its `limits` rows, in rank order. A best-share row is a fleet's best this round, or
-  over the current hour and the 23 before it, the block's solution share left in the round it ends: its
-  difficulty, the miner type of the worker that reached it (`null` if it named none), that worker's hashrate
-  then, its pool, and when, to the minute. `hash_rate` is the worker's work over the 10 minutes up to the share,
-  in hashes a second, the share itself left out; `null` while its 10-minute window was still filling, as a
-  partial figure would read low, and while it held fewer than 10 other shares (section 1.3). After a restart
-  it is read back from the rollups, which cannot tell a filling window, and leave the share out as one of its
-  minute's shares at their average work. A hash-rate row is a
-  fleet's connected workers summed over 10 minutes, `estimating` while every one of them is.
+* Each list holds at most its `limits` rows, in rank order.
+* A best-share row is a fleet's best share this round (`round`), or over the current hour and the 23 before it
+  (`last_24h`); a block's solution share counts in the round it ends. The row gives the share's difficulty,
+  the miner type of the worker that reached it (`null` if it named none), that worker's hashrate then, its
+  pool, and when it was reached, to the minute.
+* A best-share row's `hash_rate` is the worker's work over the 10 minutes up to the share, in hashes a second,
+  the share itself left out. After a restart it is read back from the rollups, which leave the share out as
+  one of its minute's shares at their average work.
+* That `hash_rate` is `null` while the worker's 10-minute window was still filling, since a partial figure
+  would read low, and while the window held fewer than 10 other shares (section 1.3). The rollups cannot tell
+  a filling window, so after a restart a share from a worker's first minutes can read low instead.
+* A hash-rate row is a fleet's connected workers summed over 10 minutes, `estimating` while every one of them
+  is.
 * `short_address` is the fleet's address cut to its first 6 and last 4 characters, and nothing else of it is
   given: no whole address, worker name, or handle. It is `null` for a private fleet, which the page
-  shows as "private fleet", and for every fleet when `[portal] public_addresses` is `false`.
+  shows as "private fleet", and for every fleet when `[portal] public_addresses` is `false`, which the
+  page shows as "address hidden".
 * A worker is one username in one pool, as `GET /api/v1/pool`'s `devices` counts them: devices sharing a
   username are one worker.
 * `miners` counts the connected workers, so its rows sum to the pools' `devices`: the first
@@ -986,7 +1009,7 @@ of its wording is required. It keeps these rules, and any other app must too:
   in a URL. The portal shows a worker's name on its worker page only from what this browser saved on the fleet
   page, and links back to its fleet, by the fleet's shortened address, only where this browser saved that
   fleet. An app may do the same.
-* Saved state: the fleets a lookup saved for a "My Fleet" link, each by its handle and its address shortened as
+* Saved state: the fleets a lookup saved for a "My fleet" link, each by its handle and its address shortened as
   the stats list shows it, worker names and fleets by handle, the chart range, the stats page's tab, and the
   theme stay in the client. A fleet opened from a link is saved only when asked. The server never names
   "your" fleet.

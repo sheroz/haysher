@@ -248,8 +248,8 @@ pub enum Rate {
 pub const CONFIRMATION_TARGETS: std::ops::RangeInclusive<u16> = 1..=1008;
 
 /// The PPLNS window policy of pooled and hybrid accounting: the window covers the last
-/// max(window_multiplier × network difficulty, window_min_work) of accepted work, in difficulty-1 units. The
-/// spec calls the two k and W_min.
+/// max(window_multiplier × network difficulty, window_min_work) of accepted work, in difficulty-1 units, often
+/// written k and W_min.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Accounting {
     pub window_multiplier: f64,

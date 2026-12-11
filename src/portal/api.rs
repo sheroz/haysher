@@ -55,6 +55,7 @@ pub fn router(origins: &[String]) -> Router<Arc<Portal>> {
         .route("/fleets/{fleet}/events", get(fleet_events))
         .route("/fleets/{fleet}/blocks", get(fleet_blocks))
         .route("/fleets/{fleet}/series", get(fleet_series))
+        .method_not_allowed_fallback(async || ApiError::MethodNotAllowed)
         .fallback(async || ApiError::NotFound("no such resource"));
     if origins.is_empty() {
         return router;
@@ -99,6 +100,8 @@ pub enum ApiError {
     /// The balance token is missing, or opens no balance.
     Unauthorized(&'static str),
     NotFound(&'static str),
+    /// A known path called with a method it does not take; the router adds the `Allow` header.
+    MethodNotAllowed,
     /// A block the pool keeps no record of, though its node has it: under `[retention]`, its record expired.
     Expired,
     /// Too many lookups: seconds until the next is allowed.
@@ -143,6 +146,11 @@ impl IntoResponse for ApiError {
             ),
             ApiError::Unauthorized(message) => (StatusCode::UNAUTHORIZED, "unauthorized", *message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, "not_found", *message),
+            ApiError::MethodNotAllowed => (
+                StatusCode::METHOD_NOT_ALLOWED,
+                "method_not_allowed",
+                "this resource does not take that method",
+            ),
             ApiError::Expired => (
                 StatusCode::GONE,
                 "expired",

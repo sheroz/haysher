@@ -52,10 +52,13 @@ GitHub Pages, an S3 bucket, or anything else.
   group, the top hashrates by shortened address, the best shares in one card
   with a tab this round and one over the last 24 hours, each with the hashrate
   of the worker that reached it, miner types, and, with a country database,
-  countries, refreshed every 30 s; in a group, every instance's together, each
-  row with its region, and each region's figures and round start.
+  countries, refreshed every 30 s; in a group, every instance's together, and
+  each region's figures and round start. While the group names its instances,
+  the Regions card and the blocks and stats tables label each by its public
+  name under "Region".
 * `/blocks.html`: the pool's blocks, or in a group every instance's, each with
-  its region, refreshed when the chain tip moves.
+  its region while the group names its instances, refreshed when the chain tip
+  moves.
 * `/block.html#<hash>`: one block the pool found, linked from each block
   table's hash: the node's answer, its confirmations, its header, and its
   coinbase's text and outputs, each named by role, never by address, read again
@@ -80,8 +83,7 @@ pool's status is unknown, with the time of the last check that answered.
 The overview's introduction, which holds its one `h1`, comes first, readable
 while the API is loading or unavailable. The
 lookup gives the username a full-width row, with the optional fleet password
-and button below; narrow screens stack those controls. When group members are
-shown, the table labels their public names under "Region".
+and button below; narrow screens stack those controls.
 
 ## Layout
 
@@ -95,7 +97,7 @@ src/
                    the lookup, on the overview and the fleet page;
                    and the hooks a site fills: intro (the pool's name as the
                    overview's h1 here), connect, about, nav-extra,
-                   footer-extra; and the
+                   footer-extra, block-missing; and the
                    overview's cards a site may replace: setup, miner-settings,
                    authority-key
   brand.css        the brand colour tokens for dark and light themes
@@ -269,8 +271,8 @@ python3 web/build.py --site ../site/site.json --overlay ../site/overlay
 file `src/` lacks, such as a page of its own, is added. `serve.py` takes both
 options too.
 
-The overview and the header carry hooks for such a site, each an empty partial
-here but the intro:
+The overview, the header, the footer, and the block page carry hooks for such
+a site, each an empty partial here but the intro:
 
 * `partials/intro.html`: the overview's first content, outside its
   data-bound parts, so it reads while the pool cannot be reached.
@@ -281,6 +283,8 @@ here but the intro:
 * `partials/about.html`: below the overview, likewise.
 * `partials/nav-extra.html`: links at the end of the header's nav.
 * `partials/footer-extra.html`: extra footer content, preserving the shared disclaimer and credits.
+* `partials/block-missing.html`: on a block's page when the pool has no block
+  with its hash: where to read what happened to it.
 
 The overview's cards that tell a miner how to connect are partials too, filled here, so a site that gives
 the same settings in its own words, such as in its connect partial, can replace them, or empty them:
@@ -320,7 +324,17 @@ meta tag cannot carry, `frame-ancestors`, `X-Content-Type-Options`, and
 
 The pages call the pool's API in one of two ways:
 
-* **On the pool's own origin.** Set `api` in `site.json` to the pool's HTTPS
+* **On the site's own origin, through a proxy**, for a site on the pool's own
+  server. Leave `api` empty, and have the host pass `/api/v1` to the pool, as
+  `hosting/caddy/` and `hosting/nginx/` do. The pool must then trust the
+  host's `X-Forwarded-For`:
+
+  ```toml
+  [portal]
+  trusted_proxy = "127.0.0.1"
+  ```
+
+* **On a hostname of its own.** Set `api` in `site.json` to the pool's HTTPS
   origin, since a browser blocks an HTTPS page from calling plain HTTP. The
   pool must list the site's origin, and restart:
 
@@ -336,15 +350,6 @@ The pages call the pool's API in one of two ways:
   Any other proxy in front of it, such as Cloudflare's without a tunnel,
   would make the pool see the proxy's addresses rather than the viewers'. The
   site itself can sit behind any proxy or CDN.
-* **Through the site's host**, for a site on the pool's own server. Leave
-  `api` empty, and have the host pass `/api/v1` to the pool, as
-  `hosting/caddy/` and `hosting/nginx/` do. The pool must then trust the
-  host's `X-Forwarded-For`:
-
-  ```toml
-  [portal]
-  trusted_proxy = "127.0.0.1"
-  ```
 
 ## Rebranding
 

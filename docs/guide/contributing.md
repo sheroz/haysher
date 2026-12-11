@@ -37,13 +37,15 @@ Keep one topic to a pull request. Say what it changes and why, and how you teste
   binary, the node, and miners.
 * **The guide.** A change to a setting, an endpoint, a Stratum option, or a component updates its page of
   this guide, operator or architecture, in the same pull request.
-* **The changelog.** A change a user or an operator can see adds an entry at the top of
-  [CHANGELOG.md](../../CHANGELOG.md), under an `## Unreleased` heading, which the first change after a release
-  adds, in the style of the entries there. A schema change gives the SQL that
-  brings an existing database up to date.
-* **The checks.** Formatting, clippy, the tests, the end-to-end suite, and markdownlint pass, as
-  [Before You Send a Change](development.md#before-you-send-a-change) lists. CI runs all but the end-to-end
-  suite on every pull request; say in the pull request that you ran it, and how it went.
+* **The changelog.** A change a user or an operator can see adds an entry to
+  [CHANGELOG.md](../../CHANGELOG.md), under `## Unreleased` at the top, in the style of the entries there;
+  the first change after a release adds that heading.
+* **The database.** A schema change adds the next numbered migration, as
+  [Development](development.md#the-rules-a-change-keeps) says.
+* **The checks.** Formatting, clippy, the tests, cargo-deny, markdownlint, the references check, and the
+  end-to-end suite pass, as [Before You Send a Change](development.md#before-you-send-a-change) lists. CI
+  runs all but the end-to-end suite on every pull request; say in the pull request that you ran it, and how
+  it went.
 * **The project's rules**, in [AGENTS.md](../../AGENTS.md). A change written with an AI agent is welcome and
   keeps the same rules; the agent reads them there.
 

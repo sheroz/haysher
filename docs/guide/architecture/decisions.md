@@ -15,8 +15,8 @@ path from socket to journal crosses no network ([Architecture](README.md)).
 ### Solo, pooled, and hybrid are one rule
 
 **Chosen:** every pool pays its finder a configured part of the reward and the pool wallet the rest, shared
-by PPLNS; solo is a part of 100%, pooled 0%. **Set aside:** a separate engine per mode. **Why:** one code
-path for jobs, shares, and accounting, and hybrid pools or a worker's own part come for free
+by PPLNS; solo sets that part to 100%, pooled to 0%. **Set aside:** a separate engine per mode. **Why:** one
+code path for jobs, shares, and accounting, and hybrid pools or a worker's own part come for free
 ([Mining](mining.md#the-reward-split)).
 
 ### One core under two protocols
@@ -73,7 +73,7 @@ sync per share, while no commit that moves money can be lost to a power cut ([St
 **Chosen:** one thread owns the only writable connection and takes each transaction `IMMEDIATE`; readers
 use their own read-only connection. **Why:** no lock contention inside the process, a read-then-write never
 meets another process's commit in between, and pages never queue behind a commit
-([Storage](storage.md#one-writer-many-readers)).
+([Storage](storage.md#one-writer-one-reader)).
 
 ## Accounting
 
@@ -94,8 +94,9 @@ sum to the pool output exactly, and tiny test shares keep their proportions
 ### Shares weighted by what they pay the pool
 
 **Chosen:** each share counts its work scaled by its job's pool output over its miner portion. **Set
-aside:** plain work. **Why:** under plain work, a worker that keeps its whole finder part would also be paid
-from the window, twice over; weighting makes every finder part earn the same in expectation. Each share
+aside:** plain work. **Why:** under plain work, a worker with a large finder part would keep that part when it
+finds a block and also earn full credit in every window, so its work would be paid twice; weighting makes
+every finder part earn the same in expectation. Each share
 keeps its job's amounts, so later config changes do not touch it ([Accounting](accounting.md#weighted-work)).
 
 ### One signed transaction per payout batch
@@ -148,9 +149,9 @@ stream disagree, and store reads grow with the fleets watched, not with viewers 
 
 ### Limit only what the binary alone can see
 
-**Chosen:** the binary limits lookups and open streams per client address and in all, and leaves request
-volume to a proxy or edge in front. **Why:** per-address limits on ordinary reads would refuse real users
-who share one carrier or office address ([Portal](portal.md#limits-and-the-client-address)).
+**Chosen:** the binary limits lookups per client address, and open streams per client address and in all,
+and leaves request volume to a proxy or edge in front. **Why:** per-address limits on ordinary reads would
+refuse real users who share one carrier or office address ([Portal](portal.md#limits-and-the-client-address)).
 
 ### No per-worker metrics
 
@@ -161,10 +162,10 @@ where an address would leak ([Architecture](README.md#metrics)).
 
 ### Vardiff that reads its own jobs
 
-**Chosen:** retarget after about ten shares' worth of work, step by the square root of the ratio, at most
-four times, skip changes under 15%, and count each share at its own job's difficulty. **Set aside:** a
-three-share window. **Why:** a short window cut a real miner's difficulty fourfold whenever one share or none
-arrived ([Mining](mining.md#vardiff)).
+**Chosen:** retarget after about ten shares' worth of work, step by the square root of the ratio, by at
+most a factor of four, skip a retarget whose aim is within 15% of the current difficulty, and count each
+share at its own job's difficulty. **Set aside:** a three-share window. **Why:** a short window cut a real
+miner's difficulty fourfold whenever one share or none arrived ([Mining](mining.md#vardiff)).
 
 ### V2 credits at the easier target
 

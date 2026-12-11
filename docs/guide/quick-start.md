@@ -30,7 +30,7 @@ a user and password, so nothing else needs setting on the node.
 ```sh
 git clone https://github.com/sheroz/haysher.git
 cd haysher
-cargo build --release
+cargo build --release --locked
 ```
 
 The binary is `target/release/haysher`.
@@ -68,13 +68,13 @@ default is `info`.
 The pool keeps its state in `data/main/`, which it creates on its first run. Keep that directory: it
 holds the database, the SV2 authority key, and the key behind every portal link.
 
-The pool has started once every listener is bound:
+The pool has started once every listener is bound, when this reports `haysher_ready 1`:
 
 ```sh
 curl -s 127.0.0.1:9100/metrics | grep haysher_ready
 ```
 
-reports `haysher_ready 1`. Miners get work once the node is synced, which
+Miners get work once the node is synced, which
 `curl -s 127.0.0.1:8080/api/v1/health` reports as `"work":true`. While the node is in initial block
 download, it reports `"node":"ibd"`.
 

@@ -1,6 +1,6 @@
 """`POST /api/v1/lookup` (API reference section 2.2): the lookup cases over JSON. A
 full username, an upper-case bech32 address included, finds its fleet; an address alone, an unknown worker, a
-username that does not parse, and a malformed body are refused, each with its code. A client's lookups past
+username that does not parse, a malformed body, and a GET are refused, each with its code. A client's lookups past
 its budget are refused, whatever they send. None logs or echoes the username. Every response passes the
 privacy scan."""
 
@@ -39,6 +39,14 @@ def test_a_full_username_finds_its_fleet(pool, solo, miner_username):
     address, worker = miner_username.split(".", 1)
     typed = look_up(pool, {"username": f" {address.upper()}.{worker} "})
     assert typed.json == {"fleet": fleet}, "an upper-case bech32 address is the same address"
+
+
+def test_a_method_the_path_does_not_take_is_refused_in_json(pool):
+    refused = pool.portal.api("/api/v1/lookup")
+    assert (refused.status, refused.json["error"]) == (405, "method_not_allowed")
+    assert set(refused.json) == {"error", "message"}
+    assert refused.header("allow") == "POST"
+    assert refused.header("cache-control") == "no-store"
 
 
 def test_each_refusal_has_its_code_and_echoes_nothing(pool, solo, miner_username):

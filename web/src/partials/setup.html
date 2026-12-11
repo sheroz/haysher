@@ -4,7 +4,7 @@
     <template>
       <article class="card">
         <h2><span data-bind="name"></span> setup</h2>
-        <p class="muted">The port you connect to picks the pool, and each pool takes Stratum V1, V2, or both. A device that asks for the host and port apart takes them from the rows under the URLs.</p>
+        <p class="muted">The port you connect to picks the pool, and each pool takes Stratum V1, V2, or both. If your miner asks for the host and port separately, use the rows below the URLs.</p>
         <!-- The URLs, then their host and ports apart, named as miners' own settings name them. The ports say
              which protocol each is for only where the pool takes both. -->
         <dl class="settings">
@@ -29,7 +29,7 @@
             <dd class="copy"><code data-bind="stratum_v2_port"></code> <button type="button" data-copy>Copy</button></dd>
           </div>
         </dl>
-        <p class="muted" data-if="stratum_v2_port">Over V2, a device that asks for them apart also takes the pool's <a href="#authority-key">authority key</a>.</p>
+        <p class="muted" data-if="stratum_v2_port">A V2 miner that asks for them separately also needs the pool's <a href="#authority-key">authority key</a>.</p>
 
         <div data-if="rule=solo">
           <p class="muted">The device that finds a block is paid <span data-if="miner"><span data-bind="miner" data-format="portion"></span> of its reward</span><span data-if="!miner">its reward, less the fees below,</span> to your address in that block's coinbase: the pool never holds it.</p>
@@ -40,7 +40,7 @@
         </div>
 
         <div data-if="rule=personal">
-          <p class="muted">The device that finds a block is paid the part of its reward it chose, <span data-bind="finder" data-format="portion"></span> unless it sets one, from <span data-bind="personal.min" data-format="portion"></span> to <span data-bind="personal.max" data-format="portion"></span>, in that block's coinbase. The rest, after fees, is shared by work among <span data-bind="name"></span> miners, weighted by what each device leaves to the pool. See <a href="#payouts">payouts</a> below.</p>
+          <p class="muted">The device that finds a block is paid, in that block's coinbase, the part of its reward it chose, from <span data-bind="personal.min" data-format="portion"></span> to <span data-bind="personal.max" data-format="portion"></span>, or <span data-bind="finder" data-format="portion"></span> if it chose none. The rest, after fees, is shared by work among <span data-bind="name"></span> miners, weighted by what each device leaves to the pool. See <a href="#payouts">payouts</a> below.</p>
           <p class="muted">A device chooses its part by adding it to its username after a +: as a percent, <code>&lt;address&gt;.&lt;worker&gt;+50</code>, or a fixed amount, <code>+0.5btc</code> or <code>+50000000sats</code>. A part outside the range is paid at the nearer bound. Whatever the part, each share earns the same in expectation: a larger part trades the pool's steady payouts for its own blocks' variance.</p>
         </div>
 

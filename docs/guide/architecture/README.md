@@ -21,9 +21,9 @@ change to a component updates its page in the same change.
 
 Haysher is one binary and, when it serves, one process: every pool, both Stratum versions, the
 accounting, the portal, and the metrics run in it, on one Tokio runtime. It needs nothing beside it but
-Bitcoin Core. Its state is one SQLite database and a few key files in the data directory, and the web app it
-serves is compiled into the binary. One config file describes one network; a second network is a second
-process with its own config and data directory.
+Bitcoin Core. Its state is one SQLite database, the found blocks' hex in `blocks/`, and a few key files in the
+data directory, and the web app it serves is compiled into the binary. One config file describes one network;
+a second network is a second process with its own config and data directory.
 
 The binary's subcommands, from [main.rs](../../../src/main.rs):
 
@@ -50,8 +50,9 @@ The binary's subcommands, from [main.rs](../../../src/main.rs):
 5. The current round is read back from the database before anything can end it or count in it
    ([round.rs](../../../src/telemetry/round.rs)), then the block submitter, the block lifecycle, and the
    rollup task start.
-6. Each pool that pays a pool output records its accounting window. Blocks whose solution was journaled but
-   not yet allocated before a crash are allocated now. A pause for reconciliation is reported.
+6. Each pool that can pay a pool output records its PPLNS window policy. Blocks whose solution share was never
+   journaled take their pool's window up to its last journaled share, and blocks journaled but not yet
+   allocated before a crash are allocated now. A pause for reconciliation is reported.
 7. With `[payouts]`, the payout worker starts; then the share journal.
 8. With `[geo]`, the country database opens. The portal's pages are assembled, so a site that cannot be
    built stops the pool before a miner connects.
@@ -67,7 +68,8 @@ Bitcoin Core nodes ── templates, tips (RPC, ZMQ) ──▶ node fleet ──
 miners ── shares ──▶ V1 / V2 sessions ── share check ──┬──▶ telemetry (memory) ── rollups ──▶ store  │
                                                        ├──▶ journal (pooled credit) ───────▶ store  │
                                                        └──▶ found block ──▶ submitter ──▶ every node
-node fleet ── tip ──▶ lifecycle ── confirmed / orphaned / mature ──▶ store ──▶ PPLNS ──▶ ledger
+journal + found block ──▶ PPLNS ──▶ ledger (pending)
+node fleet ── tip ──▶ lifecycle ── confirmed / mature / orphaned ──▶ ledger (available or reversed)
 ledger ──▶ payout batches ──▶ payout wallet (on the node)
 store, telemetry ──▶ portal: JSON API and streams ──▶ the web app in the browser
 ```
@@ -76,12 +78,13 @@ store, telemetry ──▶ portal: JSON API and streams ──▶ the web app in
   pool's jobs are built from it, with that pool's coinbase ([Mining](mining.md), [Nodes](nodes.md)).
 * **Shares.** A V1 session or a V2 channel turns a miner's submission into one share check, shared by both
   protocols ([Stratum](stratum.md)). The share updates its worker's live values in memory at once
-  ([Telemetry](telemetry.md)). In a pool that pays a pool output, it is also written to the share journal
+  ([Telemetry](telemetry.md)). When its job pays a pool output, it is also written to the share journal
   before the miner is answered ([Accounting](accounting.md), [Storage](storage.md)).
-* **Blocks.** A share that meets the network target is a block. It is written to disk and submitted to every
-  node at once ([Nodes](nodes.md)). The lifecycle follows it until it matures or is orphaned, and a pooled
-  block's pool output is then shared by PPLNS into miners' balances, which payout batches pay
-  ([Accounting](accounting.md)).
+* **Blocks.** A share that meets the network target is a block. It is submitted to every node at once and
+  written to disk ([Nodes](nodes.md)). A block's pool output, if it pays one, is shared by PPLNS as soon as
+  both the block and its solution share are recorded, and credited to miners' balances as pending. The
+  lifecycle then follows the block: once it has matured, with `maturity_buffer` blocks more, the credits
+  become available for payout batches; if it is orphaned, they are reversed ([Accounting](accounting.md)).
 * **Reading.** The portal builds each JSON resource and its stream from one model over the store and the
   live telemetry. The binary renders no page: the web app it serves reads the API in the browser
   ([Portal](portal.md)).
@@ -93,16 +96,16 @@ Each long-running part is a Tokio task, or a thread where it blocks, and they ta
 | Part | Module | Runs | Talks over |
 | --- | --- | --- | --- |
 | Node fleet | [node/fleet.rs](../../../src/node/fleet.rs) | Per node, tasks for health, templates, and ZMQ tips; one that chooses | `watch`: the current `Work`, the fleet's status, the primary's state |
-| Stratum sessions | [stratum/](../../../src/stratum/) | One task per connection | reads `Work`; sends found blocks and journal entries |
+| Stratum sessions | [stratum/](../../../src/stratum/) | One task per connection; a V2 connection also has a frame reader | reads `Work`; sends found blocks and journal entries |
 | Share journal | [pool/journal.rs](../../../src/pool/journal.rs) | One task | `mpsc` of entries, each answered over a `oneshot` once committed |
 | Store writer | [store/mod.rs](../../../src/store/mod.rs) | One thread owns the database | each commit answered over a `oneshot` |
 | Block submitter | [pool/submitter.rs](../../../src/pool/submitter.rs) | One task | `mpsc` of found blocks, fanned out to every node |
-| Block lifecycle | [pool/lifecycle.rs](../../../src/pool/lifecycle.rs) | One task | watches `Work` and the fleet's status for new tips |
+| Block lifecycle | [pool/lifecycle.rs](../../../src/pool/lifecycle.rs) | One task | watches `Work` for new tips and is woken after each answer the submitter records; asks the node the fleet's status names as source |
 | Rollups | [telemetry/rollup.rs](../../../src/telemetry/rollup.rs) | One task, each period | reads telemetry, writes the store; with `[retention]`, removes stale fleets |
 | Payouts | [pool/payouts.rs](../../../src/pool/payouts.rs) | One task, each interval, with `[payouts]` | the store and the payout wallet |
 | Snapshots | [store/backup.rs](../../../src/store/backup.rs) | One task, each interval, with `[backup]` | its own read of the database |
 | Country database | [geo.rs](../../../src/geo.rs) | One task, hourly, with `[geo]` | reopens the file when it changes |
-| Group polling | [group.rs](../../../src/group.rs) | One task, with `[group]` | the members' public API |
+| Group polling | [group.rs](../../../src/group.rs) | One task per member, with `[group]` | the members' public API |
 | Metrics | [metrics.rs](../../../src/metrics.rs) | The Prometheus listener | reads state when scraped |
 | Portal | [portal/](../../../src/portal/) | The HTTP listener | reads the store, telemetry, and the fleet's state |
 

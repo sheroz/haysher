@@ -23,7 +23,4 @@ setting, an endpoint, a Stratum option, or a component updates its page in the s
 10. [Contributing](contributing.md): reporting a bug or a vulnerability, proposing a change, and review.
 11. [Architecture](architecture/README.md): how the code works, its parts, and why it is built this way.
 
-The list above is the guide's order: the website's sidebar is read from it, with each architecture page
-after the architecture overview, in its README's order.
-
 Haysher is [MIT licensed](../../LICENSE).

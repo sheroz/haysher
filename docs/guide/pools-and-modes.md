@@ -86,12 +86,12 @@ For a block whose reward is R, its subsidy plus its transaction fees:
    finder, or else a finder part below its own address's dust limit goes to the pool output.
 
 The coinbase pays the finder's part to the address in the finder's username, then the pool output to
-`[addresses] pool_wallet`, then each fee. An output of 0 is left out, so a solo coinbase has no pool
-output and a pooled coinbase has no finder output.
+`[addresses] pool_wallet`, then each fee. A finder or pool output of 0 is left out, so a solo coinbase
+has no pool output and a pooled coinbase has no finder output; a fee output is written even at 0.
 
 ### Solo, Pooled, and Hybrid
 
-The portal names each pool's kind from its `finder`, to word its rule:
+The portal names each pool's kind from its `finder` and `personal`, to word its rule:
 
 | Kind | `finder` | What a block pays | Shares |
 | --- | --- | --- | --- |
@@ -135,10 +135,10 @@ personal = { min = { percent = 0 }, max = { percent = 50 } }
   gets `finder`.
 * The worker page shows the part its coinbase pays for a block found now.
 
-Because the window weighs each share by what its job leaves to the pool (below), every part earns
-the same in expectation. Choosing a part is choosing variance, not return. `max` keeps a pool a
-pool: in a window that is mostly high-part work, a worker keeping 0% is paid mostly from its own
-blocks.
+[The window](#the-pplns-window) weighs each share by what its job leaves to the pool, so every part
+earns the same in expectation: choosing a part changes variance, not return. `max` keeps the pool
+shared: where most of the window's work asks for a high part, other workers' blocks pay the pool
+little, so a worker that asks for 0% is paid mostly from blocks it finds itself.
 
 ## Fees
 
@@ -182,7 +182,8 @@ maturity_buffer = 0
 * A pool may set either key under `[pools.accounting]`, each falling back to `[accounting]`.
   `maturity_buffer` is global only.
 * A share counts the work of the target it was assigned, not the difficulty its hash happened to
-  reach, so a vardiff change never alters its credit.
+  reach. On V1 a vardiff change never alters that credit; on V2 a share is credited at the easier of
+  its job's target and the channel's current one.
 * Each share's work is weighted by its job's contribution: the pool output over the miner portion of
   the job it was mined on. On a pooled pool every share counts in full. On a hybrid pool at 33.33%
   with no fees, every share counts two thirds, so the window holds 1.5 times as much plain work. A
@@ -219,6 +220,9 @@ the tag:
   `worker_names = true` must also set `worker_names = false`.
 * The name is the worker name after the address's dot, without the options, cut to 32 characters. A
   worker mining as a bare address has none, and its blocks carry the tag alone.
+* A name that matches another pool's tag, from the list the release ships in
+  [pool-tags.json](../../src/mining/pool-tags.json), regardless of case, is not written either: its
+  blocks carry the tag alone. The worker still mines under it.
 * A name written to a block stays on the chain for good, beside the finder's address where the pool
   pays a finder. That is why both flags are off by default.
 

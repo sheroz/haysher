@@ -18,11 +18,11 @@ miner ──► Submission ──► Job::header ──► share::check ──�
 
 ## Templates and Jobs
 
-The node watcher publishes the current work on a `tokio::sync::watch` channel as `Work`, defined in
-[template.rs](../../../src/node/template.rs): either `Work::None`, when no node may source templates, or a
-`Template`. Each `Template` carries a sequence number `seq`, counted across every node, a `clean` flag set
-when the prevhash is new, and the node's `BlockTemplate` with its version normalized (below). The watcher
-itself is described under [nodes](nodes.md).
+The node selector ([fleet.rs](../../../src/node/fleet.rs)) publishes the current work on a
+`tokio::sync::watch` channel as `Work`, defined in [template.rs](../../../src/node/template.rs): either
+`Work::None`, when no node may source templates, or a `Template`. Each `Template` carries a sequence number
+`seq`, counted across every node, a `clean` flag set when the prevhash is new, and the node's `BlockTemplate`
+with its version normalized (below). The selector and the node watchers are described under [nodes](nodes.md).
 
 A `Job`, in [job.rs](../../../src/mining/job.rs), is the work one template yields for one pool and one
 payout script. It holds the template's height, prevhash, version, bits, and `curtime`, the coinbase split
@@ -58,12 +58,13 @@ coinb2: sequence 0xffffffff | outputs | lock time 0
 ```
 
 * **The scriptSig** is the BIP34 height, a push of the signature, then the 12-byte push that holds the
-  extranonce. Compile-time assertions keep the longest signature within a single-byte push (75 bytes) and
-  the whole scriptSig within consensus's 100 bytes.
+  extranonce. The config is refused at startup when a pool could produce a scriptSig over consensus's 100
+  bytes, and `build` asserts it. The longest signature is 74 bytes, so it fits a single-byte push.
 * **The signature** (`Signature`) is the configured tag, `/haysher/` by default and at most 32 bytes.
   Where the pool writes worker names, under `worker_names` or under `worker_names_opt_in` for a worker that
   asked with `+name`, it is followed by `Mined by <worker>/`, the name cut to 32 bytes. Worker names are
-  ASCII, so the cut always falls on a character boundary.
+  ASCII, so the cut always falls on a character boundary. A worker name that matches a pool tag in the shipped
+  `pool-tags.json` is left out, and the signature is then the tag alone.
 * **The outputs** are the finder's part, then the pool output, each left out when 0, then each fee in
   config order, then the template's witness commitment at value 0 when it has one.
 * **The witness.** When the block commits to witnesses, `CoinbaseParts::transaction` adds the 32-byte zero
@@ -103,7 +104,7 @@ for operators, and [accounting](accounting.md) what happens to the pool output.
 digits, and `-`, cheap to clone, and stored with every block, share, balance, and worker handle. It is
 never `fleet`: a worker handle hashes `<id>:<username>` and a fleet handle `fleet:<address>`, so a pool of
 that id would give a worker with a bare address its fleet's handle. An id read back from the database
-parses whatever the config holds, so a pool no longer configured still shows.
+parses even when no configured pool has it, so a pool that is no longer configured still shows.
 
 `Pool` is built once from the config and shared as an `Arc`. Its methods answer the questions the rest of
 the engine asks:
@@ -187,15 +188,16 @@ resent copy of the same share is refused as a duplicate, so a block is sent once
 controller. `Vardiff` aims at one share per configured `share_interval`, clamped between the configured
 `floor` and `ceiling`.
 
-* **Start.** At the miner's hint, clamped to the bounds, or at the floor without one.
+* **Start.** At the miner's hint, clamped to the bounds, or at the floor without one. On a test chain, a V1
+  password `fixed-d=N` holds the difficulty at N for the session instead (`Vardiff::fixed`).
 * **Estimate.** It sums the difficulty of each accepted share at the difficulty its own job assigned, so
   shares still arriving on older, easier jobs after a change do not skew the estimate.
 * **When.** It retargets once the window holds 10 shares' worth of work at the current difficulty, or once
   the window spans the 10 intervals they were due in. `on_tick`, called every interval, covers a miner that
   went quiet and sends nothing to trigger a retarget.
 * **How far.** The difficulty aimed at is the observed work rate times the interval. A step goes halfway
-  there, geometrically (the square root of the ratio), and at most 4× up or down. A change under 15% is
-  not sent.
+  there, geometrically (the square root of the ratio), and at most 4× up or down. An aim within 15% of the
+  current difficulty changes nothing.
 
 The constants carry their reasons in the code: a 3-share window cut a real miner's difficulty 4× whenever
 one share or none arrived, and the half step halves the noise of a 10-share sample while a far-off start

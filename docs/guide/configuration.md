@@ -301,6 +301,7 @@ restart.
 | --- | --- | --- | --- |
 | `host` | string | the request's `Host` | Where miners connect, as the portal's connection settings give it. |
 | `domains` | list of strings | `[]` | The sites' domains, for an instance that several sites share. |
+| `solo_prefix` | boolean | false | Give solo pools `solo.<domain>` in place of `stratum.<domain>`. |
 | `authority_switch` | string | none | The day, `YYYY-MM-DD`, a new Stratum V2 authority key takes over, announced on the overview. |
 
 `host` is a domain name or an IP address, an IPv6 one in brackets, with no scheme and no port; each pool's
@@ -311,6 +312,10 @@ gets a DNS-only `stratum.` name for miners. A request to one of the domains, or 
 to connect to `stratum.` before that domain, so with `domains = ["example.com"]`, both `example.com` and
 `portal.example.com` name `stratum.example.com`. A request to any other host, such as an IP address, names
 that host. `domains` takes domain names only, and cannot be set beside `host`.
+
+With `solo_prefix`, a solo pool's name is `solo.` before the domain, such as `solo.example.com`; other
+pools keep `stratum.`. Give each site a DNS-only `solo.` name too before setting it. It changes nothing
+beside `host`, or for a request to any other host.
 
 `authority_switch` announces a rotation of the authority key, together with the next key that
 `haysher authority next` makes in the data directory: the overview then shows the next key and the day
@@ -399,15 +404,22 @@ What every coinbase's scriptSig says after the block height.
 | `worker_names` | boolean | false | Follow the tag with `Mined by <worker>/` in every block. |
 | `worker_names_opt_in` | boolean | false | Do so only for a worker that adds `+name` to its username. |
 
-The worker name is the part of the username after the address's dot, cut to 32 characters. A name written
-to a block stays on the chain for good, so both are off by default. A pool may set either under its own
-`[pools.coinbase]`, and no pool may have both on.
+The worker name is the part of the username after the address's dot, cut to 32 characters. A name that
+matches a mining pool's tag, from the list shipped with the release in `src/mining/pool-tags.json`, is left
+out of the coinbase; the worker still logs in. A name written to a block stays on the chain for good, so
+both are off by default. A pool may set either under its own `[pools.coinbase]`, and no pool may have both
+on.
+
+At startup, the pool checks that each pool's longest possible scriptSig, with the block height, the tag,
+worker names where they are on, the extranonces, and their push opcodes, fits Bitcoin's 100-byte limit,
+and refuses to start when it does not.
 
 ## `[group]`
 
-Other Haysher instances, on hosts of their own, whose figures the portal's overview adds to this
-one's, as totals alone, and whose blocks and stats the blocks and stats pages list with this one's. Without
-`[group]`, the portal shows this instance alone.
+Other Haysher instances, each on its own host. The stats page's Round card adds their figures to this
+instance's, as totals only, and the blocks and stats pages list their blocks and stats beside this
+instance's. With `show_members`, the stats page's Regions card lists each instance. Without `[group]`, the
+portal shows this instance alone.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
@@ -518,18 +530,18 @@ The Stratum connections the pool admits. Without `[admission]`, or for a key lef
 | `connections_per_ip` | integer | none | Connections each client address may hold open, over every listener, V1 and V2. At least 1. |
 | `max_connections` | integer | none | Connections the pool holds open in all. At least 1. |
 | `max_hash_rate` | number | none | The hashrate a connection may show, V1 or V2, in hashes a second, such as `5e12` for 5 TH/s. Positive. |
-| `over_message` | text | "This pool is for slower miners: connect to one for your hashrate" | What a connection over `max_hash_rate` is told before it is closed. |
+| `over_message` | string | "This pool is for slower miners: connect to one for your hashrate" | What a connection over `max_hash_rate` is told before it is closed. Not empty. |
 | `refusal_secs` | integer | 3600 | How long the address of a connection over `max_hash_rate` is then refused. Positive. |
 
 * A connection over a limit is closed as soon as it is accepted, before anything is read.
 * A connection counts until it closes. One whose miner vanished without closing, such as a device that
   restarted, is closed by TCP keepalive about 90 s after its last traffic.
-* A connection's hashrate is measured from its accepted shares over the last minute, first once it has
-  been open a minute and then at each share; a V2 connection's over all its channels, so a proxy carrying a
-  farm over one connection is held to `max_hash_rate` as one miner. The hashrate a V2 channel reports is not
-  judged. Over `max_hash_rate`, the connection is told `over_message` and closed, and its address is refused
-  on every listener for `refusal_secs`. A block it found is never lost: the pool submits it before the share
-  is credited.
+* A connection's hashrate is measured from its accepted shares over the last minute. It is first checked
+  once the connection has been open a minute, then at each share. A V2 connection is measured over all its
+  channels, so a proxy carrying a farm over one connection is held to `max_hash_rate` as one miner. The
+  hashrate a V2 channel reports is not judged. Over `max_hash_rate`, the connection is told `over_message`
+  and closed, and its address is refused on every listener for `refusal_secs`. A block it found is never
+  lost: the pool submits it before the share is credited.
 * A V1 connection is told by `client.show_message`, which firmware such as AxeOS shows. A V2 connection gets a
   CloseChannel for each of its channels, with `over_message`, cut to 255 bytes, as the reason.
 * A connection sent away is logged as a warning. One refused when accepted is logged at debug only, since
@@ -565,18 +577,3 @@ fleet_days = 30
 * It is taken only with `network = "regtest"`, and refused beside `[payouts]` or where any pool can pay a
   pool output or a fee: the accounting needs the record of every block whose coinbase the pool wallet holds,
   so removing one would stop payouts.
-
-### Solo connection names and coinbase limits
-
-Set `solo_prefix = true` in `[public]` to publish `solo.<domain>` in solo pools' API and overview
-connection settings. Set `[public].domains` to the site's domains and provision the matching DNS records
-before publishing them. Other pool modes continue to use `stratum.<domain>`. An explicit `[public].host`
-is used as written. The default is `solo_prefix = false`.
-
-Startup checks each pool's largest possible coinbase scriptSig against the 100-byte consensus limit,
-including the block height, tag, enabled worker names, extranonces, and push opcodes. Worker names that
-match a mining-pool tag in the shipped snapshot are omitted from the coinbase; their login is unaffected.
-The snapshot is shipped in `src/mining/pool-tags.json` and is not fetched at runtime.
-
-The database is `haysher.sqlite3`, and snapshots use the `haysher-` prefix. Copy the existing data directory,
-including its authority and handle keys, when moving an installation.

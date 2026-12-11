@@ -1,6 +1,7 @@
-//! The group's totals: this instance's figures plus each counted member's, for the overview's
-//! card and `GET /api/v1/group` (API reference section 2.11), both from one model. Without `show_members` it
-//! names no member; with it, it lists each instance by its label, never by a member's name or URL.
+//! The group's totals: this instance's figures plus each counted member's, for the stats page's Round and
+//! Regions cards and `GET /api/v1/group` (API reference section 2.11), both from one model. Without
+//! `show_members` it names no member; with it, it lists each instance by its label, never by a member's name
+//! or URL.
 //!
 //! The group's blocks and stats, `GET /api/v1/group/blocks` and `GET /api/v1/group/stats` (sections 2.13 and
 //! 2.14), merge this instance's lists with each member's last read, each row naming its instance the same way.

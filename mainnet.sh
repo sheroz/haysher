@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-cargo build --release
+cargo build --release --locked
 
 log_dir=data/main/logs
 mkdir -p "$log_dir"

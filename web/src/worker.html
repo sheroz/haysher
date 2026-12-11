@@ -18,8 +18,8 @@
 <!-- One device, opened as /worker.html#<handle>. js/pages/worker.js shows one data-state at a time, and fills
      the data-bind fields from the pool's worker resource and its stream (API reference sections 2.5 and 2.6);
      js/bind.js lists what each data-* attribute does. The pool sends no worker name and no fleet with a worker,
-     since worker handles are public, so the page never links to a fleet, and takes its title from the name
-     this browser saved on the fleet page, if any. -->
+     since worker handles are public, so the page links to its fleet only where this browser saved that fleet,
+     and takes its title from the name this browser saved on the fleet page, if any. -->
 
 <p class="muted" data-state="loading">Loading…</p>
 <noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
@@ -27,7 +27,7 @@
 <div data-state="not-found" hidden>
   <h1>Not found</h1>
   <p>No worker has this link.</p>
-  <p><a href="/">Back to the overview</a></p>
+  <p><a href="/">Back to Home</a></p>
 </div>
 
 <div data-state="failed" hidden><template>
@@ -56,7 +56,7 @@
     <div data-if="setup.worker_names_opt_in">
       <p data-if="name_written">Its worker name is written into the blocks it finds, as Mined by &lt;worker&gt;/, and stays on the chain for good.</p>
       <div data-if="!name_written">
-        <p data-if="name_asked">It mines as a bare address, so it has no worker name to write.</p>
+        <p data-if="name_asked">It mines with an address alone, so it has no worker name to write.</p>
         <p data-if="!name_asked">Its worker name is not written into the blocks it finds: add +name to its username to ask.</p>
       </div>
     </div>
@@ -70,7 +70,7 @@
     <p data-if="setup.personal">
       Its finder part:
       <span data-if="finder_sats"><span data-bind="finder_sats" data-format="btc"></span> BTC of a block found now</span><span data-if="!finder_sats">–</span>,
-      <span data-if="part">as it asked <span data-bind="part" data-format="portion"></span></span><span data-if="!part">the pool's own, as it asked none</span>.
+      <span data-if="part">from the <span data-bind="part" data-format="portion"></span> it asked for</span><span data-if="!part">the pool's default, since it asked for none</span>.
     </p>
   </div>
 

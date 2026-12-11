@@ -357,7 +357,7 @@ portal takes it as a bearer token on `GET /api/v1/balance`, so it never appears 
 | Block found while the journal cannot write | At the next start, its window ends at the last journaled share, and it is allocated |
 | Node rejects a block | Its allocations, if any, are void; final |
 | Block orphaned before payout | Pending or available credits reversed; restored if it returns |
-| Block orphaned after its balances were reserved or paid | Credits stand; payouts pause until the operator runs `payouts resume` |
+| Block orphaned after its balances were reserved or paid | Credits stand; payouts pause until the operator runs `haysher payouts resume` |
 | Crash or timeout during a batch | The same signed transaction is sent again; never a second payment |
 | Batch transaction reorged out | Batch stays unconfirmed, inputs relocked, same bytes resent |
 | Payout wallet locked | Batch waits reserved until the wallet is unlocked |

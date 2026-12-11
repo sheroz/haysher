@@ -62,16 +62,18 @@ ssh root@pool.example.com systemctl restart haysher
 ### Rolling Back
 
 If the new binary is not ready within 30 seconds, the script rolls back by itself: it prints the
-service's last 20 log lines, copies `haysher.prev` back over `haysher`, restarts the service, and
-exits with an error.
+service's last 20 log lines, copies `haysher.prev` to a new file and renames it over `haysher`,
+restarts the service, and exits with an error.
 
 To roll back a release that came up ready but misbehaves, do the same by hand on the server:
 
 ```sh
 cd /opt/haysher
-cp -p haysher.prev haysher
+cp -p haysher.prev haysher.new && mv haysher.new haysher
 systemctl restart haysher
 ```
+
+A rename replaces the running binary safely; copying straight over it can fail with "Text file busy".
 
 Only the binary goes back; the database stays as the new release left it. A database at a newer schema
 version than a binary knows is refused at startup, with an error that says so. After a release that migrated
@@ -225,11 +227,11 @@ directory, written under a hidden name and renamed into place, so a copy never t
 `keep` are kept. A snapshot that fails is logged, `cannot snapshot the database`, and counted in
 `haysher_backups_failed_total`; mining carries on.
 
-A snapshot on the pool's own disk is lost with it, so copy them to another host. Pulling them from that host
-keeps the pool's host from reaching the copies: a key that may only read the snapshot directory, limited in
-the pool host's `authorized_keys` with rsync's `rrsync -ro`, and an `rsync` without `--delete` on a timer,
-skipping hidden files. [deploy/backup-pull.service](../../deploy/backup-pull.service) and its timer are one
-such pull. Keep the keys apart from the snapshots ([Files to keep safe](#files-to-keep-safe)).
+A snapshot on the pool's own disk is lost with it, so copy them to another host. Pull them from that host, so
+the pool's host cannot reach the copies. Give the pulling host a key that can only read the snapshot
+directory, limited with rsync's `rrsync -ro` in the pool host's `authorized_keys`, and run `rsync` on a timer
+without `--delete`, skipping hidden files. [deploy/backup-pull.service](../../deploy/backup-pull.service)
+and its timer are one such pull. Keep the keys apart from the snapshots ([Files to keep safe](#files-to-keep-safe)).
 
 To restore a snapshot:
 
@@ -249,8 +251,9 @@ halts payouts until they agree, so no batch is paid twice.
 
 ## The Payout Wallet
 
-With [`[payouts]`](configuration.md#payouts), the pool pays from a wallet on the node. Encrypted, nothing on
-the host can spend from it while it is locked, and each batch waits for you to unlock it. Two scripts in the
+With [`[payouts]`](configuration.md#payouts), the pool pays from a wallet on the node. If the wallet is
+encrypted, nothing on the host can spend from it while it is locked, and each batch waits for you to unlock
+it. Two scripts in the
 repository manage an encrypted payout wallet from your own machine. Each passes the passphrase to the node's
 `bitcoin-cli` over SSH on standard input, so it never reaches a command line, the process list, a file, or
 the shell history.
@@ -263,7 +266,8 @@ checksum, and removes it from the host. It refuses to run when the local backup 
 [unlock.sh](../../unlock.sh) signs a waiting batch. It reads the health check: when `payouts` reads
 `locked`, it asks for the passphrase, unlocks the wallet for at most 300 seconds, or the seconds given, as
 in `./unlock.sh 600`, and waits for the batch to be signed. It then locks the wallet again and prints the
-batch's txid. When no batch waits, it asks before unlocking.
+batch's txid. When no batch waits, it asks before unlocking, and then leaves the wallet to lock itself
+when the time runs out.
 
 Both read their settings from `deploy.env`, as `deploy.sh` does, with the environment taking precedence:
 
@@ -315,7 +319,7 @@ shows the next key on the overview ahead of the switch, so miners can prepare:
    It prints the next key's public key; run again, it keeps the key and prints it again:
 
    ```sh
-   haysher authority next --config /path/to/config.toml
+   sudo -u haysher /opt/haysher/haysher authority next --config /opt/haysher/config/pool.toml
    ```
 
 2. Keep a copy of it with the current key's, off the host.
@@ -328,22 +332,22 @@ shows the next key on the overview ahead of the switch, so miners can prepare:
 
 From the switch on, a V2 miner pinned to the old key is refused, and the log names it as one that may not
 trust the pool's authority key, until its owner enters the new key or V2 URL. A miner pinned to the new key
-before the switch is refused until it. Stratum V1 miners are not affected.
+before the switch is refused until the switch. Stratum V1 miners are not affected.
 
 ## The Country Database
 
 With `[geo]`, the stats page reads a country database, such as DB-IP's IP to Country Lite, published
 monthly. [deploy/geo-update.sh](../../deploy/geo-update.sh) fetches the current month's file into
 `/opt/haysher/geo` and replaces it in one rename, leaving the last good copy when a fetch fails. Run
-it monthly from a systemd timer or cron. The pool checks the file hourly and reopens it when it changes,
-so an update needs no restart. A missing file stops the pool at startup, so fetch it once by hand before
-setting `[geo]`.
+it monthly from a systemd timer or cron. It fetches into that directory, so create it first:
+`install -d /opt/haysher/geo`. The pool checks the file hourly and reopens it when it changes, so an update
+needs no restart. A missing file stops the pool at startup, so fetch it once by hand before setting `[geo]`.
 
 ## Templates in `deploy/`
 
-[deploy/](../../deploy/) holds templates for running a pool on a host of your own. Each says where it goes in
-its first lines; replace its example names and placeholders, such as `pool.example.com` and `<pool-host>`,
-with your own.
+[deploy/](../../deploy/) holds templates for running a pool on a host of your own. Each but `dashboard.json`
+says where it goes in its first lines; replace its example names and placeholders, such as
+`pool.example.com` and `<pool-host>`, with your own.
 
 | File | What it is |
 | --- | --- |
@@ -354,7 +358,7 @@ with your own.
 | [alerts.yaml](../../deploy/alerts.yaml), [dashboard.json](../../deploy/dashboard.json) | Alert rules and a dashboard for that stack, which [grafana-push.py](../../deploy/grafana-push.py) writes to it. |
 | [geo-update.sh](../../deploy/geo-update.sh) | A monthly fetch of the [country database](#the-country-database). |
 
-## Not Built In Yet
+## Not Built In
 
 * Copies off the host. The pool snapshots its database with `[backup]`, but copying the snapshots and
   the keys elsewhere is up to you ([Snapshots](#snapshots)).

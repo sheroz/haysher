@@ -13,11 +13,11 @@ Everything lives in the data directory (`data_dir`):
 | Path | What it holds |
 | --- | --- |
 | `haysher.sqlite3` | The database, in WAL mode, with its `-wal` and `-shm` files |
-| `blocks/` | Each found block's hex, `<hash>.hex`, kept for resubmission ([Nodes](nodes.md)) |
+| `blocks/` | Each found block's hex, `<hash>.hex`, kept for resubmission ([Nodes](nodes.md)); with `[retention]`, removed with its finder's fleet |
 | `backups/` | Database snapshots, with `[backup]`; the directory is configurable |
-| `handle.key`, `sv2-authority.key` | Keys, not covered here ([Security](security.md)) |
+| `handle.key`, `sv2-authority.key`, and `sv2-authority.next.key` during a rotation | Keys, not covered here ([Security](security.md)) |
 
-## One Writer, Many Readers
+## One Writer, One Reader
 
 `Store::open` opens the database, applies migrations, and starts one writer thread, named `store`, that owns
 the only writable connection. Every write is a closure sent to that thread over a channel. The thread runs
@@ -29,9 +29,9 @@ therefore never meets another process's commit in between, such as the one `hays
 while the pool runs. SQLite's busy timeout, five seconds by default in `rusqlite`, waits for that other
 commit to end. An error from the closure rolls the transaction back, and nothing of it is written.
 
-The portal reads through a `Reader`: a read-only connection beside the writer, used from a blocking task. WAL
-mode lets it read while the writer commits, so a page never queues behind a commit, and a write through it
-fails.
+The portal, the metrics endpoint, and the round's seeding read through one `Reader`: a read-only connection
+beside the writer, used from a blocking task. WAL mode lets it read while the writer commits, so a page never
+queues behind a commit, and a write through it fails.
 
 ## Two Kinds of Commit
 
@@ -71,7 +71,7 @@ session          journal writer task          store writer thread
    |                      |                          |  written to the WAL (not yet synced)
    |                      |<-------------------------|  sequence, or none for a duplicate
    |<---------------------|                          |
-   |  answer the miner: accepted                     |  synced within 0.5 s, or by the next commit
+   |  answer the miner: accepted                     |  synced within 0.5 s, or by the next synced commit
 ```
 
 1. The session calls `Journal::record` and waits.
@@ -105,7 +105,7 @@ refuses it with `StoreError::Newer` rather than run on a schema it does not know
 
 | Table or view | What it holds | Written by |
 | --- | --- | --- |
-| `blocks` | One row per found block: height, pool, status, the node's answer, the finder, the reward split | The submitter, the lifecycle task, and the journal (the window cutoff) |
+| `blocks` | One row per found block: height, pool, status, the node's answer, the finder, the reward split | The submitter, the lifecycle task, the journal (the window cutoff), the rollup task (hash rates), and startup (bits, cutoffs) |
 | `rollups` | Each worker's shares per period, by transport | Telemetry ([Telemetry](telemetry.md)) |
 | `totals` | Each worker's accepted and refused shares over all periods | Telemetry |
 | `best_shares` | Each worker's best share per UTC day | Telemetry |
@@ -128,9 +128,10 @@ The schema leans on SQLite to refuse bad rows rather than trusting every caller:
 * Every table is `STRICT`, so a column holds only its declared type.
 * Every `pool` column checks the pool id's form: 1 to 32 lower-case letters, digits, and `-`. A row keeps its
   pool's id, so a pool no longer configured keeps its rows. No table stores a pool's mode, only its id.
-* Worker handles are checked as 16 base32 characters, and payout addresses as 14 to 90 letters and digits.
-  The telemetry tables' text columns are constrained so that none of them, except `fleets.address`, can hold
-  an address.
+* Handles in the telemetry and journal tables are checked as 16 base32 characters, and payout addresses as
+  14 to 90 letters and digits. The `blocks` table's `handle` and `worker` columns have no check. Only
+  `fleets.address` is meant to hold an address, but a worker name, up to 64 letters, digits, `.`, `_`, and
+  `-`, can be shaped like one.
 * A journal row's `pool_sats` lies between 0 and its `miner_sats`, and its `proof` is unique, so a share is
   credited once whichever session sends it.
 * The `ledger` cannot be updated or deleted: two triggers abort any attempt. A balance is always a sum of
@@ -142,7 +143,10 @@ The schema leans on SQLite to refuse bad rows rather than trusting every caller:
 The store's tests check these constraints directly, for example that every `pool` column refuses a malformed
 id and that the journal refuses a pool output larger than its miner portion.
 
-Nothing in the binary deletes rows from the journal or the telemetry tables; they grow with the pool.
+Nothing in the binary deletes rows from the journal. The telemetry tables grow with the pool unless
+`[retention]` is set: then the rollup task removes each fleet whose workers have had no share for
+`fleet_days`, with its `fleets`, `rollups`, `totals`, and `best_shares` rows, the `blocks` rows of the blocks
+its workers found, and those blocks' files in `blocks/`.
 
 ## Database Snapshots
 

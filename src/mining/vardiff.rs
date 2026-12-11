@@ -19,7 +19,7 @@ const RETARGET_SHARES: f64 = 10.0;
 /// The most one retarget multiplies or divides the difficulty by. A step goes halfway, geometrically, to the
 /// estimate, which halves the noise of a 10-share sample while a far-off start still ramps at the full step.
 const MAX_STEP: f64 = 4.0;
-/// Changes smaller than this fraction are not worth a set_difficulty.
+/// An aim within this fraction of the current difficulty is not worth a set_difficulty.
 const DEADBAND: f64 = 0.15;
 
 #[derive(Debug)]

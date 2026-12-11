@@ -39,12 +39,13 @@ zmqpubhashblock=tcp://127.0.0.1:28332
 
 `zmqpubhashblock` tells the pool of each new block at once, so miners get new work without waiting for
 the long poll. `txindex` is not needed. With several nodes in the fleet, or many miners, raise the RPC
-limits too, for example `rpcthreads=16` and `rpcworkqueue=64`, so the pool's health polling runs beside
-template requests and block submissions.
+limits above their defaults (16 threads, a queue of 64), for example `rpcthreads=32` and
+`rpcworkqueue=128`, so the pool's health polling runs beside template requests and block submissions.
 
 The calls the pool makes of a node are `getblockchaininfo`, `getnetworkinfo`, `getblocktemplate`,
-`submitblock`, and `getblockheader`. Payouts, where they are configured, also use the payout wallet on the
-primary node, and on mainnet its `estimatesmartfee`.
+`submitblock`, and `getblockheader`. With `[test_chain]`, it also calls `getblockhash` on the primary node,
+to read the chain's block 1. Payouts, where they are configured, also use the payout wallet on the primary
+node, its `getmempoolinfo` for the lowest fee rate the mempool takes, and on mainnet its `estimatesmartfee`.
 
 ### RPC Credentials
 
@@ -89,8 +90,8 @@ rpcwhitelistdefault=0
 ## Building the Binary
 
 Install git, Rust with [rustup](https://rustup.rs), and a C compiler (on Debian or Ubuntu, `build-essential`):
-the build compiles SQLite and a TLS library from source. The code is Rust 2024 and uses `let` chains, so
-it needs Rust 1.89 or newer; the latest stable release is the one to use.
+the build compiles SQLite and a TLS library from source. The code is Rust 2024, and `Cargo.toml` sets
+`rust-version = "1.89"`; use the latest stable release.
 
 ```sh
 git clone https://github.com/sheroz/haysher.git
@@ -166,8 +167,7 @@ easier than either, so every share a CPU miner sends at that floor is a block.
 
 ### Other Commands
 
-These write to the database, so run them as the user that owns the data directory, beside a running pool
-or not:
+These write to the data directory, so run them as the user that owns it, beside a running pool or not:
 
 * `haysher token issue <address> --config <file>` issues a balance token, which opens one address's
   private balance view at `/balance.html`. It is printed once; only its hash is kept.
@@ -175,6 +175,8 @@ or not:
   their transaction fees from. It needs `[payouts]`.
 * `haysher payouts resume --config <file>` lifts a pause of payouts once you have settled its cause
   ([When Payouts Pause](operations.md#when-payouts-pause)).
+* `haysher authority next --config <file>` makes the next SV2 authority key for a rotation
+  ([Rotating the Authority Key](operations.md#rotating-the-authority-key)).
 
 ## Running as a systemd Service
 
@@ -231,7 +233,8 @@ WantedBy=multi-user.target
 
 `bitcoind.service` is the node's unit, if it runs under systemd; drop it from `After=` and `Wants=`
 otherwise, and drop `SupplementaryGroups=` when the pool does not read the cookie through a group.
-`LimitNOFILE` leaves room for a thousand miner connections beside the node, portal, and metrics sockets.
+`LimitNOFILE` lifts the default limit of 1,024 open files, so a thousand or more miner connections fit
+beside the node, portal, and metrics sockets.
 On a host shared with the node, `CPUWeight=200` here and a lower weight and memory limits on the node,
 such as `CPUWeight=50` and `MemoryMax=`, keep a node's initial sync or a reorg from starving the pool.
 
@@ -271,7 +274,7 @@ Stratum V2 connections are encrypted, and miners check the pool by its authority
 portal are plain.
 For HTTPS, put a reverse proxy such as Caddy or nginx in front of the portal, and set
 `[portal] trusted_proxy` to its address, so the portal's limits key on each visitor rather than on the
-proxy. A proxy or port forward that gives miners other ports than the listeners' is named with a pool's
-`public_v1` and `public_v2`, and the host miners connect to with `[public] host`, or, behind a proxy such
-as Cloudflare's that does not pass Stratum, a `stratum.` name for each site with `[public] domains` (see
-[configuration](configuration.md)).
+proxy. If a proxy or port forward gives miners different ports than the listeners, set each pool's
+`public_v1` and `public_v2` to them. Set the host miners connect to with `[public] host`. Behind a proxy
+that does not pass Stratum, such as Cloudflare's, set `[public] domains` instead, so each site gets a
+`stratum.` name for miners (see [configuration](configuration.md)).
