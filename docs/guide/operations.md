@@ -61,16 +61,15 @@ ssh root@pool.example.com systemctl restart haysher
 
 ### Rolling Back
 
-If the new binary is not ready within 30 seconds, the script rolls back by itself: it prints the
-service's last 20 log lines, copies `haysher.prev` to a new file and renames it over `haysher`,
-restarts the service, and exits with an error.
+If the service fails to restart, or the new binary is not ready within 30 seconds, the script rolls back
+by itself: it prints the service's last 20 log lines, copies `haysher.prev` to a new file and renames it
+over `haysher`, restarts the service, and exits with an error.
 
 To roll back a release that came up ready but misbehaves, do the same by hand on the server:
 
 ```sh
 cd /opt/haysher
-cp -p haysher.prev haysher.new && mv haysher.new haysher
-systemctl restart haysher
+cp -p haysher.prev haysher.new && mv haysher.new haysher && systemctl restart haysher
 ```
 
 A rename replaces the running binary safely; copying straight over it can fail with "Text file busy".

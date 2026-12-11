@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* fix: deploy.sh rolls back when the service fails to restart, not only when it is not ready.
+* fix: on group rows, the stats page reads "address hidden" for a row without an address.
+* fix: the worker page says a name matching another pool's tag is not written.
+* docs: a found block goes to every node not quarantined.
 * feat: `GET /api/v1/pool` gives `public_addresses`, and the stats page reads "address hidden" where it is off.
 * fix: a known API path called with the wrong method answers a JSON 405, `method_not_allowed`.
 * docs: the guide is checked against the code: the odds window, vardiff, caching, units, CORS, and `solo_prefix`.

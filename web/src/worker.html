@@ -54,7 +54,7 @@
     </p>
     <!-- On a pool that leaves it to each worker: whether its name goes into the blocks it finds, and why not. -->
     <div data-if="setup.worker_names_opt_in">
-      <p data-if="name_written">Its worker name is written into the blocks it finds, as Mined by &lt;worker&gt;/, and stays on the chain for good.</p>
+      <p data-if="name_written">Its worker name is written into the blocks it finds, as Mined by &lt;worker&gt;/, and stays on the chain for good, unless its first 32 characters match another pool's tag.</p>
       <div data-if="!name_written">
         <p data-if="name_asked">It mines with an address alone, so it has no worker name to write.</p>
         <p data-if="!name_asked">Its worker name is not written into the blocks it finds: add +name to its username to ask.</p>

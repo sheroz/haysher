@@ -532,7 +532,7 @@ handles are public (the blocks list names each finder by handle), so any of them
   configured.
 * `name_written` says whether its pool writes its worker name into the blocks it finds: under
   `worker_names`, or under `worker_names_opt_in` when it asked with `+name`. The name itself is never sent. A
-  name that matches another pool's tag is still left out of the coinbase ([Pools and
+  name whose first 32 characters match another pool's tag is still left out of the coinbase ([Pools and
   Modes](pools-and-modes.md)), and `name_written` does not say so.
 * `name_asked` says whether its last connection asked with `+name`. Under `worker_names_opt_in`, a worker that
   asked but whose name is not written mines as a bare address, with no name to write; a pool with neither flag
@@ -873,7 +873,8 @@ the model of the portal's stats page, `/stats.html`, which reads it every 30 s. 
 * `short_address` is the fleet's address cut to its first 6 and last 4 characters, and nothing else of it is
   given: no whole address, worker name, or handle. It is `null` for a private fleet, which the page
   shows as "private fleet", and for every fleet when `[portal] public_addresses` is `false`, which the
-  page shows as "address hidden".
+  page shows as "address hidden". The group's rows come from instances that may set it differently, so the
+  page shows every group row without one as "address hidden".
 * A worker is one username in one pool, as `GET /api/v1/pool`'s `devices` counts them: devices sharing a
   username are one worker.
 * `miners` counts the connected workers, so its rows sum to the pools' `devices`: the first

@@ -120,7 +120,8 @@ startup: it is read on every call, because the node writes a new one each time i
 ## `[[secondary_nodes]]`
 
 The other nodes of the fleet, in order, each an entry of its own. Without any, the primary is the whole
-fleet. With them, a block template comes from a fit node, and a found block goes to every node at once.
+fleet. With them, a block template comes from a fit node, and a found block goes at once to every node not
+quarantined.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
