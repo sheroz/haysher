@@ -6,7 +6,6 @@ import { payoutTerms } from "../common.js";
 import "../copy.js";
 import * as f from "../format.js";
 import { attachLookup } from "../lookup.js";
-import * as store from "../store.js";
 
 const page = document.querySelector("main");
 
@@ -38,9 +37,6 @@ async function open() {
   const pool = await api.poolOnce();
   bind(document.querySelector("[data-state=ready]"), view(pool), formats);
   state(page, "ready");
-  // Once this browser saved a fleet, the lookup goes below the setup cards, where a site keeps them: the
-  // header's "My fleet" opens it.
-  if (store.fleets().length) document.querySelector("section[data-each=pools]")?.after(document.getElementById("lookup"));
   // A link to one of the page's cards, such as /#miner-settings, found it hidden until the pool answered.
   document.getElementById(location.hash.slice(1))?.scrollIntoView();
   attachLookup();

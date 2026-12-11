@@ -41,8 +41,8 @@ GitHub Pages, an S3 bucket, or anything else.
   the saved fleets when there are two or more, read every 30 s, and opens the
   one when there is one. It has the lookup too, as "Add a fleet": under the
   summary, where no fleet is saved or the link names none, and on a saved
-  fleet behind "Add a fleet" beside "Forget". Once this browser saved a fleet,
-  the overview shows its lookup below the setup cards.
+  fleet behind "Add a fleet" beside "Forget". The overview's lookup stays
+  first, whether or not this browser saved a fleet.
 * `/worker.html#<handle>`: one device, live, with its chart and blocks, and a
   link back to its fleet where this browser saved that fleet. While it is
   offline, "Forget" hides it from its fleet page in this browser until it
