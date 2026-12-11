@@ -41,8 +41,9 @@ GitHub Pages, an S3 bucket, or anything else.
   the saved fleets when there are two or more, read every 30 s, and opens the
   one when there is one. It has the lookup too, as "Add a fleet": under the
   summary, where no fleet is saved or the link names none, and on a saved
-  fleet behind "Add a fleet" beside "Forget". The overview's lookup stays
-  first, whether or not this browser saved a fleet.
+  fleet behind "Add a fleet" beside "Forget". The overview's lookup follows
+  its intro, whether or not this browser saved a fleet, and works before the
+  pool's details load.
 * `/worker.html#<handle>`: one device, live, with its chart and blocks, and a
   link back to its fleet where this browser saved that fleet. While it is
   offline, "Forget" hides it from its fleet page in this browser until it
@@ -93,7 +94,8 @@ src/
   partials/        what every page includes: head, header, health notice, footer;
                    the lookup, on the overview and the fleet page;
                    and the hooks a site fills: intro (the pool's name as the
-                   overview's h1 here), about, nav-extra, footer-extra; and the
+                   overview's h1 here), connect, about, nav-extra,
+                   footer-extra; and the
                    overview's cards a site may replace: setup, miner-settings,
                    authority-key
   brand.css        the brand colour tokens for dark and light themes
@@ -274,12 +276,14 @@ here but the intro:
   data-bound parts, so it reads while the pool cannot be reached.
   It holds the page's one `h1`, `<h1>{{name}}</h1>` here; a site's own intro
   keeps one.
+* `partials/connect.html`: right after the overview's lookup, likewise, such as
+  a site's own card on how to connect.
 * `partials/about.html`: below the overview, likewise.
 * `partials/nav-extra.html`: links at the end of the header's nav.
 * `partials/footer-extra.html`: extra footer content, preserving the shared disclaimer and credits.
 
 The overview's cards that tell a miner how to connect are partials too, filled here, so a site that gives
-the same settings in its own words, such as in its intro, can replace them, or empty them:
+the same settings in its own words, such as in its connect partial, can replace them, or empty them:
 
 * `partials/setup.html`: each pool's setup card, its URLs, host, ports, and payout rule.
 * `partials/miner-settings.html`: the username, the password, and the share difficulty. A site that

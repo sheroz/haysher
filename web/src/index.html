@@ -11,7 +11,16 @@
 <!--#include outage.html -->
 <!--#include intro.html -->
 
-<!-- The overview: the username lookup, each pool's setup, the payout terms, and the miner settings, all from
+<!-- The lookup, which the fleet page has too. It reads nothing from the pool resource, so it is outside the
+     data-bound part below and in place before the pool answers: what a site puts after it, in connect.html,
+     does not move when the pool's details come in. -->
+<section class="card" id="lookup">
+  <h2>Look up</h2>
+<!--#include lookup.html -->
+</section>
+<!--#include connect.html -->
+
+<!-- The overview: each pool's setup, the payout terms, and the miner settings, all from
      GET /api/v1/pool (API reference section 2.1). The round's figures are on the stats page.
      js/pages/overview.js shows one data-state at a time and fills the data-bind fields; js/bind.js lists what
      each data-* attribute does. The text of a state that may not apply, such as the failed state or a payout
@@ -26,12 +35,6 @@
 </template></div>
 
 <div data-state="ready" hidden>
-  <!-- The lookup, which the fleet page has too; it stays first whether or not this browser saved a fleet. -->
-  <section class="card" id="lookup">
-    <h2>Look up</h2>
-<!--#include lookup.html -->
-  </section>
-
 <!--#include setup.html -->
 
   <!-- The payout terms: copied in while a pool shares its blocks, or while payouts run, so balances left from
