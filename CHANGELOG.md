@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.3.2] 2026-12-12
+
 * fix: deploy.sh rolls back when the service fails to restart, not only when it is not ready.
 * fix: on group rows, the stats page reads "address hidden" for a row without an address.
 * fix: the worker page says a name matching another pool's tag is not written.
