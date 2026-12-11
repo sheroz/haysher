@@ -1403,7 +1403,7 @@ mod script_budget_tests {
         assert!(protected_worker("btccom"));
         assert!(protected_worker("BTCcom"));
         assert!(!protected_worker("garage-rig-01"));
-        // The API's name_written follows the same rule as the signature.
+        // The signature's rule: the name cut to 32 characters, left out when that matches a pool tag.
         assert_eq!(written_name("garage-rig-01"), Some("garage-rig-01"));
         assert_eq!(written_name("BTCcom"), None);
         assert_eq!(written_name(""), None);

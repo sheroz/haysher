@@ -67,7 +67,7 @@ Bitcoin Core nodes ── templates, tips (RPC, ZMQ) ──▶ node fleet ──
                                                                                                       │
 miners ── shares ──▶ V1 / V2 sessions ── share check ──┬──▶ telemetry (memory) ── rollups ──▶ store  │
                                                        ├──▶ journal (pooled credit) ───────▶ store  │
-                                                       └──▶ found block ──▶ submitter ──▶ every node
+                                                       └──▶ found block ──▶ submitter ──▶ every node not quarantined
 journal + found block ──▶ PPLNS ──▶ ledger (pending)
 node fleet ── tip ──▶ lifecycle ── confirmed / mature / orphaned ──▶ ledger (available or reversed)
 ledger ──▶ payout batches ──▶ payout wallet (on the node)
@@ -80,11 +80,12 @@ store, telemetry ──▶ portal: JSON API and streams ──▶ the web app in
   protocols ([Stratum](stratum.md)). The share updates its worker's live values in memory at once
   ([Telemetry](telemetry.md)). When its job pays a pool output, it is also written to the share journal
   before the miner is answered ([Accounting](accounting.md), [Storage](storage.md)).
-* **Blocks.** A share that meets the network target is a block. It is submitted to every node at once and
-  written to disk ([Nodes](nodes.md)). A block's pool output, if it pays one, is shared by PPLNS as soon as
-  both the block and its solution share are recorded, and credited to miners' balances as pending. The
-  lifecycle then follows the block: once it has matured, with `maturity_buffer` blocks more, the credits
-  become available for payout batches; if it is orphaned, they are reversed ([Accounting](accounting.md)).
+* **Blocks.** A share that meets the network target is a block. It is submitted at once to every node not
+  quarantined and written to disk ([Nodes](nodes.md)). A block's pool output, if it pays one, is shared by
+  PPLNS as soon as both the block and its solution share are recorded, and credited to miners' balances as
+  pending. The lifecycle then follows the block: once it has matured, with `maturity_buffer` blocks more, the
+  credits become available for payout batches; if it is orphaned, they are reversed
+  ([Accounting](accounting.md)).
 * **Reading.** The portal builds each JSON resource and its stream from one model over the store and the
   live telemetry. The binary renders no page: the web app it serves reads the API in the browser
   ([Portal](portal.md)).
@@ -99,7 +100,7 @@ Each long-running part is a Tokio task, or a thread where it blocks, and they ta
 | Stratum sessions | [stratum/](../../../src/stratum/) | One task per connection; a V2 connection also has a frame reader | reads `Work`; sends found blocks and journal entries |
 | Share journal | [pool/journal.rs](../../../src/pool/journal.rs) | One task | `mpsc` of entries, each answered over a `oneshot` once committed |
 | Store writer | [store/mod.rs](../../../src/store/mod.rs) | One thread owns the database | each commit answered over a `oneshot` |
-| Block submitter | [pool/submitter.rs](../../../src/pool/submitter.rs) | One task | `mpsc` of found blocks, fanned out to every node |
+| Block submitter | [pool/submitter.rs](../../../src/pool/submitter.rs) | One task | `mpsc` of found blocks, fanned out to every node not quarantined |
 | Block lifecycle | [pool/lifecycle.rs](../../../src/pool/lifecycle.rs) | One task | watches `Work` for new tips and is woken after each answer the submitter records; asks the node the fleet's status names as source |
 | Rollups | [telemetry/rollup.rs](../../../src/telemetry/rollup.rs) | One task, each period | reads telemetry, writes the store; with `[retention]`, removes stale fleets |
 | Payouts | [pool/payouts.rs](../../../src/pool/payouts.rs) | One task, each interval, with `[payouts]` | the store and the payout wallet |

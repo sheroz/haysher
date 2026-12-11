@@ -48,9 +48,9 @@ degraded keeps mining ([Nodes](nodes.md#choosing-the-template-source)).
 
 ### A found block goes to every node at once
 
-**Chosen:** `submitblock` to every node in parallel, recorded at the first success, retried every second
-until some node answers, and resubmitted from disk after a restart. **Why:** a slow or hung node delays
-neither the others nor the record ([Nodes](nodes.md#submitting-a-block)).
+**Chosen:** `submitblock` to every node not quarantined, in parallel, recorded at the first success,
+retried every second until some node answers, and resubmitted from disk after a restart. **Why:** a slow or
+hung node delays neither the others nor the record ([Nodes](nodes.md#submitting-a-block)).
 
 ## Shares and Storage
 

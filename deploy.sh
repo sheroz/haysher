@@ -33,9 +33,21 @@ ssh "$host" "bash -s -- $(printf %q "$dir")" <<'EOF'
 set -euo pipefail
 cd "$1"
 chmod 755 haysher.new
+
+# Restores haysher.prev, restarts it, and exits with an error. A copy and a rename, as on the way forward:
+# copying over the running binary fails with "Text file busy".
+rollback() {
+  echo "error: $1; restoring haysher.prev" >&2
+  journalctl -u haysher -n 20 --no-pager -o cat >&2 || true
+  cp -p haysher.prev haysher.new
+  mv haysher.new haysher
+  systemctl restart haysher
+  exit 1
+}
+
 cp -p haysher haysher.prev
 mv haysher.new haysher
-systemctl restart haysher
+systemctl restart haysher || rollback "the service did not restart"
 
 # Ready once the service is active and its metrics, bound on loopback port 9100, say so.
 # Quiet curl: the first tries refuse while the new process is still starting.
@@ -51,11 +63,5 @@ for _ in $(seq 30); do
   sleep 1
 done
 
-echo "error: the new binary did not come up ready within 30 s; restoring haysher.prev" >&2
-journalctl -u haysher -n 20 --no-pager -o cat >&2 || true
-# A copy and a rename, as on the way forward: copying over the running binary fails with "Text file busy".
-cp -p haysher.prev haysher.new
-mv haysher.new haysher
-systemctl restart haysher
-exit 1
+rollback "the new binary did not come up ready within 30 s"
 EOF
