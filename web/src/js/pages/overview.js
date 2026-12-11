@@ -39,7 +39,8 @@ async function open() {
   state(page, "ready");
   // A link to one of the page's cards, such as /#miner-settings, found it hidden until the pool answered.
   document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  attachLookup();
 }
 
+// The lookup needs nothing from the pool resource, so it works while the pool's details load or fail.
+attachLookup();
 open().catch(() => state(page, "failed"));

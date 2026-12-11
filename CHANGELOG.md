@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* feat: the overview's lookup shows before the pool answers, and a site's `partials/connect.html` follows it.
 * fix: the overview keeps the username lookup first once a fleet is saved.
 * feat: the overview's setup, miner settings, and authority key cards are partials a site may replace.
 * feat: `[admission] max_hash_rate` holds Stratum V2 connections too, over all their channels.

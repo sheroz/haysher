@@ -3,12 +3,12 @@ through Playwright on the host's own install, opens the pages the binary serves 
 lookup opens a fleet with no username, address, worker name, or password in any URL, and shows its refusals;
 the saved fleets' tabs keep their order, and the fleet page alone lists the saved fleets; the fleet and worker
 pages fill, take live events, and draw their charts with the 1-minute, 10-minute, and 1-hour figures, the minute
-marked while it fills; the fleet page adds a fleet by its own lookup, and the overview keeps its lookup first once a
-fleet is saved; the setup cards give each URL's host and port apart, and a site may replace
+marked while it fills; the fleet page adds a fleet by its own lookup, and the overview's lookup follows its intro
+whether or not a fleet is saved, a site's own card after it; the setup cards give each URL's host and port apart, and a site may replace
 them, keeping a key card only for a coming key; the worker
 page links back to a fleet this browser saved, and opened elsewhere shows no address, name, or fleet; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
 applies: the health notice warns of an outage and says when the status is unknown, a solo pool shows no Balance
-link and no Payouts card, and the overview says the pool's details are unavailable without hiding its intro. No
+link and no Payouts card, and the overview says the pool's details are unavailable without hiding its intro or lookup. No
 page logs a console error, an uncaught error, or a CSP violation, and no request fails but those a page
 expects."""
 
@@ -116,7 +116,8 @@ def session(browser):
 
 
 def ready(page):
-    expect(page.locator("[data-state=ready]").first).to_be_visible(timeout=SHOWN_MS)
+    # Shown, not visible: a site that empties the overview's cards leaves its ready part with nothing to show.
+    expect(page.locator("[data-state=ready]:not([hidden])").first).to_be_attached(timeout=SHOWN_MS)
 
 
 def notice(page):
@@ -314,10 +315,10 @@ def test_the_fleet_page_adds_a_fleet_by_its_own_lookup(pool, regtest_cluster, se
     page.goto(browsing.base + f"/fleet.html#{unknown}")
     expect(page.locator("[data-state=not-found] h1")).to_be_visible(timeout=SHOWN_MS)
     expect(adder).to_be_visible()
-    # With a fleet saved, the overview's lookup still comes first.
+    # With a fleet saved, the overview's lookup still follows the intro.
     page.goto(browsing.base + "/")
     ready(page)
-    expect(page.locator("#lookup + section[data-each=pools]")).to_have_count(1)
+    expect(page.locator("main > h1 + #lookup")).to_have_count(1)
     for url in browsing.urls:
         for secret in (address.lower(), "kitchen", "garage", "nobody", PASSWORD):
             assert secret not in url.lower(), url
@@ -446,8 +447,8 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     # Headings in sentence case, the pool's name keeping its capital.
     expect(page.locator("section.card:has(#lookup-form) h2")).to_have_text("Look up")
     expect(page.locator("article.card h2").first).to_have_text("Solo setup", use_inner_text=True)
-    # With no fleet saved, the lookup comes first.
-    expect(page.locator("#lookup + section[data-each=pools]")).to_have_count(1)
+    # With no fleet saved, the lookup follows the intro.
+    expect(page.locator("main > h1 + #lookup")).to_have_count(1)
     # Each pool's URLs, then their host and ports apart, as a miner's settings ask for them: a pool that takes
     # both protocols says which port is for which.
     setup = page.locator("article.card").first
@@ -631,11 +632,14 @@ def test_the_authority_key_card_shows_only_where_a_pool_serves_v2(pool_factory, 
 def test_a_site_may_replace_the_setup_cards_and_show_the_key_card_only_for_a_coming_key(
     pool_factory, session, tmp_path
 ):
-    # A site that gives the settings in its intro: no setup or miner settings cards, and the key card only while
-    # a key change is announced.
+    # A site that gives the settings in its own card after the lookup: no setup or miner settings cards, and the
+    # key card only while a key change is announced.
     overlay = tmp_path / "overlay"
     (overlay / "partials").mkdir(parents=True)
-    (overlay / "partials" / "intro.html").write_text('<h1>{{name}}</h1>\n<p id="miner-settings">Settings</p>\n')
+    (overlay / "partials" / "intro.html").write_text("<h1>{{name}}</h1>\n")
+    (overlay / "partials" / "connect.html").write_text(
+        '<section class="card" id="connect"><p id="miner-settings">Settings</p></section>\n'
+    )
     (overlay / "partials" / "setup.html").write_text("")
     (overlay / "partials" / "miner-settings.html").write_text("")
     (overlay / "partials" / "authority-key.html").write_text(
@@ -649,11 +653,12 @@ def test_a_site_may_replace_the_setup_cards_and_show_the_key_card_only_for_a_com
     expect(page.locator("article.card")).to_have_count(0)
     expect(page.locator("#miner-settings")).to_have_text("Settings")
     expect(page.locator("#authority-key")).to_be_hidden()
-    # A returning visitor's lookup stays where the site put it.
+    expect(page.locator("#lookup + #connect")).to_be_visible()
+    # A returning visitor's lookup stays before the site's card.
     page.evaluate(f"localStorage.setItem('haysher.fleets', JSON.stringify([{{handle: '{'a' * 16}', label: null}}]))")
     page.reload()
     ready(page)
-    expect(page.locator("#lookup")).to_be_visible()
+    expect(page.locator("#lookup + #connect")).to_be_visible()
     browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
 
     new = make_next_key(pool)
@@ -734,7 +739,7 @@ def test_the_health_notice_says_the_status_is_unknown_after_two_failed_checks(po
     browsing.check()
 
 
-def test_the_overview_says_the_pools_details_are_unavailable_and_keeps_its_intro(pool, session):
+def test_the_overview_says_the_pools_details_are_unavailable_and_keeps_its_intro_and_lookup(pool, session):
     browsing = session(pool)
     browsing.context.route(
         "**/api/v1/pool",
@@ -746,6 +751,8 @@ def test_the_overview_says_the_pools_details_are_unavailable_and_keeps_its_intro
     )
     expect(page.locator("h1")).to_have_count(1)
     expect(page.locator("h1")).to_be_visible()
+    # The lookup reads nothing from the pool resource, so it stays.
+    expect(page.locator("#lookup-form")).to_be_visible()
     # The health check still answers: the pool is not said to be down.
     page.wait_for_timeout(1_000)
     expect(notice(page)).to_have_count(0)
