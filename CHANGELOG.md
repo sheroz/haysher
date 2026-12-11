@@ -2,13 +2,13 @@
 
 ## Unreleased
 
+* fix: the overview keeps the username lookup first once a fleet is saved.
 * feat: the overview's setup, miner settings, and authority key cards are partials a site may replace.
 * feat: `[admission] max_hash_rate` holds Stratum V2 connections too, over all their channels.
 * test: the e2e worker-name test mines each block on a job built on the current tip.
 * chore: updated dependencies, rusqlite to 0.44.
 * feat: the portal marks the 1-minute hashrate "filling" until its minute has filled.
-* feat: the fleet page has the username lookup, to add a fleet; the overview's moves below the setup cards
-  once a fleet is saved.
+* feat: the fleet page has the username lookup, to add a fleet.
 * feat: each pool's setup gives its Stratum host and ports apart, in the API and on the overview.
 * fix: fleet and worker reads no longer go through a device's whole rollup history on every refresh.
 * feat: the portal shows the 1 min, 10 min, and 1 h hashrates; 10 min and 1 h read "–" until filled.

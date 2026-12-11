@@ -3,8 +3,8 @@ through Playwright on the host's own install, opens the pages the binary serves 
 lookup opens a fleet with no username, address, worker name, or password in any URL, and shows its refusals;
 the saved fleets' tabs keep their order, and the fleet page alone lists the saved fleets; the fleet and worker
 pages fill, take live events, and draw their charts with the 1-minute, 10-minute, and 1-hour figures, the minute
-marked while it fills; the fleet page adds a fleet by its own lookup, and the overview moves its lookup below the
-setup cards once a fleet is saved; the setup cards give each URL's host and port apart, and a site may replace
+marked while it fills; the fleet page adds a fleet by its own lookup, and the overview keeps its lookup first once a
+fleet is saved; the setup cards give each URL's host and port apart, and a site may replace
 them, keeping a key card only for a coming key; the worker
 page links back to a fleet this browser saved, and opened elsewhere shows no address, name, or fleet; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
 applies: the health notice warns of an outage and says when the status is unknown, a solo pool shows no Balance
@@ -314,10 +314,10 @@ def test_the_fleet_page_adds_a_fleet_by_its_own_lookup(pool, regtest_cluster, se
     page.goto(browsing.base + f"/fleet.html#{unknown}")
     expect(page.locator("[data-state=not-found] h1")).to_be_visible(timeout=SHOWN_MS)
     expect(adder).to_be_visible()
-    # With a fleet saved, the overview's lookup follows the setup cards: "My fleet" opens the saved ones.
+    # With a fleet saved, the overview's lookup still comes first.
     page.goto(browsing.base + "/")
     ready(page)
-    expect(page.locator("section[data-each=pools] + #lookup")).to_have_count(1)
+    expect(page.locator("#lookup + section[data-each=pools]")).to_have_count(1)
     for url in browsing.urls:
         for secret in (address.lower(), "kitchen", "garage", "nobody", PASSWORD):
             assert secret not in url.lower(), url
