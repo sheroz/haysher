@@ -117,7 +117,7 @@
         <thead>
           <tr>
             <th scope="col">Worker</th><th scope="col">Status</th><th scope="col">Hashrate · 10 min</th>
-            <th scope="col" data-if="hasTarget">Assigned diff.</th><th scope="col" data-if="hasLast">Last share diff.</th>
+            <th scope="col" data-if="hasLast">Last share diff.</th>
             <th scope="col">Last accepted</th><th scope="col" data-if="hasDay">Best · 24 h</th><th scope="col">Best recorded</th>
             <th scope="col" data-if="windows">Window</th>
           </tr>
@@ -131,8 +131,8 @@
                 <span class="muted" data-if="shared" data-bind="shared"></span>
               </td>
               <td data-class="status" data-bind="." data-format="device"></td>
-              <td><small>Hashrate · 10 min</small><span data-bind="hash_rate" data-format="rate"></span></td>
-              <td data-if="hasTarget"><small>Assigned difficulty</small><span data-bind="difficulty" data-format="share"></span></td>
+              <td><small>Hashrate · 10 min</small><span data-bind="hash_rate" data-format="rate"></span>
+                <span class="filling" data-if="filling" data-bind="filling"></span></td>
               <td data-if="hasLast"><small>Last share diff.</small><span data-bind="last_share_difficulty" data-format="share"></span></td>
               <td><small>Last accepted</small><span data-bind="last_share_at" data-format="ago"></span></td>
               <td data-if="hasDay"><small>Best · 24 h</small><span class="daily" data-bind="best_share_24h" data-format="share"></span></td>

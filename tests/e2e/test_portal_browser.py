@@ -2,8 +2,7 @@
 through Playwright on the host's own install, opens the pages the binary serves against a regtest pool. The
 lookup opens a fleet with no username, address, worker name, or password in any URL, and shows its refusals;
 the fleet selector keeps the saved order, and the fleet page alone lists the saved fleets; the fleet and worker
-pages fill, take live events, and draw their charts with the 1-minute, 10-minute, and 1-hour figures, the minute
-marked while it fills; the fleet page adds a fleet by its own lookup, and the overview's lookup follows its intro
+pages fill, take live events, and draw their charts, the 10-minute hashrate marked while it measures and fills; the fleet page adds a fleet by its own lookup, and the overview's lookup follows its intro
 whether or not a fleet is saved, a site's own card after it; the setup cards give each URL's host and port apart, and a site may replace
 them, keeping a key card only for a coming key; the worker
 page links back to a fleet this browser saved, and opened elsewhere shows no address, name, or fleet; the overview, stats, blocks, and balance pages fill. A page holds the words of a state only while it
@@ -134,22 +133,14 @@ def handles(pool, event):
     return re.findall(r"handle=([a-z2-7]{16})", "\n".join(l for l in pool.logs().splitlines() if event in l))
 
 
-def windows(page, card):
-    """The shorter rate fills while 10 minutes and the hour still show a dash."""
-    rates = page.locator("#rates")
-    expect(rates.locator("[data-bind='hash_rate.1m']")).to_have_text(re.compile(r"H/s$"), timeout=SHOWN_MS)
+def measuring(card):
+    """Before its 10th share, the 10-minute hashrate shows a dash, marked as measuring by a note whose pulse
+    keeps in step when the card is rebuilt. Neither the 1-minute nor the 1-hour hashrate is shown."""
     expect(card.locator("[data-bind='hash_rate.10m']")).to_have_text("–")
-    expect(rates.locator("[data-bind='hash_rate.1h']")).to_have_text("–")
-
-
-def filling(page):
-    """The 1-minute reading moves to the chart and keeps its filling animation."""
-    card = page.locator("#rates")
-    label = card.locator(".filling")
-    expect(label).to_be_visible(timeout=SHOWN_MS)
-    expect(label).to_have_text("filling")
-    expect(card.locator("span:has(> .filling)")).to_have_attribute("title", re.compile(r"^Filling: \d+ of 60 s$"))
-    assert page.evaluate("document.querySelector('.filling').getAnimations()[0].startTime") == 0
+    note = card.locator(".readings .filling")
+    expect(note).to_have_text(re.compile(r"^measuring · \d of 10 shares$"), timeout=SHOWN_MS)
+    assert note.evaluate("e => e.getAnimations()[0].startTime") == 0
+    expect(card.page.locator("[data-bind='hash_rate.1m'], [data-bind='hash_rate.1h']")).to_have_count(0)
 
 
 def lookup(pool, username, password=""):
@@ -364,13 +355,10 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool_factory
     expect(accepted).to_have_text("1", timeout=SHOWN_MS)
     assert miner.submit(miner.share()) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
-    filling(page)
+    measuring(page.locator("#live article").first)
+    expect(page.locator("#workers tbody[data-each=devices] .filling").first).to_contain_text("measuring")
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
     expect(page.locator("#chart button[data-range='30d']")).to_have_text("30 d")
-    # The 1-minute, 10-minute, and 1-hour figures: the minute's from the first share, the others "–" until their
-    # window fills.
-    card = page.locator("#live article").first
-    windows(page, card)
     # No block yet, so no found line.
     expect(page.locator("#live article .found").first).to_be_hidden()
     expect(page.locator("#live article").first).not_to_contain_text("Height")
@@ -426,11 +414,13 @@ def test_live_reordering_keeps_focus_and_hidden_devices_in_the_pool_figures(pool
     path = f"/api/v1/fleets/{fleet}"
     data = wait_until(lambda: (d := pool.portal.api(path).json) and len(d["devices"]) == 3 and d, 10, "three devices")
     garage, upstairs, workshop = data["devices"]
-    garage.update(status="online", difficulty=860, last_share_difficulty=1624, best_share_24h=12e6)
-    workshop.update(status="online", difficulty=1200, last_share_difficulty=8916, best_share_24h=9e6)
+    garage.update(status="online", last_share_difficulty=1624, best_share_24h=12e6)
+    workshop.update(status="online", last_share_difficulty=8916, best_share_24h=9e6)
     upstairs.update(status="offline", connections=0, difficulty=None, best_share_24h=32e6)
     data["pools"][0].update(online=2, last_share_worker=garage["handle"], last_share_at=garage["last_seen_at"],
                             last_share_difficulty=1624, best_share_24h=32e6, best_share=139.54e6)
+    # From its 10th share, a 10-minute hashrate whose window still fills shows, marked as filling.
+    data["pools"][0]["hash_rate"]["10m"] = {"hash_rate": 1.06e12, "estimating": True, "span_secs": 200, "shares": 40}
     browsing = session(pool)
     browsing.context.route("**" + path, lambda route: route.fulfill(json=data))
     # Control the arrival order and a transient stream failure independently of miner timing.
@@ -442,9 +432,13 @@ def test_live_reordering_keeps_focus_and_hidden_devices_in_the_pool_figures(pool
     page = browsing.open(f"/fleet.html#{fleet}")
     ready(page)
     readings = page.locator(".readings")
-    expect(readings).to_contain_text("860–1,200")
+    # The assigned difficulty is on the worker page only, not in the readings or the Workers table.
+    expect(readings).not_to_contain_text("Assigned")
+    expect(page.locator("#workers thead")).not_to_contain_text("Assigned")
     expect(readings.locator(".fresh")).to_contain_text("garage")
-    expect(readings.locator("[data-bind=last_share_difficulty]")).to_have_text("1,624")
+    expect(readings.locator("[data-bind=last_share_difficulty]")).to_have_text("1.62 k")
+    expect(readings.locator("[data-bind='hash_rate.10m']")).to_have_text("1.06 TH/s")
+    expect(readings.locator(".filling")).to_have_text("filling · 3 of 10 min")
     expect(readings.locator(".daily")).to_have_text("32.00 M")
     page.locator("#odds summary").click()
     link = page.locator("#workers a", has_text="workshop")
@@ -454,14 +448,12 @@ def test_live_reordering_keeps_focus_and_hidden_devices_in_the_pool_figures(pool
     page.evaluate("feed.dispatchEvent(new MessageEvent('fleet', {data: ''}))")
     page.evaluate("(d) => localStorage.setItem('haysher.forgotten.' + d.handle, d.last_seen_at)", upstairs)
     data["devices"].reverse()
-    data["devices"][0]["difficulty"] = None
     page.evaluate("v => feed.dispatchEvent(new MessageEvent('fleet', {data: JSON.stringify(v)}))", data)
     expect(page.locator("#stale p")).to_have_count(0)
     expect(link).to_be_focused()
     expect(page.locator("#odds details")).to_have_attribute("open", "")
     expect(page.locator("#workers tbody tr")).to_have_count(2)
     expect(readings.locator(".daily")).to_have_text("32.00 M")
-    expect(readings).to_contain_text("1 of 2 reporting")
     page.click("#show-forgotten")
     expect(page.locator("#workers tbody tr")).to_have_count(3)
     for width in (320, 390, 768, 1056):
@@ -486,11 +478,13 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool_fa
     expect(live).to_contain_text("online", timeout=SHOWN_MS)
     accepted = live.locator("[data-bind=accepted]").first
     expect(accepted).to_have_text("1", timeout=SHOWN_MS)
-    filling(page)
+    measuring(live)
     share = miner.share()
     assert miner.submit(share) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
     page.click("#connection summary")
+    expect(page.locator("#connection")).to_contain_text("Assigned difficulty")
+    expect(page.locator("#connection [data-bind=difficulty]")).not_to_have_text("–")
     page.click("#odds summary")
     refused = page.locator("#connection p[data-if=last_refused]")
     latest = live.locator("[data-bind=last_share_difficulty]").inner_text()
@@ -505,7 +499,6 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool_fa
     plot.press("End")
     expect(page.locator("#chart output")).to_contain_text("Refused")
     expect(live.locator(".found")).to_be_hidden()
-    windows(page, live)
     expect(page.locator("#worker-head .crumb")).to_be_hidden()
     text = page.locator("body").inner_text()
     assert address.lower() not in text.lower() and short(address) not in text, "no address"

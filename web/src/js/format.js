@@ -71,20 +71,21 @@ export function hashRate(value) {
 // difficulty the pool assigned it, so a figure from n shares is off by about 1/√n, and from 10 by about a third.
 export const MIN_SHARES = 10;
 
-// A 10-minute or 1-hour hashrate: "–" until its window has filled, and while it rests on fewer than MIN_SHARES
-// shares, too few to tell.
+// A 10-minute hashrate: "–" while it rests on fewer than MIN_SHARES shares, too few to tell. While its window still
+// fills, the engine divides the work so far by the time so far, so the figure is the device's average from the
+// start rather than one that rises from 0.
 export function rate(r) {
-  return r.estimating || r.shares < MIN_SHARES ? "–" : hashRate(r.hash_rate);
+  return r.shares < MIN_SHARES ? "–" : hashRate(r.hash_rate);
 }
 
-// The 1-minute hashrate: a figure from the device's first share, "–" only for a minute with none. The engine
-// divides the minute's work by the whole minute, so it rises from 0 over the first one and needs no "over".
-export const minute = (r) => (r.shares > 0 ? hashRate(r.hash_rate) : "–");
-
-// The note on a 1-minute hashrate whose minute is still filling, as after a device connects or the pool restarts:
-// "Filling: 23 of 60 s". The figure is the work so far over the whole minute, low until the minute has filled, not
-// an estimate of the rate. None for a full minute, or one with no share, as an offline device's is.
-export const filling = (r) => (r.estimating && r.shares > 0 ? `Filling: ${r.span_secs} of 60 s` : null);
+// The note on a connected device's 10-minute hashrate whose window is still filling, as after it connects or the
+// pool restarts: "measuring · 4 of 10 shares" until the figure shows, then "filling · 3 of 10 min". None for a
+// full window.
+export function filling(r) {
+  if (!r.estimating) return null;
+  if (r.shares < MIN_SHARES) return `measuring · ${r.shares} of ${MIN_SHARES} shares`;
+  return `filling · ${r.span_secs < 60 ? `${r.span_secs} s` : Math.floor(r.span_secs / 60)} of 10 min`;
+}
 
 // A difficulty in SI steps, always with two digits after the point: 512.00, 12.90 k, 1.23 T.
 export function difficulty(value) {
@@ -94,13 +95,10 @@ export function difficulty(value) {
   return prefix ? `${number.toFixed(2)} ${prefix}` : number.toFixed(2);
 }
 
-// Monitoring pages show a missing share as a dash, keeping actual zero counts.
+// Monitoring pages show a missing share as a dash, keeping actual zero counts. Every share difficulty, assigned,
+// last, or best, reads in the same SI steps: 777.53, 1.70 k, 216.40 M.
 export const count = (value) => value.toLocaleString("en-US");
-export const share = (value) => {
-  if (!value) return "–";
-  if (value >= 1e6 || value < 0.01) return difficulty(value);
-  return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
-};
+export const share = (value) => (value ? difficulty(value) : "–");
 export const reason = (code) => code[0].toUpperCase() + code.slice(1).replaceAll("_", " ");
 
 // A number as configured, unrounded and without thousands separators, in the form a miner types it: 8192,

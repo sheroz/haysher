@@ -91,6 +91,7 @@
           <tr><th scope="row">Uptime</th><td data-bind="connected_since_at" data-format="elapsed"></td></tr>
           <tr><th scope="row">Connected since</th><td><time data-bind="connected_since_at" data-format="local" data-title="connected_since_at|utc" data-datetime="connected_since_at|iso"></time></td></tr>
           <tr><th scope="row">First seen</th><td><time data-bind="first_seen_at" data-format="local" data-title="first_seen_at|utc" data-datetime="first_seen_at|iso"></time></td></tr>
+          <tr><th scope="row">Assigned difficulty</th><td data-bind="difficulty" data-format="share"></td></tr>
           <tr><th scope="row">Last refused share</th><td data-bind="last_refused.at" data-format="ago"></td></tr>
           <tr data-if="last_refused"><th scope="row">Reason</th><td data-bind="last_refused.reason" data-format="reason"></td></tr>
         </tbody>

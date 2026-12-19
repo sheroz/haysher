@@ -103,9 +103,8 @@ src/
   js/common.js     what every page runs: theme button, "My fleet", health, footer
   js/api.js        every call to the pool: fetch, errors, live streams
   js/format.js     how figures read: hashrates, odds, BTC, times
-  js/ease.js       eases the 1-minute hashrate from one figure to the next
   js/chart.js      the hash-rate chart
-  js/monitor.js    share readings, chart rates and expandable odds on both monitoring pages
+  js/monitor.js    share readings and expandable odds on both monitoring pages
   js/blocks.js     the blocks tables
   js/copy.js       the Copy buttons
   js/lookup.js     the username lookup, on the overview and the fleet page
@@ -134,7 +133,7 @@ each matching key so a live refresh preserves focus and open details. The page's
 elements say which value of the API's data they show:
 
 ```html
-<td data-bind="hash_rate.1m" data-format="rate"></td>
+<td data-bind="hash_rate.10m" data-format="rate"></td>
 <a data-href="/worker.html#{handle}"><span data-bind="name"></span></a>
 <p data-if="!devices">No device has mined here in the last 7 days.</p>
 <div data-if="rule=pooled">…</div>
@@ -164,11 +163,13 @@ The API sends raw values, and some of what the portal does is up to the
 client. This app keeps the same rules, and an app built on this one should too:
 
 * Odds read as odds, never as a forecast. A window estimate is labelled an
-  estimate, credited only if the pool finds a block, never a balance. The
-  10-minute and 1-hour hashrates show "–" until their window has filled and
-  while they rest on fewer than 10 shares, not a partial or noisy figure. The
-  1-minute one shows from the first share, rising over the device's first
-  minute, and is marked "filling" until its minute has filled.
+  estimate, credited only if the pool finds a block, never a balance. A
+  10-minute hashrate shows "–" while it rests on fewer than 10 shares, too
+  few to tell. While its window still fills it shows the engine's figure, the
+  work so far over the time so far, marked "measuring" until 10 shares and
+  "filling" until the window has filled. The 1-minute and 1-hour hashrates are
+  not shown: a minute holds too few shares to read as more than noise, and the
+  chart shows the hour.
 * No worker name, address, username, fleet password, or token ever goes into a
   URL. A lookup sends the username and any fleet password in a POST body, and
   the balance sends its token in an `Authorization` header. None is stored. A

@@ -103,6 +103,7 @@ async function open(fleet) {
         name: device.name || "(no name)",
         meta: [device.miner, names.pool(device.pool), ...device.transports].filter(Boolean).join(" · "),
         shared: device.connections > 1 ? `${device.connections} devices share this username` : null,
+        filling: device.connections > 0 ? f.filling(device.hash_rate) : null,
       }));
     const hidden = data.devices.length - devices.length;
     const forgotten = hidden === 0 ? null : hidden === 1 ? "1 forgotten device hidden." : `${hidden} forgotten devices hidden.`;
@@ -115,7 +116,6 @@ async function open(fleet) {
     const single = data.devices.length === 1 ? devices[0] : null;
     bind(live, {
       ...data, pools, devices, listed: data.devices, forgotten, windows, single, long: devices.length > 3,
-      hasTarget: pools.some((p) => p.hasTarget),
       hasDay: pools.some((p) => p.hasDay),
       hasLast: pools.some((p) => p.hasLast),
     }, names);

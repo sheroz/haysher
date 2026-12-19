@@ -174,13 +174,17 @@ address, and its worker names. An open fleet's page says how to make it private.
 
 ### Reading Shares
 
-**Assigned difficulty** is the threshold the pool set for a connected worker. When workers in one
-pool have different targets, **Assigned range** shows the lowest and highest reported. Connections
-sharing a username show the last target assigned to that username.
+**Assigned difficulty**, on a worker's page under "Connection and refusals", is the threshold the pool
+set for a connected worker; a share below it is refused. Connections sharing a username show the last
+target assigned to that username.
 
 **Last share difficulty** shows what the latest accepted share achieved. **Last accepted** gives its
 age and, on a multi-worker fleet, the worker when known. A refusal leaves both unchanged. After a
 restart or when idle data expires, the pool may know only the period in which it accepted that share.
+
+**Hashrate · 10 min** shows once a device has sent 10 shares, about a minute or two after it
+connects; until then it reads "measuring". Until its 10 minutes have passed, it is the average so far,
+marked "filling".
 
 **Best share · 24 h** covers completed reporting periods over the preceding day. **Best recorded**
 can already include the current period. Both use the workers still listed by the pool, including
@@ -190,8 +194,8 @@ offline workers you hide. Changing the chart range leaves these readings and the
 
 Every device mining to one address, in every pool, live:
 
-* A card per pool the devices mine in: how many are online, the hashrate over 1 minute, 10 minutes,
-  and 1 hour, the best share, the shares accepted and refused, and the blocks found. On a
+* A card per pool the devices mine in: how many are online, the hashrate over 10 minutes, the best
+  share, the shares accepted and refused, and the blocks found. On a
   pool that can pay a finder it shows the odds of a block; on one that can pay a pool output, the
   fleet's share of the window.
 * The devices, by worker name: each one's miner type, status (online, idle, or offline with when it
@@ -211,8 +215,8 @@ One device, live, linked from its fleet page and from every block it found:
 
 * Its pool, protocol, and miner type, but not its address: its link is public, since the blocks
   page links every finder's.
-* Its hashrate over 1 minute, 10 minutes, and 1 hour, its assigned and achieved difficulties, its best share
-  against the network difficulty, and its shares accepted and refused.
+* Its hashrate over 10 minutes, its last share's difficulty, its best share against the network
+  difficulty, and its shares accepted and refused.
 * On a pool that can pay a finder, its odds of a block per day, month, and year, and the median and
   average wait for one. Where the pool can also pay a pool output, as on a hybrid or personal pool,
   these are the odds of a finder's payout.
@@ -220,7 +224,8 @@ One device, live, linked from its fleet page and from every block it found:
   would credit it.
 * On a pool with a personal range, the part its coinbase pays for a block found now, and the part it
   asked for. On a pool that offers `+name`, whether its name is written.
-* Its uptime, when it connected and was first seen, its blocks, and a hash-rate chart.
+* Its uptime, when it connected and was first seen, its assigned difficulty, its blocks, and a
+  hash-rate chart.
 
 The fleet and worker pages are kept out of search engines, since each is personal to one miner.
 

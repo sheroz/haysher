@@ -56,10 +56,10 @@ to switch between. Its `span_secs` still gives the time the minute has covered.
 `shares` counts the accepted shares in the window. Each counts at the difficulty the pool assigned it, not
 what its hash reached, so a figure from n shares is off by about 1/√n: a device that sends a few shares a
 window, such as a small one the difficulty floor holds above its aim, reads several times its rate in one
-window and a fraction of it in the next. The portal shows the 10-minute and 1-hour figures as "–" until their
-window has filled and while they rest on fewer than 10 shares, and the 1-minute figure from the first share,
-"–" only for a minute with none, marked as filling while `estimating`; a client should do the same. The four
-windows come as one object keyed by window; the portal shows `1m`, `10m`, and `1h`:
+window and a fraction of it in the next. The portal shows the 10-minute figure as "–" while it rests on fewer
+than 10 shares, and from then on even while `estimating`, marked as filling; a client should do the same. The
+four windows come as one object keyed by window; the portal shows only `10m`, since a minute holds too few
+shares to read as more than noise and its chart shows the hour:
 
 ```json
 "hash_rate": {
@@ -1025,10 +1025,9 @@ The portal, [web/](../../web/), is itself a client of this API: it does some thi
 of its wording is required. It keeps these rules, and any other app must too:
 
 * Wording: show odds as odds, never as a forecast. Label `estimate_sats` as an estimate,
-  credited only if the pool finds a block, and never as a balance. Show the 10-minute and 1-hour hashrates as
-  "–" until their window has filled and while `shares` is below 10, and the 1-minute one from its first share
-  (section 1.3), marked as filling while `estimating`: until its minute has filled it reads low, and is not an
-  estimate of the rate.
+  credited only if the pool finds a block, and never as a balance. Show a hashrate as "–" while `shares` is
+  below 10, and mark it as filling while `estimating` (section 1.3). A 1-minute one, if shown, reads low until
+  its minute has filled, and is not an estimate of the rate.
 * Privacy: never link a worker view to a fleet the client has not saved, and never put a worker name or address
   in a URL. The portal shows a worker's name on its worker page only from what this browser saved on the fleet
   page, and links back to its fleet, by the fleet's shortened address, only where this browser saved that
