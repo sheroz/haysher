@@ -21,6 +21,7 @@ PERIOD = 2
 SSE_BOUND = 2.0
 FAST_TIMEOUTS = {"node": {"rpc_timeout_secs": 1.0, "longpoll_timeout_secs": 2.0}}
 LIVE = {
+    "best_share_24h", "last_share_difficulty",
     "status", "last_seen_at", "connections", "hash_rate", "difficulty", "best_share", "chain", "last_share_at",
     "accepted", "rejected", "last_refused", "blocks", "connected_since_at", "first_seen_at", "solo", "window",
 }
@@ -73,6 +74,7 @@ def test_every_field_of_a_solo_worker_and_its_nulls(pool, regtest_cluster):
     assert set(live["chain"]) == {"tip_height", "network_difficulty"}, "as the pool resource gives it"
     assert live["chain"]["tip_height"] in (tip, tip + 1) and live["chain"]["network_difficulty"] > 0
     assert live["last_share_at"] is None
+    assert live["last_share_difficulty"] is None and live["best_share_24h"] is None
     assert live["last_refused"] is None, "none refused yet"
     assert isinstance(live["connected_since_at"], int) and isinstance(live["first_seen_at"], int)
     assert set(live["hash_rate"]) == {"1m", "10m", "1h", "24h"}
@@ -88,11 +90,13 @@ def test_every_field_of_a_solo_worker_and_its_nulls(pool, regtest_cluster):
     assert live["status"] == "online"
     assert live["last_share_at"] == pytest.approx(time.time(), abs=5)
     assert live["best_share"] > PINNED
+    assert live["last_share_difficulty"] == live["best_share"]
     miner.client.close()
 
     live = wait_until(lambda: (l := worker(pool, handle)["live"])["connections"] == 0 and l, 10, "the disconnect")
     assert live["status"] == "offline"
     assert live["difficulty"] is None and live["connected_since_at"] is None
+    wait_until(lambda: worker(pool, handle)["live"]["best_share_24h"] == live["best_share"], 10, "daily record")
 
 
 def test_a_pooled_worker_has_a_window_and_no_odds(pool, regtest_cluster):
@@ -151,6 +155,7 @@ def test_a_share_reaches_the_stream_within_a_bounded_interval(pool, miner_userna
     live = json.loads(event["data"])
     assert live["difficulty"] == pytest.approx(PINNED)
     assert live["best_share"] > PINNED
+    assert live["last_share_difficulty"] == live["best_share"]
     api.close()
     close()
 
@@ -170,6 +175,8 @@ def test_a_disconnected_worker_keeps_its_best_share(pool, miner_username):
     body = worker(pool, handle)
     assert body["live"]["connections"] == 0
     assert body["live"]["best_share"] == pytest.approx(best, rel=1e-12)
+    assert body["live"]["best_share_24h"] == pytest.approx(best, rel=1e-12)
+    assert body["live"]["last_share_difficulty"] is None and body["live"]["last_share_at"] is not None
     assert body["transports"] == ["V1"], "the last connection's"
 
 

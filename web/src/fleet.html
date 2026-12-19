@@ -10,7 +10,7 @@
 <script src="/vendor/uPlot-1.6.32.iife.min.js" defer></script>
 <script type="module" src="/js/pages/fleet.js"></script>
 </head>
-<body>
+<body class="monitor">
 <!--#include header.html -->
 <main>
 <!--#include outage.html -->
@@ -21,37 +21,32 @@
      resource and its stream (API reference sections 2.3 and 2.4); js/bind.js lists what each data-* attribute
      does. Text and layout are free to change. -->
 
-<!-- The fleets this browser saved, when there are two or more, the newest saved first, after "All fleets",
-     the summary; the one shown is marked. A fleet's link changes only the fragment, which loads the page again
-     for that fleet. The span holds the saved fleets' links, since data-each replaces every child of its
-     element. -->
-<nav class="tabs" id="fleets" aria-label="Saved fleets" data-if="many" hidden><a href="/fleet.html" data-class="all">All fleets</a><span data-each="fleets"><template><a data-href="/fleet.html#{handle}" data-class="current" data-bind="label"></a></template></span></nav>
-
 <p class="muted" data-state="loading">Loading…</p>
 <noscript><p>This page needs JavaScript: it reads the pool's figures live from its API.</p></noscript>
 
-<!-- The saved fleets, each read from its fleet resource every 30 s: workers online and the 10-minute hashrate
-     summed over its pools, and its pools' best share. A fleet with no worker online is greyed. -->
+
 <div data-state="fleets" hidden>
-  <h1>My fleets</h1>
-  <section class="card">
-    <div class="scroll">
-      <table>
-        <thead>
-          <tr><th>Fleet</th><th>Workers</th><th title="Over the last 10 minutes">Hashrate</th><th>Best share</th></tr>
-        </thead>
-        <tbody id="summary" data-each="fleets">
-          <template>
-            <tr data-class="status">
-              <td class="wrap"><a data-href="/fleet.html#{handle}" data-bind="label"></a></td>
-              <td data-bind="workers"></td>
-              <td data-bind="hash_rate" data-format="rate"></td>
-              <td data-bind="best_share" data-format="difficulty"></td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
+  <div class="line">
+    <h1>My fleets</h1>
+    <button class="outline" id="add-from-list" aria-controls="add-fleet" aria-expanded="false">Add a fleet</button>
+  </div>
+  <section class="card directory" id="list" aria-label="Saved fleets">
+    <table>
+      <thead>
+        <tr><th scope="col">Fleet</th><th scope="col">Workers</th><th scope="col">Hashrate · 10 min</th><th scope="col" data-if="hasDay">Best share · 24 h</th><th scope="col">Best recorded</th></tr>
+      </thead>
+      <tbody id="summary" data-each="fleets" data-key="handle">
+        <template>
+          <tr data-class="status">
+            <td><a data-href="/fleet.html#{handle}" data-bind="label"></a> <span class="error" data-if="stale">Stale</span></td>
+            <td data-bind="workers"></td>
+            <td><small>Hashrate · 10 min</small><span data-bind="hash_rate" data-format="rate"></span></td>
+            <td data-if="hasDay"><small>Best share · 24 h</small><span class="daily" data-bind="best_share_24h" data-format="share"></span></td>
+            <td><small>Best recorded</small><span data-bind="best_share" data-format="share"></span></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
   </section>
 </div>
 
@@ -71,179 +66,90 @@
 </template></div>
 
 <div data-state="ready" hidden>
-  <!-- "My fleet" for a fleet this browser saved; "Fleet" for one opened from a link and not saved. -->
-  <h1 id="fleet-title"><span data-if="saved">My fleet</span><span data-if="!saved">Fleet</span></h1>
 
-  <!-- Filled from the fleet resource and what this browser saved: "Forget" and "Add a fleet" for a saved fleet,
-       "Save to my fleets" for one that is not. -->
-  <p id="fleet-head">
-    <code class="hash" data-if="address" data-bind="address" data-format="shortAddress" data-title="address"></code>
-    <button type="button" class="link" id="forget" data-if="saved">Forget</button>
-    <button type="button" class="link" id="add-fleet-open" data-if="saved">Add a fleet</button>
-    <button type="button" class="link" id="save" data-if="!saved">Save to my fleets</button>
-  </p>
-  <!-- On an open fleet, keyed on the address alone: how to make it private. -->
-  <p class="muted" id="open-fleet" data-if="!private" hidden>To make this fleet page private, set a fleet password on your devices, as the <a href="/#miner-settings">miner settings</a> show.</p>
-  <!-- Filled from the fleet resource, then from each event of its stream, which leaves out the handle and the
-       address. -->
+  <div id="fleets" class="actions" hidden>
+    <a href="/fleet.html">All fleets</a>
+    <select aria-label="Switch fleets"></select>
+  </div>
+  <h1 id="fleet-title"><span data-if="saved">My fleet</span><span data-if="!saved">Fleet</span></h1>
+  <div id="fleet-head" class="line">
+    <button class="link" id="address" data-if="address" aria-expanded="false" aria-label="Show full address">
+      <code class="hash" data-bind="address" data-format="shortAddress"></code>
+    </button>
+    <div class="actions">
+      <button class="outline" id="add-fleet-open" aria-expanded="false" aria-controls="add-fleet">Add a fleet</button>
+      <button class="link" id="forget" data-if="saved" aria-controls="confirm" aria-expanded="false">Remove from my fleets</button>
+      <button class="link" id="save" data-if="!saved">Save to my fleets</button>
+    </div>
+  </div>
+  <section class="card" id="confirm" hidden>
+    <h2>Remove this saved fleet?</h2>
+    <p>Only this browser will forget the fleet. Your workers will keep mining.</p>
+    <div class="actions"><button id="cancel">Cancel</button><button class="link" id="remove">Remove from this browser</button></div>
+  </section>
+  <div role="status" id="removed" hidden>Saved fleet removed. <button class="link" id="undo">Undo</button></div>
+  <div id="stale" role="status" data-when="stale"><template><p class="outage">Live updates interrupted. Showing the last readings while reconnecting.</p></template></div>
   <div id="live">
-    <section data-each="pools">
-      <!-- One card per pool the fleet mines in. -->
+    <section data-each="pools" data-key="pool">
       <template>
         <article class="card">
-          <h2 data-bind="name"></h2>
-          <!-- The fleet's blocks in this pool, the node's refusals aside: shown only once there is one. bind.js
-               counts 0 as present, so the test is on the text "0". -->
-          <p class="found" data-if="!blocks=0"><a href="#blocks"><span data-bind="blocks"></span> <span data-if="blocks=1">block</span><span data-if="!blocks=1">blocks</span> found · see Blocks ↓</a></p>
-          <dl>
-            <dt>Workers</dt>
-            <dd><span data-bind="online"></span> of <span data-bind="total"></span> online</dd>
-
-            <dt class="group">Hashrate</dt>
-            <dd class="group"><table>
-              <tr><th>1 min</th><th>10 min</th><th>1 h</th></tr>
-              <tr>
-                <td data-title="filling"><span data-bind="hash_rate.1m" data-format="minute" data-ease="1m:{pool}"></span><span class="filling" data-if="filling">filling</span></td>
-                <td data-bind="hash_rate.10m" data-format="rate"></td>
-                <td data-bind="hash_rate.1h" data-format="rate"></td>
-              </tr>
-            </table></dd>
-
-            <dt class="group">Difficulty</dt>
-            <dd class="group"><table>
-              <tr>
-                <th>Best</th>
-                <th>Network</th>
-                <th data-if="solo.best_vs_network" title="The best share as a percentage of the network difficulty">% of network</th>
-              </tr>
-              <tr>
-                <td data-bind="best_share" data-format="difficulty"></td>
-                <td data-bind="chain.network_difficulty" data-format="difficulty"></td>
-                <td data-if="solo.best_vs_network" data-bind="solo.best_vs_network" data-format="roughPercent"></td>
-              </tr>
-            </table></dd>
-
-            <dt class="group">Shares</dt>
-            <dd class="group"><table>
-              <tr><th>Last</th><th>Accepted</th><th>Refused</th></tr>
-              <tr>
-                <td data-bind="last_share_at" data-format="ago" data-empty="none yet"></td>
-                <td data-bind="accepted"></td>
-                <td data-bind="rejected"></td>
-              </tr>
-            </table></dd>
-
-            <!-- The odds of a block, worded as odds and never as a forecast. A pool that also pays a pool
-                 output pays its finder only a part, so there they are the odds of that payout. -->
-            <div data-if="solo">
-              <div data-if="solo.odds.unavailable">
-                <dt>
-                  <span data-if="solo.finder_payout">Odds of a finder's payout</span>
-                  <span data-if="!solo.finder_payout">Odds of a block</span>
-                </dt>
-                <dd class="muted">– (<span data-bind="solo.odds.unavailable" data-format="why"></span>)</dd>
-              </div>
-              <div data-if="!solo.odds.unavailable">
-                <dt class="group">
-                  <span data-if="solo.finder_payout">Odds of a finder's payout</span>
-                  <span data-if="!solo.finder_payout">Odds of a block</span>
-                  <span class="muted" data-if="solo.estimating">(estimating)</span>
-                </dt>
-                <dd class="group"><table>
-                  <tr><th>Per day</th><th>Per month</th><th>Per year</th></tr>
-                  <tr>
-                    <td data-bind="solo.odds.day" data-format="chance"></td>
-                    <td data-bind="solo.odds.month" data-format="chance"></td>
-                    <td data-bind="solo.odds.year" data-format="chance"></td>
-                  </tr>
-                </table></dd>
-                <dt class="group">Wait for a block</dt>
-                <dd class="group"><table>
-                  <tr><th>Median</th><th>Average</th></tr>
-                  <tr>
-                    <td data-bind="solo.odds.median_wait_secs" data-format="wait"></td>
-                    <td data-bind="solo.odds.average_wait_secs" data-format="wait"></td>
-                  </tr>
-                </table></dd>
-              </div>
-            </div>
-
-            <!-- A part of the pool's current window, worded as an estimate, never as a balance. -->
-            <div data-if="window">
-              <div data-if="window.unavailable">
-                <dt>Window share</dt>
-                <dd class="muted">– (<span data-bind="window.unavailable" data-format="why"></span>)</dd>
-              </div>
-              <div data-if="!window.unavailable">
-                <dt class="group">Window <span class="muted">(an estimate, credited only if the pool finds a block; not a balance)</span></dt>
-                <dd class="group"><table>
-                  <tr><th>Share of the <span data-bind="window.pool" data-format="pool"></span> window</th><th>If a block were found now</th></tr>
-                  <tr>
-                    <td data-bind="window.fraction" data-format="percent"></td>
-                    <td>about <span data-bind="window.estimate_sats" data-format="btc"></span> BTC</td>
-                  </tr>
-                </table></dd>
-              </div>
-            </div>
-
-          </dl>
+          <div class="line health">
+            <h2 data-bind="name"></h2>
+            <span class="signal" data-class="health"><span data-bind="online"></span> of <span data-bind="total"></span> online</span>
+          </div>
+<!--#include readings.html -->
+          <a class="single" data-if="single" data-href="/worker.html#{single.handle}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2m16-6h2m-2 6h2M9 9h6v6H9z"/>
+            </svg>
+            <span>Worker <b data-bind="single.name" data-empty="(no name)"></b></span>
+            <span class="muted" data-bind="single.meta"></span>
+            <span data-if="single.shared" data-bind="single.shared"></span>
+            <span aria-hidden="true">›</span>
+          </a>
         </article>
       </template>
     </section>
-
-    <!-- The table fits the page's column: the Window column shows only when a listed device has a window, and
-         the name and status wrap. On a phone it scrolls. -->
-    <section class="card">
-      <h2>Workers</h2>
+    <section class="card directory" data-if="!single" id="workers">
+      <div class="line"><h2>Workers</h2><a href="#chart" data-if="long">Hashrate ↓</a></div>
       <p class="muted" data-if="!listed">No device has mined here in the last <span data-bind="keep_offline_days" data-format="lastDays"></span>.</p>
-      <div class="scroll" data-if="devices">
-        <table>
-          <thead>
+      <table data-if="devices">
+        <thead>
+          <tr>
+            <th scope="col">Worker</th><th scope="col">Status</th><th scope="col">Hashrate · 10 min</th>
+            <th scope="col" data-if="hasTarget">Assigned diff.</th><th scope="col" data-if="hasLast">Last share diff.</th>
+            <th scope="col">Last accepted</th><th scope="col" data-if="hasDay">Best · 24 h</th><th scope="col">Best recorded</th>
+            <th scope="col" data-if="windows">Window</th>
+          </tr>
+        </thead>
+        <tbody data-each="devices" data-key="handle">
+          <template>
             <tr>
-              <th>Name</th><th>Miner</th><th>Status</th><th title="Over the last 10 minutes">Hashrate</th><th>Pool</th><th>Best share</th><th>Last share</th>
-              <th data-if="windows" title="Its share of its pool's current window">Window</th>
+              <td>
+                <a data-href="/worker.html#{handle}" data-bind="name" data-empty="(no name)"></a>
+                <span class="muted meta" data-bind="meta"></span>
+                <span class="muted" data-if="shared" data-bind="shared"></span>
+              </td>
+              <td data-class="status" data-bind="." data-format="device"></td>
+              <td><small>Hashrate · 10 min</small><span data-bind="hash_rate" data-format="rate"></span></td>
+              <td data-if="hasTarget"><small>Assigned difficulty</small><span data-bind="difficulty" data-format="share"></span></td>
+              <td data-if="hasLast"><small>Last share diff.</small><span data-bind="last_share_difficulty" data-format="share"></span></td>
+              <td><small>Last accepted</small><span data-bind="last_share_at" data-format="ago"></span></td>
+              <td data-if="hasDay"><small>Best · 24 h</small><span class="daily" data-bind="best_share_24h" data-format="share"></span></td>
+              <td><small>Best recorded</small><span data-bind="best_share" data-format="share"></span></td>
+              <td data-if="windows"><small>Window</small><span data-bind="window.fraction" data-format="percent"></span></td>
             </tr>
-          </thead>
-          <tbody data-each="devices">
-            <template>
-              <tr>
-                <td class="wrap">
-                  <a data-href="/worker.html#{handle}">
-                    <span data-if="name" data-bind="name"></span>
-                    <span class="muted" data-if="!name">(no name)</span>
-                  </a>
-                  <span class="muted" data-if="shared"> · <span data-bind="shared"></span></span>
-                </td>
-                <td data-bind="miner"></td>
-                <td class="wrap" data-class="status" data-bind="." data-format="device"></td>
-                <td data-bind="hash_rate" data-format="rate"></td>
-                <td><span data-bind="pool" data-format="pool"></span><span data-if="transports"> · <span data-bind="transports"></span></span></td>
-                <td data-bind="best_share" data-format="difficulty"></td>
-                <td data-bind="last_share_at" data-format="ago" data-empty="none yet"></td>
-                <td data-if="windows" data-bind="window.fraction" data-format="percent"></td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
-      </div>
+          </template>
+        </tbody>
+      </table>
       <p class="muted" data-if="forgotten" hidden><span data-bind="forgotten"></span> <button type="button" class="link" id="show-forgotten">Show</button></p>
     </section>
   </div>
-
-  <!-- The hash-rate chart, per pool (API reference section 2.7). js/chart.js draws it in .plot over the range
-       pressed, which this browser remembers. -->
-  <section class="card" id="chart">
-    <h2>Hashrate</h2>
-    <div class="tabs" role="group" aria-label="Chart range">
-      <button type="button" data-range="1h">1 h</button>
-      <button type="button" data-range="24h" aria-pressed="true">24 h</button>
-      <button type="button" data-range="7d">7 days</button>
-      <button type="button" data-range="30d">30 days</button>
-    </div>
-    <div class="plot"></div>
-    <p class="muted empty" hidden>No history yet: the chart fills in as each minute ends.</p>
+<!--#include chart.html -->
+  <section class="card more" aria-label="Details">
+<!--#include odds.html -->
   </section>
-
+  <p class="muted" id="open-fleet" data-if="!private" hidden>To make this fleet private, set a fleet password on your devices as shown in <a href="/#miner-settings">miner settings</a>.</p>
   <!-- The fleet's blocks, newest first (API reference section 2.8), read again when the chain tip moves. Each
        finder reads as its username does, the fleet's address shortened: bc1qw5…f3t4.rig. -->
   <section class="card" id="blocks">
@@ -284,10 +190,9 @@
   </section>
 </div>
 
-<!-- The lookup, as on the overview, to save another fleet: shown under the "My fleets" summary, and where no fleet
-     is saved or the link names none. On a fleet, "Add a fleet" moves it under the fleet's head and shows it. -->
+
 <section class="card" id="add-fleet" hidden>
-  <h2>Add a fleet</h2>
+  <div class="line"><h2>Add a fleet</h2><button class="link" id="close-lookup" hidden>Cancel</button></div>
 <!--#include lookup.html -->
 </section>
 

@@ -72,6 +72,8 @@ pub struct Live {
     /// The share target last assigned; None while disconnected.
     pub difficulty: Option<f64>,
     pub best_share: f64,
+    pub best_share_24h: Option<f64>,
+    pub last_share_difficulty: Option<f64>,
     /// The chain the current template builds on; None during an outage.
     pub chain: Option<Chain>,
     pub last_share_at: Option<u64>,
@@ -118,7 +120,9 @@ impl Portal {
             last_seen_at: device.last_seen(),
             connections: device.connections(),
             hash_rate: rates,
-            difficulty: device.live.as_ref().and_then(|live| live.difficulty),
+            difficulty: device.difficulty(),
+            best_share_24h: device.best_share_24h,
+            last_share_difficulty: device.last_accepted().map(|(_, difficulty)| difficulty),
             best_share,
             chain: chain.as_ref().map(Chain::of),
             last_share_at: device.last_share(),

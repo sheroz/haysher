@@ -386,6 +386,9 @@ Every device that has mined to the fleet's address, with a summary per pool. A d
       "total": 3,
       "hash_rate": { "1m": {}, "10m": {}, "1h": {}, "24h": {} },
       "best_share": 4123456.7,
+      "best_share_24h": 3000000.0,
+      "last_share_difficulty": 2435.0,
+      "last_share_worker": "a7b3c2d4e5f6g7h2",
       "accepted": 5120,
       "rejected": 3,
       "last_share_at": 1760261512,
@@ -416,7 +419,10 @@ Every device that has mined to the fleet's address, with a summary per pool. A d
       "last_seen_at": 1760261515,
       "connections": 1,
       "hash_rate": { "hash_rate": 1.06e12, "estimating": false, "span_secs": 600, "shares": 199 },
+      "difficulty": 1024.0,
       "best_share": 4123456.7,
+      "best_share_24h": 3000000.0,
+      "last_share_difficulty": 2435.0,
       "last_share_at": 1760261512,
       "accepted": 2210,
       "window": null
@@ -458,6 +464,19 @@ Every device that has mined to the fleet's address, with a summary per pool. A d
   the estimate takes the expected one: the miner portion times the window's weighted work over its plain
   work, times `fraction`, the part of the weighted window held.
 * Both are `null` on a pool no longer configured.
+* A device's `difficulty` is its latest assigned target difficulty across connections, including
+  idle ones. It is `null` when disconnected or before the first assignment.
+* `last_share_difficulty` is the difficulty achieved by the latest accepted share. Refusals leave it
+  unchanged. Each pool's `last_share_worker` is that device's handle, chosen by acceptance time before
+  rounding to seconds. Identical timestamps use the greater handle as a stable tie breaker. After a restart
+  or telemetry eviction, `last_share_at` can come from the end of a stored period. In that case the
+  difficulty and corresponding handle are `null`. They are also `null` before the first acceptance.
+* `best_share_24h` is the maximum accepted difficulty across all sessions in completed rollups during
+  the day ending at the last period boundary, or `null` without an eligible share. Periods are aligned
+  to Unix time. For a period that does not divide 86,400 seconds, the first partial period is excluded.
+  The latest completed period counts once its write commits. `best_share` includes the open period and
+  earlier recorded history and is zero before the first acceptance. Both pool maxima and the latest
+  acceptance use the listed devices in that pool, including offline devices hidden by the browser.
 * `last_share_at` is `null` before the first share. `accepted` and `rejected` count every share since the device
   first mined here, through restarts; a pool's are its devices' summed, every device the fleet ever had in it,
   as `blocks` are, whether or not it is still listed.
@@ -502,6 +521,8 @@ handles are public (the blocks list names each finder by handle), so any of them
     "hash_rate": { "1m": {}, "10m": {}, "1h": {}, "24h": {} },
     "difficulty": 1024.0,
     "best_share": 4123456.7,
+    "best_share_24h": 3000000.0,
+    "last_share_difficulty": 2435.0,
     "chain": { "tip_height": 967926, "network_difficulty": 1.27e14 },
     "last_share_at": 1760261512,
     "accepted": 2210,
@@ -516,6 +537,8 @@ handles are public (the blocks list names each finder by handle), so any of them
 }
 ```
 
+* `live.last_share_difficulty`, `live.last_share_at`, `live.best_share_24h` and `live.best_share`
+  follow the device rules in section 2.3. The worker resource and stream carry no fleet or worker name.
 * `difficulty` is the share target last assigned, `null` while disconnected. `connected_since_at` is `null`
   while disconnected, and `first_seen_at` is `null` for a device recorded before it was.
 * `chain` is the pool resource's, `null` during an outage. The page shows its network difficulty beside the best
@@ -525,7 +548,7 @@ handles are public (the blocks list names each finder by handle), so any of them
   fleet's row does.
 * `last_refused` is the device's last refused share since the pool started: its `reason`, `stale` (its job
   had been replaced, such as after a block), `duplicate`, `low_difficulty`, `bad_version`, or `invalid`, and
-  its time `at`; `null` while none was refused. The worker page shows it under the shares.
+  its time `at`; `null` while none was refused. See **Connection and refusals** on the worker page.
 * `part` is the finder part the worker's last connection asked for, in portion form, or `null` for its pool's
   own. `finder_sats` is what a block found now would pay its address, its part clamped to the pool's range
   and the dust rules applied; `null` without a template, or in a pool that pays no finder or is no longer
@@ -547,7 +570,7 @@ Its data is the `live` object above, plus `outage`. Streams count against the li
 
 ```text
 event: live
-data: {"outage":false,"status":"online",...}
+data: {"outage":false,"status":"online","difficulty":1024,"last_share_difficulty":2435,"best_share_24h":3000000,...}
 ```
 
 ### 2.7 Series: `GET /api/v1/workers/{handle}/series` and `GET /api/v1/fleets/{fleet}/series`

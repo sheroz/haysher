@@ -1,6 +1,6 @@
 [package]
 name = "haysher"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -40,7 +40,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
-maxminddb = "0.33"
+maxminddb = "0.34"
 
 bitcoin = { version = "0.32", features = ["rand-std", "serde"] }
 zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport"] }

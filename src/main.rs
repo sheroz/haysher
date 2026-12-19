@@ -629,6 +629,7 @@ async fn serve(config: &Path) -> Result<(), Error> {
             reader,
             fees: config.fees.iter().map(Into::into).collect(),
             rollup_secs: config.telemetry.rollup_secs,
+            daily: Default::default(),
             work,
             node: node_state,
             nodes: fleet.status.clone(),

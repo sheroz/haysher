@@ -19,9 +19,11 @@ from wait import wait_until
 PERIOD = 2
 # How soon an accepted share must reach the stream, as on the worker's.
 SSE_BOUND = 2.0
-POOL = {"pool", "name", "online", "total", "hash_rate", "best_share", "accepted", "rejected", "last_share_at",
+POOL = {"last_share_worker", "last_share_difficulty", "best_share_24h",
+        "pool", "name", "online", "total", "hash_rate", "best_share", "accepted", "rejected", "last_share_at",
         "blocks", "solo", "window"}
-DEVICE = {"handle", "name", "miner", "pool", "transports", "status", "last_seen_at", "connections", "hash_rate",
+DEVICE = {"difficulty", "last_share_difficulty", "best_share_24h",
+          "handle", "name", "miner", "pool", "transports", "status", "last_seen_at", "connections", "hash_rate",
           "best_share", "last_share_at", "accepted", "window"}
 
 
@@ -114,6 +116,13 @@ def test_devices_are_ordered_by_hash_rate_then_by_name(pool, regtest_cluster):
     )
     assert [d["handle"] for d in body["devices"]] == [busy_handle, quiet_handle]
     assert body["devices"][0]["hash_rate"]["hash_rate"] > 0
+    assert quiet.submit(quiet.share()) is True
+    body = wait_until(
+        lambda: (b := resource(pool, fleet).json)["pools"][0]["last_share_worker"] == quiet_handle and b,
+        10, "the latest acceptance belongs to the quieter device",
+    )
+    assert body["pools"][0]["last_share_difficulty"] == devices(body)[quiet_handle]["last_share_difficulty"]
+    assert body["pools"][0]["last_share_at"] == devices(body)[quiet_handle]["last_share_at"]
     quiet.client.close()
     busy.client.close()
 
@@ -145,7 +154,16 @@ def test_a_share_reaches_the_stream_within_a_bounded_interval(pool, miner_userna
         if devices(live)[handle]["accepted"] == 1:
             break
     assert time.monotonic() - accepted < SSE_BOUND
-    assert devices(live)[handle]["status"] == "online"
+    device = devices(live)[handle]
+    summary = live["pools"][0]
+    assert device["status"] == "online"
+    assert summary["last_share_worker"] == handle
+    assert summary["last_share_at"] == device["last_share_at"]
+    assert summary["last_share_difficulty"] == device["last_share_difficulty"] == device["best_share"]
+    assert summary["best_share_24h"] == device["best_share_24h"]
+    worker = pool.portal.api(f"/api/v1/workers/{handle}").json["live"]
+    assert worker["difficulty"] == device["difficulty"]
+    assert worker["last_share_difficulty"] == device["last_share_difficulty"]
     assert live["pools"][0]["hash_rate"]["1m"]["hash_rate"] > 0, "the summary's minute holds the share"
     api.close()
     close()

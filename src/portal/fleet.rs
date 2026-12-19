@@ -75,10 +75,14 @@ pub struct PoolSummary {
     pub total: usize,
     pub hash_rate: Rates,
     pub best_share: f64,
+    pub best_share_24h: Option<f64>,
+    pub last_share_difficulty: Option<f64>,
     /// Accepted and refused shares, by every device of the pool the fleet ever had.
     pub accepted: u64,
     pub rejected: u64,
     pub last_share_at: Option<u64>,
+    /// The worker handle for the exact acceptance, absent when only a period end is known.
+    pub last_share_worker: Option<String>,
     /// Blocks found, the node's refusals aside, by every device of the pool the fleet ever had.
     pub blocks: u64,
     /// Where the pool can pay a finder.
@@ -104,7 +108,10 @@ pub struct DeviceSummary {
     pub connections: usize,
     /// Over 10 minutes.
     pub hash_rate: Rate,
+    pub difficulty: Option<f64>,
     pub best_share: f64,
+    pub best_share_24h: Option<f64>,
+    pub last_share_difficulty: Option<f64>,
     pub last_share_at: Option<u64>,
     pub accepted: u64,
     /// Its part of its pool's current window; None in a pool that cannot pay a pool output.
@@ -206,6 +213,16 @@ impl Portal {
                     .iter()
                     .map(|(d, _)| d.best_share())
                     .fold(0.0, f64::max);
+                // Compare before truncating to seconds. History gives only a period end,
+                // never a difficulty. Break exact ties independently of hashrate order.
+                let latest = devices
+                    .iter()
+                    .filter_map(|(d, _)| {
+                        let seconds = d.last_share()?;
+                        Some(((seconds, d.last_accepted().map(|(at, _)| at), d.handle), *d))
+                    })
+                    .max_by_key(|(key, _)| *key)
+                    .map(|(_, d)| d);
                 Some(PoolSummary {
                     pool: pool.clone(),
                     name: self.name(pool),
@@ -218,7 +235,17 @@ impl Portal {
                     best_share,
                     accepted: every().map(Device::accepted).sum(),
                     rejected: every().map(Device::rejected).sum(),
-                    last_share_at: devices.iter().filter_map(|(d, _)| d.last_share()).max(),
+                    last_share_at: latest.and_then(Device::last_share),
+                    last_share_difficulty: latest
+                        .and_then(Device::last_accepted)
+                        .map(|(_, difficulty)| difficulty),
+                    last_share_worker: latest
+                        .filter(|d| d.last_accepted().is_some())
+                        .map(|d| d.handle.to_string()),
+                    best_share_24h: devices
+                        .iter()
+                        .filter_map(|(d, _)| d.best_share_24h)
+                        .reduce(f64::max),
                     blocks: every().map(|d| d.blocks).sum(),
                     solo: Solo::of(
                         self.configured(pool).map(|pool| &**pool),
@@ -246,6 +273,9 @@ impl Portal {
                 connections: device.connections(),
                 hash_rate: device.rate(),
                 best_share: device.best_share(),
+                difficulty: device.difficulty(),
+                best_share_24h: device.best_share_24h,
+                last_share_difficulty: device.last_accepted().map(|(_, difficulty)| difficulty),
                 last_share_at: device.last_share(),
                 accepted: device.accepted(),
                 window: windows.view(device.pool(), &[device.handle.to_string()]),

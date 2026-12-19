@@ -1,0 +1,23 @@
+<p class="found" data-if="!blocks=0"><a href="#blocks"><span data-bind="blocks"></span> <span data-if="blocks=1">block</span><span data-if="!blocks=1">blocks</span> found · see Blocks ↓</a></p>
+<dl class="readings">
+  <div><dt>Hashrate · 10 min</dt><dd data-bind="hash_rate.10m" data-format="rate"></dd></div>
+  <div data-if="hasTarget">
+    <dt data-bind="targetLabel"></dt><dd data-bind="target"></dd>
+    <dd class="muted coverage" data-if="coverage" data-bind="coverage"></dd>
+  </div>
+  <div data-if="hasLast"><dt>Last share <span class="long">difficulty</span><abbr aria-label="difficulty">diff.</abbr></dt>
+    <dd data-bind="last_share_difficulty" data-format="share"></dd></div>
+  <div class="fresh"><dt>Last accepted</dt><dd><span data-bind="last_share_at" data-format="ago"></span><span data-if="sender"> · <span data-bind="sender"></span></span></dd></div>
+  <div data-if="hasDay"><dt>Best share · 24 h</dt><dd class="daily" data-bind="best_share_24h" data-format="share"></dd></div>
+  <div><dt>Best recorded</dt><dd data-bind="best_share" data-format="share"></dd></div>
+  <div class="count"><dt>Accepted</dt><dd data-bind="accepted" data-format="count"></dd></div>
+  <div class="count"><dt>Refused</dt><dd data-bind="rejected" data-format="count"></dd></div>
+</dl>
+<div class="window" data-if="window">
+  <span data-if="window.unavailable">Window share – (<span data-bind="window.unavailable" data-format="why"></span>)</span>
+  <span data-if="!window.unavailable">
+    <span data-bind="window.pool" data-format="pool"></span> window · <b data-bind="window.fraction" data-format="percent"></b>
+    · Estimated payout of <b data-bind="window.estimate_sats" data-format="btc"></b> BTC if the pool finds a block now.
+    Only credited when the pool finds a block.
+  </span>
+</div>

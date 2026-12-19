@@ -174,7 +174,15 @@ until the next write. `unflushed` counts them only if `totals.through` shows the
 them yet. A reader that read the store just before a write therefore neither misses those shares nor
 counts them twice.
 
+The latest accepted share's timestamp and achieved difficulty stay together in live telemetry.
+Rejections and target assignments leave them unchanged. Disconnecting clears the visible target
+once all connections close. Eviction or restart discards the exact pair.
+
 ### Reading History
+
+* `best_day` reads the maximum accepted difficulty across completed periods in the last 24 hours,
+  including the first period of each run on either transport. It excludes a partial period at either
+  boundary and returns no value for an empty interval.
 
 * `history`: the pool, last transport, best share, last share, and last seen of a worker that
   telemetry no longer holds, from the rollups, blocks, and fleets.

@@ -198,6 +198,27 @@ pub fn totals(connection: &Connection, handle: Handle) -> rusqlite::Result<Total
         .unwrap_or_default())
 }
 
+const BEST_DAY: &str = "SELECT MAX(best) FROM rollups WHERE handle = ?1 \
+    AND transport IN ('V1', 'V2-native') AND start >= ?2 AND start < ?3 AND accepted > 0";
+
+/// All runs and both transports, through the last completed period. A period crossing the
+/// lower bound is excluded because its maximum may predate the window.
+pub fn best_day(
+    connection: &Connection,
+    handle: Handle,
+    until: u64,
+) -> rusqlite::Result<Option<f64>> {
+    connection.query_row(
+        BEST_DAY,
+        params![
+            handle.to_string(),
+            until.saturating_sub(DAY) as i64,
+            until as i64
+        ],
+        |row| row.get(0),
+    )
+}
+
 /// The worker's history, if it has mined here. `period` is the rollup period in seconds.
 pub fn history(
     connection: &Connection,
@@ -458,6 +479,32 @@ mod tests {
         Store::open(&dir.join(DATABASE)).unwrap()
     }
 
+    #[tokio::test]
+    async fn daily_best_covers_completed_periods_across_runs_and_expires_without_a_share() {
+        let store = store("daily");
+        store.commit(|t| {
+            let a = "aaaaaaaaaaaaaaaa".parse().unwrap();
+            let until = DAY + 120;
+            assert_eq!(best_day(t, a, until)?, None);
+            for (start, transport, accepted, best) in [
+                (60, "V1", 1, 99.0),
+                (120, "V2-native", 1, 42.0),
+                (600, "V1", 1, 30.0),
+                (660, "V1", 0, 80.0),
+                (until, "V1", 1, 50.0),
+            ] {
+                t.execute("INSERT INTO rollups VALUES (?1, ?2, 'solo', ?3, ?4, 1.0, 0, 0, 0, 0, 0, ?5)",
+                    params![start as i64, a.to_string(), transport, accepted, best])?;
+            }
+            assert_eq!(best_day(t, a, until)?, Some(42.0));
+            assert_eq!(best_day(t, a, until + 60)?, Some(50.0));
+            t.execute("DELETE FROM rollups WHERE start = ?1", [until as i64])?;
+            assert_eq!(best_day(t, a, until + 60)?, Some(30.0));
+            assert_eq!(best_day(t, a, until + DAY + 60)?, None);
+            Ok(())
+        }).await.unwrap();
+    }
+
     /// Rows of one worker's shares, with the best share of each.
     fn rows(bests: &[(u64, f64)]) -> Vec<Row> {
         let telemetry = Telemetry::new(60);
@@ -488,8 +535,9 @@ mod tests {
                 }
                 t.execute(row, params![60, a, "V2-native"])?;
                 let from = until - 600;
-                let queries: [(String, Vec<i64>); 5] = [
+                let queries: [(String, Vec<i64>); 6] = [
                     (LATEST.into(), vec![]),
+                    (BEST_DAY.into(), vec![from, until]),
                     (LAST.into(), vec![]),
                     (WORK.into(), vec![from, until]),
                     (SERIES.into(), vec![from, 60, until]),

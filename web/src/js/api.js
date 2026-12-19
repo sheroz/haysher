@@ -69,11 +69,23 @@ export async function poolNames() {
 // stream the pool refuses, over its cap of open streams (429 or 503, Retry-After 10 s), closes for good, so it
 // is opened again after that delay. The page keeps the last values meanwhile.
 const STREAM_RETRY_MS = 10_000;
-export function stream(path, event, on) {
+export function stream(path, event, on, stale = () => {}) {
   const open = () => {
     const source = new EventSource(BASE + path);
-    source.addEventListener(event, (message) => on(JSON.parse(message.data)));
+    source.addEventListener(event, (message) => {
+      if (!message.data.trim()) return stale(true);
+      let snapshot;
+      try {
+        snapshot = JSON.parse(message.data);
+      } catch {
+        return stale(true);
+      }
+      if (!snapshot) return stale(true);
+      on(snapshot);
+      stale(false);
+    });
     source.addEventListener("error", () => {
+      stale(true);
       if (source.readyState === EventSource.CLOSED) setTimeout(open, STREAM_RETRY_MS);
     });
   };

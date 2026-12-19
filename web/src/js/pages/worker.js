@@ -8,6 +8,7 @@ import { bind, state } from "../bind.js";
 import { attachBlocks } from "../blocks.js";
 import { attachChart } from "../chart.js";
 import { handle, reloadOnHandleChange } from "../common.js";
+import { readings, details, stale } from "../monitor.js";
 import * as f from "../format.js";
 import * as store from "../store.js";
 
@@ -58,8 +59,10 @@ async function open(worker) {
   const live = document.getElementById("live");
   const draw = (values) => {
     latest = values;
-    // The 1-minute hashrate is marked while its minute is filling.
-    bind(live, { ...values, filling: f.filling(values.hash_rate["1m"]) }, formats);
+    const worker = readings({ ...values, pool: resource.pool });
+    bind(live, worker, formats);
+    bind(document.getElementById("connection"), values);
+    details([worker], values.chain);
     showForget();
   };
   draw(resource.live);
@@ -67,7 +70,7 @@ async function open(worker) {
 
   attachChart(document.getElementById("chart"), `/workers/${worker}/series`);
   attachBlocks(document.getElementById("blocks"), `/workers/${worker}/blocks`);
-  api.stream(`/workers/${worker}/events`, "live", draw);
+  api.stream(`/workers/${worker}/events`, "live", draw, stale);
 }
 
 reloadOnHandleChange();

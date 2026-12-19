@@ -218,9 +218,15 @@ under `[public] solo_prefix`) under a configured domain the request's `Host` fal
 itself. The SV2 URL carries the authority key, and an announced rotation adds the next key and its
 day. The overview shows the key's card only where a pool serves Stratum V2.
 
+The reader takes a single SQLite snapshot per device batch. The shared daily maximum cache keeps up
+to 8,192 handles for the current rollup boundary. A worker's `totals.through` must also match, so a
+late commit invalidates even a cached absence. The next boundary drops expired records even for idle
+workers. A restart begins with an empty cache.
+
 **Fleet.** Every device seen in the last `keep_offline_days`, by 10-minute hashrate, with a summary per
-pool: devices online, the four hashrates, best share, shares, blocks, and the odds or window part. Share
-and block counts take every device the fleet ever had in the pool, shown or not. The chart series sums the
+pool. It includes workers online, the four hashrates, both share records, the latest acceptance and
+its worker, shares, blocks, and the odds or window part. Share and block counts include every device
+the fleet ever had in the pool. The chart series sums the
 fleet's devices per pool from the rollups, over `1h`, `24h`, `7d`, or `30d`; the 7-day range buckets to about
 a thousand points, and the 30-day range to an hour a point. The odds take the longest complete window of the
 hour, the last 10 minutes, and the last minute, the windows the portal shows (`odds_rate`). The block list
