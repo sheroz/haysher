@@ -620,6 +620,8 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     expect(page.locator("#blocks tbody tr").first).to_be_visible(timeout=SHOWN_MS)
     expect(page.locator("#blocks")).to_contain_text(f"{block_hash[:8]}…")
     expect(page.locator("#blocks thead th:visible")).to_have_text(columns)
+    # The note on the table's columns shows with the table.
+    expect(page.locator("#blocks-intro p.muted")).to_be_visible()
     # The table stays in the page's column, as wide as the other sections, and scrolls sideways on a phone.
     page.set_viewport_size({"width": 1280, "height": 900})
     table, column = page.locator("#blocks").bounding_box(), page.locator("#blocks-intro").bounding_box()
@@ -669,6 +671,9 @@ def test_a_healthy_solo_pool_shows_no_state_text_no_balance_and_no_payouts(pool_
         page = browsing.open(path)
         if path == "/blocks.html":
             expect(page.locator("#blocks [data-if=loading]")).to_be_hidden(timeout=SHOWN_MS)
+            # With no blocks, no note on the table's columns either.
+            expect(page.locator("#blocks [data-if=none]")).to_be_visible()
+            expect(page.locator("#blocks-intro p.muted")).to_be_hidden()
         else:
             ready(page)
         expect(notice(page)).to_have_count(0)
