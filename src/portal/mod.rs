@@ -84,6 +84,7 @@ pub struct Portal {
     pub fees: Vec<FeeShare>,
     /// Seconds a rollup period lasts.
     pub rollup_secs: u64,
+    pub daily: Arc<device::DailyBests>,
     /// The current template, for the network's height and difficulty.
     pub work: watch::Receiver<Work>,
     /// The primary node's state, for the health check.

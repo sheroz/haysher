@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [0.3.3] 2026-12-19
+
+* feat: compare workers on desktop and mobile, inspect chart readings and refusals, and expand
+  connection details and block odds. Switch saved fleets and undo removal in this browser.
+* feat: fleet and worker snapshots and streams distinguish assigned difficulty, the latest accepted
+  difficulty, the best share in 24 hours and the best recorded share.
+
 ## [0.3.2] 2026-12-12
 
 * fix: deploy.sh rolls back when the service fails to restart, not only when it is not ready.

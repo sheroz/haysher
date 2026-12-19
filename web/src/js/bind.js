@@ -10,6 +10,7 @@
 //   data-if="kind=pooled"      shown only when the value is that text
 //   data-if="!window"          shown only when the test after the ! fails: "!kind=pooled" too
 //   data-each="devices"        one copy of the element's <template> per item, each filled from that item
+//   data-key="handle"          reuse a single-root template by key so live lists keep focus and open details
 //   data-when="payout_terms"   one copy of the element's <template> while data-if's test holds, none otherwise,
 //                              so text for a state that does not apply is not in the page at all
 //   data-href="/worker.html#{handle}"  a link, with each {path} filled in and URL-encoded
@@ -115,6 +116,25 @@ function apply(element, scope, formats) {
   if (d.each !== undefined) {
     const template = element.querySelector(":scope > template");
     const items = read(scope, d.each) || [];
+    if (d.key) {
+      const rows = new Map(Array.from(element.children, (child) => [child.boundKey, child]));
+      rows.delete(undefined);
+      const focused = document.activeElement;
+      let previous = template;
+      for (const item of items) {
+        const key = item[d.key];
+        const row = rows.get(key) || template.content.firstElementChild.cloneNode(true);
+        rows.delete(key);
+        row.boundKey = key;
+        const inner = { data: item, parent: scope };
+        if (apply(row, inner, formats)) walk(row, inner, formats);
+        if (row !== previous.nextElementSibling) element.insertBefore(row, previous.nextElementSibling);
+        previous = row;
+      }
+      for (const row of rows.values()) row.remove();
+      if (element.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
+      return false;
+    }
     const copies = items.map((item) => {
       const copy = template.content.cloneNode(true);
       walk(copy, { data: item, parent: scope }, formats);

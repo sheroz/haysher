@@ -142,7 +142,8 @@ pub struct Live {
     pub minute_estimating: bool,
     pub minute_shares: u64,
     pub minute_span: Duration,
-    pub last_share: Option<SystemTime>,
+    /// Time and achieved difficulty of the latest acceptance, kept together until eviction.
+    pub last_share: Option<(SystemTime, f64)>,
     /// The highest difficulty a share's hash reached, 0 before the first.
     pub best_share: f64,
     /// The difficulty of the target last assigned, while connected.
@@ -279,7 +280,7 @@ struct Worker {
     since: Instant,
     /// Accepted shares in the window: when each arrived, and its work.
     shares: VecDeque<(Instant, f64)>,
-    last_share: Option<SystemTime>,
+    last_share: Option<(SystemTime, f64)>,
     best_share: f64,
     difficulty: Option<f64>,
     /// When the worker last connected, disconnected, or had a share.
@@ -650,7 +651,9 @@ impl Telemetry {
                     block,
                 );
             }
-            worker.last_share = Some(at);
+            if worker.last_share.is_none_or(|(time, _)| at >= time) {
+                worker.last_share = Some((at, difficulty));
+            }
             worker.best_share = worker.best_share.max(difficulty);
             worker.active = now;
             worker.seen = at;
@@ -969,7 +972,7 @@ mod tests {
         let link = telemetry.connect_at(handle('a'), id("solo"), Transport::V1, now, at(0));
         let status = |secs: u64| {
             let live = telemetry.live_at(handle('a'), now).unwrap();
-            let last_share = live.last_share.map(unix);
+            let last_share = live.last_share.map(|(at, _)| unix(at));
             Status::new(
                 live.connections > 0,
                 last_share,
@@ -1017,7 +1020,19 @@ mod tests {
         }
         let live = telemetry.live_at(handle('a'), now).unwrap();
         assert_eq!(live.best_share, 9.0);
-        assert_eq!(telemetry.unflushed(handle('a'), 0), (3, 0));
+        assert_eq!(live.last_share.unwrap().1, 2.0);
+        telemetry.reject(
+            handle('a'),
+            Transport::V1,
+            Reject::Stale,
+            now,
+            SystemTime::now(),
+        );
+        assert_eq!(
+            telemetry.live_at(handle('a'), now).unwrap().last_share,
+            live.last_share
+        );
+        assert_eq!(telemetry.unflushed(handle('a'), 0), (3, 1));
     }
 
     #[test]

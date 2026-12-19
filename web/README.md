@@ -36,14 +36,11 @@ GitHub Pages, an S3 bucket, or anything else.
 * `/fleet.html#<handle>`: every device mining to one address, with a summary per
   pool, live over Server-Sent Events, a hash-rate chart, and the fleet's
   blocks. A lookup saves a new fleet first and leaves a saved one in place; the
-  page shows a tab for each, in that order, after All fleets. A fleet opened
-  from a link is saved only with "Save to my fleets". `/fleet.html` alone lists
-  the saved fleets when there are two or more, read every 30 s, and opens the
-  one when there is one. It has the lookup too, as "Add a fleet": under the
-  summary, where no fleet is saved or the link names none, and on a saved
-  fleet behind "Add a fleet" beside "Forget". The overview's lookup follows
-  its intro, whether or not this browser saved a fleet, and works before the
-  pool's details load.
+  page offers an address switcher and **All fleets**. A shared link stays unsaved until
+  **Save to my fleets**. Removal from this browser has a confirmation and an undo action.
+  With two or more fleets, `/fleet.html` lists the saved fleets every 30 seconds. It opens
+  a single saved fleet directly and shows the lookup with none. **Add a fleet** opens the
+  same lookup as on the overview.
 * `/worker.html#<handle>`: one device, live, with its chart and blocks, and a
   link back to its fleet where this browser saved that fleet. While it is
   offline, "Forget" hides it from its fleet page in this browser until it
@@ -108,6 +105,7 @@ src/
   js/format.js     how figures read: hashrates, odds, BTC, times
   js/ease.js       eases the 1-minute hashrate from one figure to the next
   js/chart.js      the hash-rate chart
+  js/monitor.js    share readings, chart rates and expandable odds on both monitoring pages
   js/blocks.js     the blocks tables
   js/copy.js       the Copy buttons
   js/lookup.js     the username lookup, on the overview and the fleet page
@@ -122,10 +120,17 @@ serve.py           local development server
 hosting/           optional settings for Caddy, nginx, and Cloudflare
 ```
 
+Both monitoring pages share the readings, chart and odds partials. Their summaries distinguish
+the assigned target, the last accepted difficulty, the best completed-period share in 24 hours
+and the best recorded share. The chart counts all refusals in the selected range, including
+partial end buckets. Tap a point or focus the chart and use the arrow keys to inspect a reading.
+A disconnected stream keeps the last figures with a warning until a new snapshot arrives.
+
 ## Pages as HTML
 
-Each page's HTML holds all its markup and wording, and its module in
-`js/pages/` holds none: it reads the API and fills the page. The page's
+Each page and its partials supply the markup. The module in `js/pages/` reads the API and fills
+the page. For a single-root template, `data-key` on a `data-each` list keeps the same element for
+each matching key so a live refresh preserves focus and open details. The page's
 elements say which value of the API's data they show:
 
 ```html

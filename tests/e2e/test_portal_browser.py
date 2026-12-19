@@ -1,7 +1,7 @@
 """The portal's pages in a browser: headless Chrome, driven
 through Playwright on the host's own install, opens the pages the binary serves against a regtest pool. The
 lookup opens a fleet with no username, address, worker name, or password in any URL, and shows its refusals;
-the saved fleets' tabs keep their order, and the fleet page alone lists the saved fleets; the fleet and worker
+the fleet selector keeps the saved order, and the fleet page alone lists the saved fleets; the fleet and worker
 pages fill, take live events, and draw their charts with the 1-minute, 10-minute, and 1-hour figures, the minute
 marked while it fills; the fleet page adds a fleet by its own lookup, and the overview's lookup follows its intro
 whether or not a fleet is saved, a site's own card after it; the setup cards give each URL's host and port apart, and a site may replace
@@ -134,23 +134,21 @@ def handles(pool, event):
     return re.findall(r"handle=([a-z2-7]{16})", "\n".join(l for l in pool.logs().splitlines() if event in l))
 
 
-def windows(card):
-    """The hashrate table in `card`: 1 min, 10 min, and 1 h, the minute's figure shown and the others "–" for a
-    device connected under 10 minutes ago."""
-    table = card.locator("table:has([data-bind='hash_rate.1m'])")
-    expect(table.locator("th")).to_have_text(["1 min", "10 min", "1 h"])
-    expect(table.locator("[data-bind='hash_rate.1m']")).to_have_text(re.compile(r"H/s$"), timeout=SHOWN_MS)
-    expect(table.locator("td[data-bind='hash_rate.10m']")).to_have_text("–")
-    expect(table.locator("td[data-bind='hash_rate.1h']")).to_have_text("–")
+def windows(page, card):
+    """The shorter rate fills while 10 minutes and the hour still show a dash."""
+    rates = page.locator("#rates")
+    expect(rates.locator("[data-bind='hash_rate.1m']")).to_have_text(re.compile(r"H/s$"), timeout=SHOWN_MS)
+    expect(card.locator("[data-bind='hash_rate.10m']")).to_have_text("–")
+    expect(rates.locator("[data-bind='hash_rate.1h']")).to_have_text("–")
 
 
-def filling(page, card):
-    """The 1-minute figure in `card`, for a device that connected moments ago: marked "filling", with the seconds
-    so far in its cell's title, and the label's pulse on the page's clock, so a card made anew stays in step."""
+def filling(page):
+    """The 1-minute reading moves to the chart and keeps its filling animation."""
+    card = page.locator("#rates")
     label = card.locator(".filling")
     expect(label).to_be_visible(timeout=SHOWN_MS)
     expect(label).to_have_text("filling")
-    expect(card.locator("td:has(> .filling)")).to_have_attribute("title", re.compile(r"^Filling: \d+ of 60 s$"))
+    expect(card.locator("span:has(> .filling)")).to_have_attribute("title", re.compile(r"^Filling: \d+ of 60 s$"))
     assert page.evaluate("document.querySelector('.filling').getAnimations()[0].startTime") == 0
 
 
@@ -188,39 +186,39 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
         ready(page)
         expect(page.locator("#live")).to_contain_text(device, timeout=SHOWN_MS)
         expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
-    # The second lookup saved its fleet first and kept the first one: All fleets, then a tab each, by shortened
-    # address, the private one shown.
+    # The switcher keeps the saved order across visits and repeated lookups.
     open_tab = f"{address[:6]}…{address[-4:]}"
     private_tab = f"{open_tab} · private"
-    order = ["All fleets", private_tab, open_tab]
-    tabs = page.locator("#fleets a")
-    expect(tabs).to_have_text(order)
-    expect(tabs.nth(1)).to_have_attribute("aria-current", "page")
-    # Opening the open fleet by its tab, or looking it up again, moves no tab.
-    tabs.nth(2).click()
-    expect(tabs.nth(2)).to_have_attribute("aria-current", "page", timeout=SHOWN_MS)
-    expect(tabs).to_have_text(order)
+    order = [private_tab, open_tab]
+    switch = page.locator("#fleets select")
+    options = switch.locator("option")
+    expect(options).to_have_text(order)
+    expect(switch).to_have_value(private_fleet)
+    switch.select_option(open_fleet)
+    page.wait_for_url(f"**/fleet.html#{open_fleet}", timeout=SHOWN_MS)
+    ready(page)
+    expect(switch).to_have_value(open_fleet)
+    expect(options).to_have_text(order)
     page.goto(browsing.base + "/")
     page.fill("input[name=username]", f"{address}.kitchen")
     page.click("#lookup-form button")
     page.wait_for_url(f"**/fleet.html#{open_fleet}", timeout=SHOWN_MS)
     ready(page)
-    expect(tabs).to_have_text(order)
+    expect(options).to_have_text(order)
 
-    # The fleet page alone lists the saved fleets in that order, All fleets marked, each linking to its fleet:
+    # The fleet page alone lists the saved fleets in that order, each linking to its fleet:
     # a worker online each, connected under 10 minutes, so with no hashrate yet.
     page.goto(browsing.base + "/fleet.html")
     summary = page.locator("[data-state=fleets]")
     expect(summary.locator("h1")).to_have_text("My fleets", timeout=SHOWN_MS)
-    expect(tabs).to_have_text(order)
-    expect(tabs.nth(0)).to_have_attribute("aria-current", "page")
+    expect(page.locator("#fleets")).to_be_hidden()
     rows = summary.locator("tbody tr")
     expect(rows).to_have_count(2)
     for row, fleet, tab in [(rows.nth(0), private_fleet, private_tab), (rows.nth(1), open_fleet, open_tab)]:
         expect(row.locator("a")).to_have_text(tab)
         expect(row.locator("a")).to_have_attribute("href", f"/fleet.html#{fleet}")
         expect(row.locator("td").nth(1)).to_have_text("1 of 1 online", timeout=SHOWN_MS)
-        expect(row.locator("td").nth(2)).to_have_text("–")
+        expect(row.locator("td").nth(2).locator("span")).to_have_text("–")
         expect(row).not_to_have_class(re.compile("offline"))
     # A fleet with no worker online is greyed.
     kitchen.client.close()
@@ -234,23 +232,33 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
     expect(rows.nth(1)).to_have_class(re.compile("offline"))
     expect(rows.nth(0)).not_to_have_class(re.compile("offline"))
 
-    # A fleet saved with "Save to my fleets" goes first. Forget on it opens the summary of the two left.
+    # A fleet saved with "Save to my fleets" goes first. Removal can be cancelled or undone.
     Sv1Miner(pool.solo_v1_port, f"{address}.shed", password=SECOND_PASSWORD)
     third = lookup(pool, f"{address}.shed", SECOND_PASSWORD)
     page.goto(browsing.base + f"/fleet.html#{third}")
     ready(page)
     page.click("#save")
-    expect(tabs).to_have_text(["All fleets", private_tab, private_tab, open_tab])
-    expect(tabs.nth(1)).to_have_attribute("aria-current", "page")
+    expect(options).to_have_text([private_tab, private_tab, open_tab])
+    expect(switch).to_have_value(third)
     page.click("#forget")
-    page.wait_for_url("**/fleet.html", timeout=SHOWN_MS)
+    page.click("#cancel")
+    expect(page.locator("#forget")).to_be_focused()
+    page.click("#forget")
+    page.click("#remove")
+    expect(page.locator("#save")).to_be_visible()
+    page.click("#undo")
+    expect(options).to_have_text([private_tab, private_tab, open_tab])
+    page.click("#forget")
+    page.click("#remove")
+    page.click("#fleets a")
     expect(summary.locator("h1")).to_be_visible(timeout=SHOWN_MS)
     expect(rows).to_have_count(2)
     expect(rows.nth(0).locator("a")).to_have_attribute("href", f"/fleet.html#{private_fleet}")
-    # Forget on one of two opens the other, with no tabs.
     rows.nth(0).locator("a").click()
     ready(page)
     page.click("#forget")
+    page.click("#remove")
+    page.goto(browsing.base + "/fleet.html")
     page.wait_for_url(f"**/fleet.html#{open_fleet}", timeout=SHOWN_MS)
     ready(page)
     expect(page.locator("#fleet-title")).to_have_text("My fleet", use_inner_text=True)
@@ -295,7 +303,7 @@ def test_the_fleet_page_adds_a_fleet_by_its_own_lookup(pool, regtest_cluster, se
     adder.locator("button[type=submit]").click()
     page.wait_for_url(f"**/fleet.html#{private_fleet}", timeout=SHOWN_MS)
     ready(page)
-    expect(page.locator("#fleets a")).to_have_count(3)
+    expect(page.locator("#fleets option")).to_have_count(2)
     # Looking up the fleet the page shows loads it again.
     page.click("#add-fleet-open")
     adder.locator("input[name=username]").fill(f"{address}.garage")
@@ -303,10 +311,16 @@ def test_the_fleet_page_adds_a_fleet_by_its_own_lookup(pool, regtest_cluster, se
     with page.expect_navigation(timeout=SHOWN_MS):
         adder.locator("button[type=submit]").click()
     ready(page)
-    # With two saved, the summary has the card at its foot, and a refusal answers there.
+    # With two saved, the summary opens the lookup in place, and a refusal answers there.
     page.goto(browsing.base + "/fleet.html")
     expect(page.locator("[data-state=fleets] tbody tr")).to_have_count(2, timeout=SHOWN_MS)
+    page.click("#add-from-list")
     expect(adder).to_be_visible()
+    adder.locator("input[name=password]").fill(PASSWORD)
+    page.click("#close-lookup")
+    expect(page.locator("#add-from-list")).to_be_focused()
+    page.click("#add-from-list")
+    expect(adder.locator("input[name=password]")).to_have_value("")
     adder.locator("input[name=username]").fill(f"{address}.nobody")
     adder.locator("button[type=submit]").click()
     expect(adder.locator("#lookup-answer [data-if=not_found]")).to_be_visible(timeout=SHOWN_MS)
@@ -325,7 +339,9 @@ def test_the_fleet_page_adds_a_fleet_by_its_own_lookup(pool, regtest_cluster, se
     browsing.check((404, "/api/v1/lookup"), (404, f"/api/v1/fleets/{unknown}"))
 
 
-def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtest_cluster, session):
+def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool_factory, regtest_cluster, session):
+    # Exercise a real completed chart bucket within the browser timeout.
+    pool = pool_factory(overrides={"telemetry": {"rollup_secs": 2}})
     address = regtest_cluster.miner_address(0)
     miner = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
     # A second device on the same username shares its row, which says so; kept open for the test.
@@ -348,13 +364,13 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     expect(accepted).to_have_text("1", timeout=SHOWN_MS)
     assert miner.submit(miner.share()) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
-    filling(page, page.locator("#live article").first)
+    filling(page)
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
-    expect(page.locator("#chart button[data-range='30d']")).to_have_text("30 days")
+    expect(page.locator("#chart button[data-range='30d']")).to_have_text("30 d")
     # The 1-minute, 10-minute, and 1-hour figures: the minute's from the first share, the others "–" until their
     # window fills.
     card = page.locator("#live article").first
-    windows(card)
+    windows(page, card)
     # No block yet, so no found line.
     expect(page.locator("#live article .found").first).to_be_hidden()
     expect(page.locator("#live article").first).not_to_contain_text("Height")
@@ -395,7 +411,7 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     assert page.evaluate("localStorage.getItem('haysher.fleet')") is None
     # Forgotten, the fleet's worker pages name it no more.
     page.click("#forget")
-    page.wait_for_url(browsing.base + "/", timeout=SHOWN_MS)
+    page.click("#remove")
     page.goto(browsing.base + worker)
     ready(page)
     expect(page.locator("#worker-head .crumb")).to_be_hidden()
@@ -403,7 +419,62 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool, regtes
     browsing.check()
 
 
-def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool, regtest_cluster, session):
+def test_live_reordering_keeps_focus_and_hidden_devices_in_the_pool_figures(pool, regtest_cluster, session):
+    address = regtest_cluster.miner_address(0)
+    miners = [Sv1Miner(pool.solo_v1_port, f"{address}.{name}") for name in ("garage", "workshop", "upstairs")]
+    fleet = lookup(pool, f"{address}.garage")
+    path = f"/api/v1/fleets/{fleet}"
+    data = wait_until(lambda: (d := pool.portal.api(path).json) and len(d["devices"]) == 3 and d, 10, "three devices")
+    garage, upstairs, workshop = data["devices"]
+    garage.update(status="online", difficulty=860, last_share_difficulty=1624, best_share_24h=12e6)
+    workshop.update(status="online", difficulty=1200, last_share_difficulty=8916, best_share_24h=9e6)
+    upstairs.update(status="offline", connections=0, difficulty=None, best_share_24h=32e6)
+    data["pools"][0].update(online=2, last_share_worker=garage["handle"], last_share_at=garage["last_seen_at"],
+                            last_share_difficulty=1624, best_share_24h=32e6, best_share=139.54e6)
+    browsing = session(pool)
+    browsing.context.route("**" + path, lambda route: route.fulfill(json=data))
+    # Control the arrival order and a transient stream failure independently of miner timing.
+    browsing.context.add_init_script("""
+      window.EventSource = class extends EventTarget {
+        constructor() { super(); window.feed = this; }
+      };
+    """)
+    page = browsing.open(f"/fleet.html#{fleet}")
+    ready(page)
+    readings = page.locator(".readings")
+    expect(readings).to_contain_text("860–1,200")
+    expect(readings.locator(".fresh")).to_contain_text("garage")
+    expect(readings.locator("[data-bind=last_share_difficulty]")).to_have_text("1,624")
+    expect(readings.locator(".daily")).to_have_text("32.00 M")
+    page.locator("#odds summary").click()
+    link = page.locator("#workers a", has_text="workshop")
+    link.focus()
+    page.evaluate("feed.dispatchEvent(new Event('error'))")
+    expect(page.locator("#stale")).to_contain_text("interrupted")
+    page.evaluate("feed.dispatchEvent(new MessageEvent('fleet', {data: ''}))")
+    page.evaluate("(d) => localStorage.setItem('haysher.forgotten.' + d.handle, d.last_seen_at)", upstairs)
+    data["devices"].reverse()
+    data["devices"][0]["difficulty"] = None
+    page.evaluate("v => feed.dispatchEvent(new MessageEvent('fleet', {data: JSON.stringify(v)}))", data)
+    expect(page.locator("#stale p")).to_have_count(0)
+    expect(link).to_be_focused()
+    expect(page.locator("#odds details")).to_have_attribute("open", "")
+    expect(page.locator("#workers tbody tr")).to_have_count(2)
+    expect(readings.locator(".daily")).to_have_text("32.00 M")
+    expect(readings).to_contain_text("1 of 2 reporting")
+    page.click("#show-forgotten")
+    expect(page.locator("#workers tbody tr")).to_have_count(3)
+    for width in (320, 390, 768, 1056):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for miner in miners:
+        miner.client.close()
+    browsing.check()
+
+
+def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool_factory, regtest_cluster, session):
+    # Exercise a real completed chart bucket within the browser timeout.
+    pool = pool_factory(overrides={"telemetry": {"rollup_secs": 2}})
     address = regtest_cluster.miner_address(0)
     miner = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
     assert miner.submit(miner.share()) is True
@@ -415,18 +486,26 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool, r
     expect(live).to_contain_text("online", timeout=SHOWN_MS)
     accepted = live.locator("[data-bind=accepted]").first
     expect(accepted).to_have_text("1", timeout=SHOWN_MS)
-    filling(page, live)
+    filling(page)
     share = miner.share()
     assert miner.submit(share) is True
     expect(accepted).to_have_text("2", timeout=SHOWN_MS)
-    refused = live.locator("[data-if=last_refused]")
+    page.click("#connection summary")
+    page.click("#odds summary")
+    refused = page.locator("#connection p[data-if=last_refused]")
+    latest = live.locator("[data-bind=last_share_difficulty]").inner_text()
     expect(refused).to_be_hidden()
     assert miner.rejection(share) is not None
     expect(live.locator("[data-bind=rejected]").first).to_have_text("1", timeout=SHOWN_MS)
+    expect(page.locator("#odds details")).to_have_attribute("open", "")
+    expect(live.locator("[data-bind=last_share_difficulty]")).to_have_text(latest)
     expect(refused).to_contain_text("a duplicate of a share already sent", timeout=SHOWN_MS)
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
+    plot = page.locator("#chart .plot")
+    plot.press("End")
+    expect(page.locator("#chart output")).to_contain_text("Refused")
     expect(live.locator(".found")).to_be_hidden()
-    windows(live)
+    windows(page, live)
     expect(page.locator("#worker-head .crumb")).to_be_hidden()
     text = page.locator("body").inner_text()
     assert address.lower() not in text.lower() and short(address) not in text, "no address"
@@ -532,7 +611,7 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
             "1 block found · see Blocks ↓", timeout=SHOWN_MS, use_inner_text=True
         )
         expect(page.locator(found).first.locator("a")).to_have_attribute("href", "#blocks")
-        expect(page.locator("#live").first).to_contain_text("> 100%")
+        expect(page.locator("#odds")).to_contain_text("> 100%")
         expect(page.locator("#blocks tbody tr").first).to_be_attached(timeout=SHOWN_MS)
         page.locator(found).first.locator("a").click()
         expect(page.locator("#blocks tbody tr").first).to_be_in_viewport(timeout=SHOWN_MS)

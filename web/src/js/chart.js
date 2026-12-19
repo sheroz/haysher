@@ -24,18 +24,17 @@ function si(value) {
 // The lines a response holds: a worker's series, or a fleet's per pool, each named as its pool.
 function lines(json) {
   if (json.start) return [["Hashrate", json]];
-  const pools = json.pools.filter((series) => series.start.length > 0).map((series) => [series.name, series]);
-  return pools.length > 0 ? pools : [["Hashrate", json.pools[0]]];
+  return json.pools.filter((series) => series.start.length > 0).map((series) => [series.name, series]);
 }
 
 // The lines on one time axis from the first bucket any of them has, with a zero for each later bucket that had
 // no row, and the refused shares of them all. Starting at the first data, a device three days old does not draw
-// 27 days of zero on the 30-day chart; with no data at all, the axis spans the whole range.
+// 27 days of zero on the 30-day chart. Empty series are handled before building the time axis.
 function points(sets) {
-  const { since, until, period } = sets[0][1];
-  const first = Math.min(...sets.map(([, series]) => (series.start.length ? series.start[0] : until)));
+  const { until, period } = sets[0][1];
+  const first = Math.min(...sets.map(([, series]) => series.start[0]));
   const time = [];
-  for (let t = first < until ? first : since; t < until; t += period) time.push(t);
+  for (let t = first; t < until; t += period) time.push(t);
   const index = new Map(time.map((t, i) => [t, i]));
   const refused = time.map(() => 0);
   const rates = sets.map(([, series]) => {
@@ -72,9 +71,9 @@ function merge(data, period, width) {
     for (let c = 1; c < data.length; c++) merged[c][j] += data[c][i];
   });
   for (let c = 1; c < data.length - 1; c++) merged[c] = merged[c].map((sum, j) => sum / counts[j]);
-  // The range's ends cut their merged buckets short, and one under half full is too noisy to draw.
-  const full = counts.map((count) => count * period * 2 >= step);
-  return merged.map((column) => column.filter((_, j) => full[j]));
+  // Keep partial end buckets. Even a single refusal at either edge must remain inspectable.
+  merged[0][0] = time[0];
+  return merged;
 }
 
 // Each line's trailing mean over a twelfth of the range, which shows its trend through the noise: five
@@ -107,11 +106,41 @@ export function attachChart(card, path) {
   let shape = null;
   let timer = null;
   let last = null;
+  let generation = 0;
+  const error = card.querySelector(".error");
+  const total = card.querySelector(".refusals");
+  const output = card.querySelector("output");
+
+  function clear() {
+    plot?.destroy();
+    plot = last = shape = null;
+    output.textContent = total.textContent = "";
+    empty.hidden = error.hidden = true;
+  }
+
+  function inspect(i) {
+    const index = Math.min(plot.data[0].length - 1, Math.max(0, i));
+    plot.setCursor({ left: plot.valToPos(plot.data[0][index], "x"), top: 0 });
+  }
+  plotted.addEventListener("keydown", (event) => {
+    if (!plot || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const end = plot.data[0].length - 1;
+    const i = plot.cursor.idx ?? end;
+    inspect(event.key === "Home" ? 0 : event.key === "End" ? end : i + (event.key === "ArrowLeft" ? -1 : 1));
+  });
+  plotted.addEventListener("pointerdown", (event) => {
+    if (!plot || event.pointerType !== "touch") return;
+    const left = event.clientX - plot.over.getBoundingClientRect().left;
+    if (left >= 0 && left <= plot.over.clientWidth) inspect(plot.posToIdx(left));
+  });
 
   const press = () => tabs.forEach((tab) => tab.setAttribute("aria-pressed", String(tab.dataset.range === range)));
   press();
   tabs.forEach((tab) =>
     tab.addEventListener("click", () => {
+      if (tab.dataset.range === range) return;
+      clear();
       range = tab.dataset.range;
       press();
       store.set(store.RANGE, range);
@@ -123,12 +152,20 @@ export function attachChart(card, path) {
     last = json;
     if (typeof uPlot === "undefined") return;
     const sets = lines(json);
-    // The plot's width, less its two axes.
-    const merged = merge(points(sets), sets[0][1].period, plotted.clientWidth - 110);
+    const refused = sets.reduce((sum, [, s]) => s.rejected.reduce((n, value) => n + value, sum), 0);
+    total.textContent = "Refused in " + range.replace(/([hd])$/, " $1") + " · " + refused.toLocaleString();
+    empty.hidden = sets.some(([, s]) => s.start.length);
+    if (!empty.hidden) {
+      plot?.destroy();
+      plot = null;
+      output.textContent = "";
+      return;
+    }
+    const merged = merge(points(sets), sets[0][1].period, plotted.clientWidth - 65);
     const { since, until } = sets[0][1];
-    const data = [...merged.slice(0, -1), ...averages(merged, since, until), merged[merged.length - 1]];
-    empty.hidden = sets.some(([, series]) => series.start.length > 0);
-    const key = sets.map(([label]) => label).join();
+    const data = [...merged.slice(0, -1), ...averages(merged, since, until), merged.at(-1).map((n) => n || null)];
+    output.textContent = "";
+    const key = JSON.stringify([data[0].length === 1, ...sets.map(([label]) => label)]);
     if (plot && key === shape) {
       plot.setData(data);
       return;
@@ -142,18 +179,33 @@ export function attachChart(card, path) {
     // A fleet in more pools than there are colours: each further round of colours draws dashed, then dotted.
     // The averages are all green, so each pool's is told apart by these alone.
     const dashes = [undefined, [6, 4], [2, 3]];
+    const span = { "1h": "5 min", "24h": "2 h", "7d": "14 h", "30d": "60 h" }[range];
     const line = (label, i, average) => ({
-      label: average ? (sets.length > 1 ? `${label} average` : "Average") : label,
+      label: average ? (sets.length > 1 ? label + " " : "") + span + " average" : label,
       stroke: average ? colour("--good") : strokes[i % strokes.length],
       dash: dashes[(average ? i : Math.floor(i / strokes.length)) % dashes.length],
-      width: average ? 1.5 : 1,
-      value: (u, v) => (v == null ? "–" : `${si(v)}H/s`),
+      width: average ? 2 : 1.25,
+      points: { show: data[0].length === 1 },
     });
     const axis = { stroke: colour("--muted"), grid: { stroke: colour("--border") }, ticks: { stroke: colour("--border") } };
     plot = new uPlot(
       {
         width: plotted.clientWidth,
         height: HEIGHT,
+        legend: { live: false },
+        cursor: { y: false, drag: { x: false, y: false } },
+        hooks: {
+          setCursor: [(u) => {
+            const i = u.cursor.idx;
+            if (i == null) {
+              output.textContent = "";
+              return;
+            }
+            const labels = u.series.slice(1, -1).map((series, j) => series.label + " " + si(u.data[j + 1][i]) + "H/s");
+            const at = new Date(u.data[0][i] * 1000).toLocaleString();
+            output.textContent = [at, ...labels, "Refused " + (u.data.at(-1)[i] || 0)].join(" · ");
+          }],
+        },
         // Both axes start at zero, so a steady rate reads as steady rather than its noise filling the height.
         scales: {
           y: { range: (u, min, max) => uPlot.rangeNum(0, max > 0 ? max : 1, 0.1, true) },
@@ -167,21 +219,14 @@ export function attachChart(card, path) {
             label: "Refused",
             scale: "refused",
             stroke: colour("--warn"),
-            width: 1,
-            value: (u, v) => (v == null ? "–" : String(v)),
+            width: 0,
+            points: { show: true, size: 6, fill: colour("--warn") },
           },
         ],
         axes: [
-          axis,
-          { ...axis, values: (u, splits) => splits.map((v) => `${si(v)}H/s`), size: 70 },
-          {
-            ...axis,
-            scale: "refused",
-            side: 1,
-            grid: { show: false },
-            values: (u, splits) => splits.map((v) => (Number.isInteger(v) ? String(v) : "")),
-            size: 40,
-          },
+          { ...axis, space: (u) => u.width < 500 ? 90 : 75, grid: { show: false } },
+          { ...axis, values: (u, splits) => splits.map((v) => si(v) + "H/s"), size: 65 },
+          { scale: "refused", show: false },
         ],
       },
       data,
@@ -197,17 +242,29 @@ export function attachChart(card, path) {
   }
 
   function refresh() {
+    clearTimeout(timer);
+    const request = ++generation;
     api
       .get(`${path}?range=${range}`)
       .then((json) => {
+        if (request !== generation) return;
+        error.hidden = true;
         draw(json);
-        schedule(json.start ? json.period : json.pools[0].period);
+        schedule(json.period ?? json.pools[0]?.period ?? 60);
       })
-      .catch(() => schedule(60));
+      .catch(() => {
+        if (request !== generation) return;
+        clear();
+        error.hidden = false;
+        schedule(60);
+      });
   }
 
   window.addEventListener("resize", () => {
-    if (plot) plot.setSize({ width: plotted.clientWidth, height: HEIGHT });
+    if (plot && last) {
+      plot.setSize({ width: plotted.clientWidth, height: HEIGHT });
+      draw(last);
+    }
   });
   // uPlot draws on a canvas with the colours read at build time, so a new theme builds it again.
   document.addEventListener("haysher:theme", () => {

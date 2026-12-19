@@ -3,10 +3,13 @@
 //! once idle, shows as offline with its best share and last share from the rollups; the two sources are never
 //! blended into one number.
 
-use std::time::SystemTime;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::SystemTime,
+};
 
 use bitcoin::Target;
-
 use serde::Serialize;
 
 use super::{
@@ -37,6 +40,7 @@ pub struct Device {
     pub live: Option<Live>,
     pub history: Option<History>,
     pub windows: Windows,
+    pub best_share_24h: Option<f64>,
     /// Blocks it found, the node's refusals aside.
     pub blocks: u64,
     /// Its accepted and refused shares since it first mined here: the store's totals and the shares
@@ -70,9 +74,17 @@ impl Device {
     pub fn last_share(&self) -> Option<u64> {
         let history = self.history.as_ref().and_then(|h| h.last_share);
         match &self.live {
-            Some(live) => live.last_share.map(unix).or(history),
+            Some(live) => live.last_share.map(|(at, _)| unix(at)).or(history),
             None => history,
         }
+    }
+
+    pub fn difficulty(&self) -> Option<f64> {
+        self.live.as_ref()?.difficulty
+    }
+
+    pub fn last_accepted(&self) -> Option<(SystemTime, f64)> {
+        self.live.as_ref()?.last_share
     }
 
     /// Unix seconds when it was last seen: from telemetry while it holds the device, and from the store after.
@@ -160,26 +172,81 @@ pub struct Chain {
     pub difficulty: f64,
 }
 
+/// The portal's reader serializes batches. Cache only the current period, including
+/// negative results. A commit during that period changes the worker's through stamp.
+#[derive(Default)]
+pub struct DailyBests(Mutex<Day>);
+
+#[derive(Default)]
+struct Day {
+    until: u64,
+    values: HashMap<Handle, (u64, Option<f64>)>,
+}
+
+impl DailyBests {
+    fn get(
+        &self,
+        handle: Handle,
+        until: u64,
+        through: u64,
+        read: impl FnOnce() -> rusqlite::Result<Option<f64>>,
+    ) -> rusqlite::Result<Option<f64>> {
+        {
+            let mut day = self.0.lock().unwrap();
+            if day.until != until {
+                day.until = until;
+                day.values.clear();
+            }
+            if let Some(&(stamp, value)) = day.values.get(&handle)
+                && stamp == through
+            {
+                return Ok(value);
+            }
+        }
+        let value = read()?;
+        let mut day = self.0.lock().unwrap();
+        if day.until == until && (day.values.len() < 8192 || day.values.contains_key(&handle)) {
+            day.values.insert(handle, (through, value));
+        }
+        Ok(value)
+    }
+}
+
 /// The devices among `handles` that have mined here, in the same order, from the store and from telemetry, whose
 /// rollup periods last `period` seconds.
 async fn devices(
     reader: &Reader,
     telemetry: &Telemetry,
     period: u64,
+    daily: Arc<DailyBests>,
     handles: Vec<Handle>,
 ) -> Result<Vec<Device>, StoreError> {
     let now = unix(SystemTime::now());
+    let until = now - now % period;
     let stored = reader
         .read(move |connection| {
+            let snapshot = connection.unchecked_transaction()?;
+            let connection = &snapshot;
             handles
                 .into_iter()
                 .map(|handle| {
+                    let totals = rollup::totals(connection, handle)?;
+                    let history = rollup::history(connection, handle, period)?;
+                    // Unknown handles have no rollups and should never occupy cache space.
+                    let best = if history.is_some() {
+                        daily.get(handle, until, totals.through, || {
+                            rollup::best_day(connection, handle, until)
+                        })?
+                    } else {
+                        None
+                    };
                     Ok((
                         handle,
-                        rollup::history(connection, handle, period)?,
+                        history,
                         rollup::windows(connection, handle, now, period)?,
                         blocks::found_by(connection, handle)?,
-                        rollup::totals(connection, handle)?,
+                        totals,
+                        best,
                     ))
                 })
                 .collect::<rusqlite::Result<Vec<_>>>()
@@ -187,26 +254,36 @@ async fn devices(
         .await?;
     Ok(stored
         .into_iter()
-        .filter_map(|(handle, history, windows, blocks, totals)| {
-            let live = telemetry.live(handle);
-            let (accepted, rejected) = telemetry.unflushed(handle, totals.through);
-            (live.is_some() || history.is_some()).then_some(Device {
-                handle,
-                live,
-                history,
-                windows,
-                blocks,
-                accepted: totals.accepted + accepted,
-                rejected: totals.rejected + rejected,
-            })
-        })
+        .filter_map(
+            |(handle, history, windows, blocks, totals, best_share_24h)| {
+                let live = telemetry.live(handle);
+                let (accepted, rejected) = telemetry.unflushed(handle, totals.through);
+                (live.is_some() || history.is_some()).then_some(Device {
+                    handle,
+                    live,
+                    history,
+                    windows,
+                    best_share_24h,
+                    blocks,
+                    accepted: totals.accepted + accepted,
+                    rejected: totals.rejected + rejected,
+                })
+            },
+        )
         .collect())
 }
 
 impl Portal {
     /// The devices among `handles` that have mined here, in the same order.
     pub async fn devices(&self, handles: Vec<Handle>) -> Result<Vec<Device>, StoreError> {
-        devices(&self.reader, &self.telemetry, self.rollup_secs, handles).await
+        devices(
+            &self.reader,
+            &self.telemetry,
+            self.rollup_secs,
+            self.daily.clone(),
+            handles,
+        )
+        .await
     }
 
     /// The device `handle` names, or None if it never mined here.
@@ -318,6 +395,22 @@ mod tests {
         telemetry::{Reject, WINDOW, rollup::write},
     };
 
+    #[test]
+    fn day_cache_rechecks_after_commit_or_rollover_even_when_idle() {
+        let cache = DailyBests::default();
+        let a = "aaaaaaaaaaaaaaaa".parse().unwrap();
+        assert_eq!(cache.get(a, 60, 0, || Ok(None)).unwrap(), None);
+        cache.get(a, 60, 0, || panic!("cached absence")).unwrap();
+        assert_eq!(cache.get(a, 60, 60, || Ok(Some(9.0))).unwrap(), Some(9.0));
+        cache.get(a, 60, 60, || panic!("cached record")).unwrap();
+        assert!(
+            cache
+                .get(a, 120, 60, || Err(rusqlite::Error::InvalidQuery))
+                .is_err()
+        );
+        assert_eq!(cache.get(a, 120, 60, || Ok(None)).unwrap(), None);
+    }
+
     fn rate(hash_rate: f64, estimating: bool) -> Rate {
         Rate {
             hash_rate,
@@ -393,7 +486,7 @@ mod tests {
 
     /// The accepted and refused shares the portal shows for `handle`.
     async fn counts(reader: &Reader, telemetry: &Telemetry, handle: Handle) -> (u64, u64) {
-        let device = devices(reader, telemetry, 60, vec![handle])
+        let device = devices(reader, telemetry, 60, Default::default(), vec![handle])
             .await
             .unwrap()
             .pop()
@@ -488,7 +581,9 @@ mod tests {
             link.accepted(60.0, 1.0, None);
             link
         });
-        let read = devices(&reader, &telemetry, 60, vec![a, b]).await.unwrap();
+        let read = devices(&reader, &telemetry, 60, Default::default(), vec![a, b])
+            .await
+            .unwrap();
         let (a, b) = (&read[0], &read[1]);
 
         assert!(a.live.as_ref().unwrap().estimating, "telemetry refills");

@@ -10,7 +10,7 @@
 <script src="/vendor/uPlot-1.6.32.iife.min.js" defer></script>
 <script type="module" src="/js/pages/worker.js"></script>
 </head>
-<body>
+<body class="monitor">
 <!--#include header.html -->
 <main>
 <!--#include outage.html -->
@@ -38,7 +38,7 @@
 <div data-state="ready" hidden>
   <!-- Filled once, from the worker resource and its pool's setup. -->
   <div id="worker-head">
-    <!-- Its fleet, by the label the fleet page's tabs show, only where this browser saved that fleet. -->
+    <!-- Its fleet, by the label the fleet list show, only where this browser saved that fleet. -->
     <p class="crumb" data-if="fleet"><a data-href="/fleet.html#{fleet.handle}" data-bind="fleet.label"></a> › <span data-bind="title"></span></p>
     <h1 data-bind="title"></h1>
     <p>
@@ -74,130 +74,30 @@
     </p>
   </div>
 
-  <!-- Filled from the worker resource's live values, then from each event of its stream. -->
+<div id="stale" role="status" data-when="stale"><template><p class="outage">Live updates interrupted. Showing the last readings while reconnecting.</p></template></div>
   <section class="card" id="live">
-    <!-- Its blocks, the node's refusals aside: shown only once there is one. bind.js counts 0 as present, so the
-         test is on the text "0". -->
-    <p class="found" data-if="!blocks=0"><a href="#blocks"><span data-bind="blocks"></span> <span data-if="blocks=1">block</span><span data-if="!blocks=1">blocks</span> found · see Blocks ↓</a></p>
-    <dl>
-      <dt>Status</dt>
-      <dd data-class="status"><span data-bind="." data-format="device"></span><span data-bind="connections" data-format="connections"></span></dd>
-
-      <dt class="group">Hashrate</dt>
-      <dd class="group"><table>
-        <tr><th>1 min</th><th>10 min</th><th>1 h</th></tr>
-        <tr>
-          <td data-title="filling"><span data-bind="hash_rate.1m" data-format="minute" data-ease="1m"></span><span class="filling" data-if="filling">filling</span></td>
-          <td data-bind="hash_rate.10m" data-format="rate"></td>
-          <td data-bind="hash_rate.1h" data-format="rate"></td>
-        </tr>
-      </table></dd>
-
-      <dt class="group">Difficulty</dt>
-      <dd class="group"><table>
-        <tr>
-          <th>Current</th>
-          <th>Best</th>
-          <th>Network</th>
-          <th data-if="solo.best_vs_network" title="The best share as a percentage of the network difficulty">% of network</th>
-        </tr>
-        <tr>
-          <td data-bind="difficulty" data-format="si"></td>
-          <td data-bind="best_share" data-format="difficulty"></td>
-          <td data-bind="chain.network_difficulty" data-format="difficulty"></td>
-          <td data-if="solo.best_vs_network" data-bind="solo.best_vs_network" data-format="roughPercent"></td>
-        </tr>
-      </table></dd>
-
-      <dt class="group">Shares</dt>
-      <dd class="group"><table>
-        <tr><th>Last</th><th>Accepted</th><th>Refused</th></tr>
-        <tr>
-          <td data-bind="last_share_at" data-format="ago" data-empty="none yet"></td>
-          <td data-bind="accepted"></td>
-          <td data-bind="rejected"></td>
-        </tr>
-      </table>
-      <p class="muted" data-if="last_refused">Last refused <span data-bind="last_refused.at" data-format="ago"></span>,
-        <span data-bind="last_refused.reason" data-format="refusal"></span>.</p></dd>
-
-      <!-- The odds of a block, worded as odds and never as a forecast. A pool that also pays a pool output
-           pays its finder only a part, so there they are the odds of that payout. -->
-      <div data-if="solo">
-        <div data-if="solo.odds.unavailable">
-          <dt>
-            <span data-if="solo.finder_payout">Odds of a finder's payout</span>
-            <span data-if="!solo.finder_payout">Odds of a block</span>
-          </dt>
-          <dd class="muted">– (<span data-bind="solo.odds.unavailable" data-format="why"></span>)</dd>
-        </div>
-        <div data-if="!solo.odds.unavailable">
-          <dt class="group">
-            <span data-if="solo.finder_payout">Odds of a finder's payout</span>
-            <span data-if="!solo.finder_payout">Odds of a block</span>
-            <span class="muted" data-if="solo.estimating">(estimating)</span>
-          </dt>
-          <dd class="group"><table>
-            <tr><th>Per day</th><th>Per month</th><th>Per year</th></tr>
-            <tr>
-              <td data-bind="solo.odds.day" data-format="chance"></td>
-              <td data-bind="solo.odds.month" data-format="chance"></td>
-              <td data-bind="solo.odds.year" data-format="chance"></td>
-            </tr>
-          </table></dd>
-          <dt class="group">Wait for a block</dt>
-          <dd class="group"><table>
-            <tr><th>Median</th><th>Average</th></tr>
-            <tr>
-              <td data-bind="solo.odds.median_wait_secs" data-format="wait"></td>
-              <td data-bind="solo.odds.average_wait_secs" data-format="wait"></td>
-            </tr>
-          </table></dd>
-        </div>
-      </div>
-
-      <!-- A part of its pool's current window, worded as an estimate, never as a balance. -->
-      <div data-if="window">
-        <div data-if="window.unavailable">
-          <dt>Window share</dt>
-          <dd class="muted">– (<span data-bind="window.unavailable" data-format="why"></span>)</dd>
-        </div>
-        <div data-if="!window.unavailable">
-          <dt class="group">Window <span class="muted">(an estimate, credited only if the pool finds a block; not a balance)</span></dt>
-          <dd class="group"><table>
-            <tr><th>Share of the <span data-bind="window.pool" data-format="pool"></span> window</th><th>If a block were found now</th></tr>
-            <tr>
-              <td data-bind="window.fraction" data-format="percent"></td>
-              <td>about <span data-bind="window.estimate_sats" data-format="btc"></span> BTC</td>
-            </tr>
-          </table></dd>
-        </div>
-      </div>
-
-      <dt class="group">Connection</dt>
-      <dd class="group"><table>
-        <tr><th>Uptime</th><th>Since</th><th>First seen</th></tr>
-        <tr>
-          <td data-bind="connected_since_at" data-format="elapsed"></td>
-          <td><time data-bind="connected_since_at" data-format="local" data-empty="not connected" data-title="connected_since_at|utc" data-datetime="connected_since_at|iso"></time></td>
-          <td><time data-bind="first_seen_at" data-format="local" data-title="first_seen_at|utc" data-datetime="first_seen_at|iso"></time></td>
-        </tr>
-      </table></dd>
-    </dl>
-  </section>
-
-  <!-- The hash-rate chart (API reference section 2.7). js/chart.js draws it in .plot over the range pressed,
-       which this browser remembers. -->
-  <section class="card" id="chart">
-    <h2>Hashrate</h2>
-    <div class="tabs" role="group" aria-label="Chart range">
-      <button type="button" data-range="1h">1 h</button>
-      <button type="button" data-range="24h" aria-pressed="true">24 h</button>
-      <button type="button" data-range="7d">7 days</button>
-      <button type="button" data-range="30d">30 days</button>
+    <div class="line health">
+      <span data-class="status" class="signal"><span data-bind="." data-format="device"></span><span data-bind="connections" data-format="connections"></span></span>
+      <span data-if="connected_since_at">Uptime · <span data-bind="connected_since_at" data-format="elapsed"></span></span>
     </div>
-    <div class="plot"></div>
-    <p class="muted empty" hidden>No history yet: the chart fills in as each minute ends.</p>
+<!--#include readings.html -->
+  </section>
+<!--#include chart.html -->
+  <section class="card more" aria-label="Details">
+    <details id="connection">
+      <summary>Connection and refusals</summary>
+      <table aria-label="Connection and refusals">
+        <tbody>
+          <tr><th scope="row">Uptime</th><td data-bind="connected_since_at" data-format="elapsed"></td></tr>
+          <tr><th scope="row">Connected since</th><td><time data-bind="connected_since_at" data-format="local" data-title="connected_since_at|utc" data-datetime="connected_since_at|iso"></time></td></tr>
+          <tr><th scope="row">First seen</th><td><time data-bind="first_seen_at" data-format="local" data-title="first_seen_at|utc" data-datetime="first_seen_at|iso"></time></td></tr>
+          <tr><th scope="row">Last refused share</th><td data-bind="last_refused.at" data-format="ago"></td></tr>
+          <tr data-if="last_refused"><th scope="row">Reason</th><td data-bind="last_refused.reason" data-format="reason"></td></tr>
+        </tbody>
+      </table>
+      <p data-if="last_refused" data-bind="last_refused.reason" data-format="refusal"></p>
+    </details>
+<!--#include odds.html -->
   </section>
 
   <!-- The blocks it found, newest first (API reference section 2.8), read again when the chain tip moves. Each

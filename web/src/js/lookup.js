@@ -10,8 +10,15 @@ export function attachLookup() {
   const form = document.getElementById("lookup-form");
   const button = form.querySelector("button");
   const answer = document.getElementById("lookup-answer");
+  let attempt = 0;
+  form.addEventListener("reset", () => {
+    // Dismissal cancels navigation even if a lookup finishes in the background.
+    attempt++;
+    button.disabled = false;
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const current = ++attempt;
     button.disabled = true;
     bind(answer, {});
     try {
@@ -19,10 +26,12 @@ export function attachLookup() {
       // A lookup saves the fleet it opens first, beside any saved before, and leaves a saved one in its place; a
       // fleet opened from a link saves nothing. On the fleet page that already shows it, the page loads again,
       // since the address does not change.
+      if (current !== attempt) return;
       store.addFleet(fleet);
       if (location.hash === `#${fleet}`) location.reload();
       else location.assign(`/fleet.html#${fleet}`);
     } catch (e) {
+      if (current !== attempt) return;
       const worded = answer.querySelector(`[data-if="${CSS.escape(e.code)}"]`);
       bind(answer, { ...e.body, [worded ? e.code : "unreachable"]: true });
       button.disabled = false;

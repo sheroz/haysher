@@ -1,10 +1,10 @@
     <!-- The username lookup, on the overview and the fleet page; js/lookup.js runs it. A full username opens its
          address's fleet, the private one with its fleet password. Both go to the pool by POST, never in a URL. -->
     <form id="lookup-form">
-      <input type="text" name="username" placeholder="address.worker" aria-label="Username" required
-             autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-      <input type="password" name="password" placeholder="fleet password, if set" aria-label="Fleet password"
-             autocomplete="off">
+      <label>Worker username<input type="text" name="username" placeholder="address.worker" aria-label="Username" required
+             autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+      <label>Fleet password (optional)<input type="password" name="password" placeholder="fleet password, if set" aria-label="Fleet password"
+             autocomplete="off"></label>
       <button type="submit">Look up</button>
     </form>
     <!-- One answer at a time, by the pool's error code; an error without its own shows "unreachable". -->

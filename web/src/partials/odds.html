@@ -1,0 +1,40 @@
+<div id="odds" data-each="eligible" data-key="pool">
+  <template>
+    <details>
+      <summary>Network and block odds<span data-if="multiple"> · <span data-bind="name"></span></span></summary>
+      <table>
+        <caption>Network difficulty</caption>
+        <tbody>
+          <tr><th scope="row">Network</th><td data-bind="chain.network_difficulty" data-format="difficulty"></td></tr>
+          <tr><th scope="row">Best recorded</th><td data-bind="best_share" data-format="share"></td></tr>
+          <tr><th scope="row">Best as % of network</th><td data-bind="relative" data-format="roughPercent"></td></tr>
+        </tbody>
+      </table>
+      <table>
+        <caption><span data-if="solo.finder_payout">Odds of a finder's payout</span><span data-if="!solo.finder_payout">Odds of finding a block</span></caption>
+        <tbody>
+          <tr><th scope="row">Per day</th><td data-bind="solo.odds.day" data-format="chance"></td></tr>
+          <tr><th scope="row">Per month</th><td data-bind="solo.odds.month" data-format="chance"></td></tr>
+          <tr><th scope="row">Per year</th><td data-bind="solo.odds.year" data-format="chance"></td></tr>
+        </tbody>
+      </table>
+      <table class="waits">
+        <caption>Estimated waiting time</caption>
+        <tbody>
+          <tr><th scope="row">Median</th><td data-bind="solo.odds.median_wait_secs" data-format="wait"></td></tr>
+          <tr><th scope="row">Average</th><td data-bind="solo.odds.average_wait_secs" data-format="wait"></td></tr>
+        </tbody>
+      </table>
+      <p data-if="solo.odds.unavailable">Odds unavailable · <span data-bind="solo.odds.unavailable" data-format="why"></span></p>
+      <p data-if="!solo.odds.unavailable">Based on the <span data-bind="basis"></span> hashrate<span data-if="solo.estimating"> (estimating)</span> and current network difficulty. Actual waiting times vary.</p>
+    </details>
+  </template>
+</div>
+<details>
+  <summary>How shares are measured</summary>
+  <p><b>Assigned difficulty</b> is the threshold the pool last set for each connected worker. A range spans different assignments.</p>
+  <p><b>Last share difficulty</b> is what the most recent accepted share achieved. A refusal leaves this value unchanged.
+    After a restart or when the pool has dropped idle data, only the approximate acceptance time may remain.</p>
+  <p><b>Best share · 24 h</b> covers completed reporting periods in the last day. The current period can already count toward <b>Best recorded</b>.
+    Fleet records include offline workers still listed by the pool, even when hidden here.</p>
+</details>

@@ -172,6 +172,20 @@ The handle is opaque: it contains neither the address nor the password. Bookmark
 browser also remembers it as "My fleet" in the header. Anyone holding the link sees the fleet, its
 address, and its worker names. An open fleet's page says how to make it private.
 
+### Reading Shares
+
+**Assigned difficulty** is the threshold the pool set for a connected worker. When workers in one
+pool have different targets, **Assigned range** shows the lowest and highest reported. Connections
+sharing a username show the last target assigned to that username.
+
+**Last share difficulty** shows what the latest accepted share achieved. **Last accepted** gives its
+age and, on a multi-worker fleet, the worker when known. A refusal leaves both unchanged. After a
+restart or when idle data expires, the pool may know only the period in which it accepted that share.
+
+**Best share · 24 h** covers completed reporting periods over the preceding day. **Best recorded**
+can already include the current period. Both use the workers still listed by the pool, including
+offline workers you hide. Changing the chart range leaves these readings and the odds unchanged.
+
 ### The Fleet Page
 
 Every device mining to one address, in every pool, live:
@@ -187,13 +201,17 @@ Every device mining to one address, in every pool, live:
   one in this browser.
 * A hash-rate chart over 1 hour, 24 hours, 7 days, or 30 days, and the fleet's blocks.
 
+When only one worker is listed, follow its link below the readings. For multiple saved fleets,
+use **All fleets** or the address selector. **Remove from my fleets** affects only this browser.
+You can undo the removal until you leave the page. A shared link stays unsaved until you save it.
+
 ### The Worker Page
 
 One device, live, linked from its fleet page and from every block it found:
 
 * Its pool, protocol, and miner type, but not its address: its link is public, since the blocks
   page links every finder's.
-* Its hashrate over 1 minute, 10 minutes, and 1 hour, its current share difficulty, its best share
+* Its hashrate over 1 minute, 10 minutes, and 1 hour, its assigned and achieved difficulties, its best share
   against the network difficulty, and its shares accepted and refused.
 * On a pool that can pay a finder, its odds of a block per day, month, and year, and the median and
   average wait for one. Where the pool can also pay a pool output, as on a hybrid or personal pool,

@@ -18,6 +18,7 @@ export function handle() {
 // scrolls to it instead and leaves the fragment to the handle: as "#blocks", the page would load again for no
 // fleet.
 export function reloadOnHandleChange() {
+  document.getElementById("my-fleet").setAttribute("aria-current", "page");
   window.addEventListener("hashchange", () => location.reload());
   document.addEventListener("click", (event) => {
     const link = event.target.closest('a[href^="#"]');

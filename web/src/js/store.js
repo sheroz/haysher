@@ -50,7 +50,7 @@ function saveFleets(list) {
 export const saved = (handle) => fleets().some((entry) => entry.handle === handle);
 
 // Saves `handle` first. A fleet saved already keeps its place, and its label unless `label` gives one, so the
-// fleet page's tabs never move.
+// saved list keeps its order.
 export function addFleet(handle, label = null) {
   const list = fleets();
   const held = list.find((entry) => entry.handle === handle);
@@ -64,11 +64,34 @@ export function labelFleet(handle, label) {
 }
 
 export function removeFleet(handle) {
-  saveFleets(fleets().filter((entry) => entry.handle !== handle));
+  const list = fleets();
+  const index = list.findIndex((entry) => entry.handle === handle);
+  if (index < 0) return null;
+  const [entry] = list.splice(index, 1);
+  saveFleets(list);
+  const links = [];
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith(FLEET_OF) && get(key) === handle) {
+        links.push(key);
+        remove(key);
+      }
+    }
+  } catch {
+    // Storage may be blocked.
+  }
+  // Only this page retains the undo action. A different tab may have changed the list since.
+  return () => {
+    const current = fleets();
+    if (!saved(handle)) {
+      current.splice(index, 0, entry);
+      saveFleets(current);
+    }
+    for (const key of links) if (!get(key)) set(key, handle);
+  };
 }
 
-// The saved fleet the fleet page last listed `device` in, as { handle, label } with the label the fleets' tabs
-// show; null when that fleet is not saved here, so a worker link opened elsewhere names no fleet.
+// Only link to a saved fleet in this browser. A worker link opened elsewhere names no fleet.
 export function fleetOf(device) {
   const handle = get(FLEET_OF + device);
   const entry = fleets().find((saved) => saved.handle === handle);

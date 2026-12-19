@@ -94,6 +94,15 @@ export function difficulty(value) {
   return prefix ? `${number.toFixed(2)} ${prefix}` : number.toFixed(2);
 }
 
+// Monitoring pages show a missing share as a dash, keeping actual zero counts.
+export const count = (value) => value.toLocaleString("en-US");
+export const share = (value) => {
+  if (!value) return "–";
+  if (value >= 1e6 || value < 0.01) return difficulty(value);
+  return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+};
+export const reason = (code) => code[0].toUpperCase() + code.slice(1).replaceAll("_", " ");
+
 // A number as configured, unrounded and without thousands separators, in the form a miner types it: 8192,
 // 1000000, 0.000001.
 export const exact = (value) => String(value);
@@ -196,11 +205,11 @@ export const why = (reason) => WHY[reason] || reason;
 
 // Why a share was refused, from its class (API reference section 2.5).
 const REFUSAL = {
-  stale: "stale: its job had been replaced by new work, such as after a block",
-  duplicate: "a duplicate of a share already sent",
-  low_difficulty: "under the share difficulty",
-  bad_version: "version bits outside the pool's mask",
-  invalid: "malformed",
+  stale: "The miner submitted work for a job that had already been replaced.",
+  duplicate: "The miner sent a duplicate of a share already sent.",
+  low_difficulty: "The share fell below the assigned difficulty.",
+  bad_version: "The miner changed version bits outside the permitted mask.",
+  invalid: "The pool could not read the submitted share.",
 };
 export const refusal = (reason) => REFUSAL[reason] || reason;
 
