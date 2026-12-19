@@ -1,9 +1,8 @@
 <p class="found" data-if="!blocks=0"><a href="#blocks"><span data-bind="blocks"></span> <span data-if="blocks=1">block</span><span data-if="!blocks=1">blocks</span> found · see Blocks ↓</a></p>
 <dl class="readings">
-  <div><dt>Hashrate · 10 min</dt><dd data-bind="hash_rate.10m" data-format="rate"></dd></div>
-  <div data-if="hasTarget">
-    <dt data-bind="targetLabel"></dt><dd data-bind="target"></dd>
-    <dd class="muted coverage" data-if="coverage" data-bind="coverage"></dd>
+  <div>
+    <dt>Hashrate · 10 min</dt><dd data-bind="hash_rate.10m" data-format="rate"></dd>
+    <dd class="filling" data-if="filling" data-bind="filling"></dd>
   </div>
   <div data-if="hasLast"><dt>Last share <span class="long">difficulty</span><abbr aria-label="difficulty">diff.</abbr></dt>
     <dd data-bind="last_share_difficulty" data-format="share"></dd></div>

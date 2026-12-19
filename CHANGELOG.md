@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* feat: the portal shows a device's 10-minute hashrate from its 10th share, marked "measuring" before then and
+  "filling" until the window has filled. It no longer shows the 1-minute and 1-hour hashrates.
+* feat: a worker's assigned difficulty moves from the portal's readings and Workers table to its page's
+  "Connection and refusals".
+* fix: the portal writes every share difficulty in SI steps, as it writes best shares: 1.70 k, 216.40 M.
+
 ## [0.3.3] 2026-12-19
 
 * feat: portal logo and favicon redesigned.

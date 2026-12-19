@@ -8,16 +8,6 @@
       <button type="button" data-range="30d">30 d</button>
     </div>
   </div>
-  <div id="rates" data-each="pools" data-key="pool">
-    <template>
-      <div class="rates muted">
-        <strong data-if="multiple" data-bind="name"></strong>
-        <span data-title="filling">1 min <b data-bind="hash_rate.1m" data-format="minute" data-ease="1m:{pool}"></b>
-          <span class="filling" data-if="filling">filling</span></span>
-        <span>1 h <b data-bind="hash_rate.1h" data-format="rate"></b></span>
-      </div>
-    </template>
-  </div>
   <p class="muted empty" hidden>No history yet. The chart fills as each period ends.</p>
   <p class="error" hidden>Chart unavailable. Retrying…</p>
   <div class="plot" tabindex="0" aria-label="Hashrate history. Use the arrow keys to inspect readings."></div>

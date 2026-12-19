@@ -240,10 +240,11 @@ The API sends raw values, and some of what the portal does is up to the client. 
 these rules, and an app built on it, or on the API alone, should too:
 
 * Odds read as odds, never as a forecast. A window estimate is labelled an estimate, credited only
-  if the pool finds a block, never a balance. The 10-minute and 1-hour hashrates show "–" until their
-  window has filled and while they rest on fewer than 10 shares, not a partial or noisy figure. The
-  1-minute one shows from the first share, rising over the device's first minute, and is marked
-  "filling" until its minute has filled.
+  if the pool finds a block, never a balance. A 10-minute hashrate shows "–" while it rests on fewer
+  than 10 shares, too few to tell. While its window still fills it shows the API's figure, the work
+  so far over the time so far, marked "measuring" until 10 shares and "filling" until the window has
+  filled. The portal shows neither the 1-minute nor the 1-hour hashrate: a minute holds too few shares
+  to read as more than noise, and the chart shows the hour.
 * No worker name, address, username, fleet password, or token goes into a URL. A lookup sends the
   username and any fleet password in a POST body, and the balance page sends its token in an
   `Authorization` header; none is stored. A handle goes only in the fragment.
