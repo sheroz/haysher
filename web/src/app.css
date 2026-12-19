@@ -56,7 +56,7 @@ a { color: var(--accent); }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 6px;
   font-weight: 700;
   text-decoration: none;
   font-size: 1.125rem;
