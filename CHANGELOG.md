@@ -4,6 +4,8 @@
 
 ## [0.3.3] 2026-12-19
 
+* fix: every portal page has the fleet and worker pages' width and header, so the header no longer moves
+  between pages on desktop. The header logo is 24 px.
 * feat: compare workers on desktop and mobile, inspect chart readings and refusals, and expand
   connection details and block odds. Switch saved fleets and undo removal in this browser.
 * feat: fleet and worker snapshots and streams distinguish assigned difficulty, the latest accepted

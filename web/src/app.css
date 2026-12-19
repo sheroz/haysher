@@ -10,21 +10,28 @@ body {
   font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+/* Every page has the same width, so the header does not move between pages. */
 header, main, footer {
-  max-width: 48rem;
+  max-width: 66rem;
   margin: 0 auto;
-  padding: 0.75rem 1rem;
+  padding: 0.75rem clamp(1rem, 3.2vw, 2rem);
 }
 
 /* A phone puts the brand and the theme button on the first row and the nav on a full-width row of its own,
-   scrolling sideways rather than wrapping when it does not fit; a wider screen puts all three on one row. */
+   wrapping when it does not fit; a wider screen puts all three on one row. */
 header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1.25rem;
+  gap: 0 1.25rem;
+  padding-block: 0.5rem;
   border-bottom: 1px solid var(--border);
 }
+header nav { font-size: 0.9rem; }
+header :is(a, button) { min-width: 44px; min-height: 44px; }
+header a { display: inline-flex; align-items: center; text-decoration: none; }
+header nav a { color: var(--muted); border-bottom: 2px solid transparent; }
+header nav a[aria-current], header nav a:hover { color: var(--accent); border-color: currentColor; }
 header .brand { margin-right: auto; }
 nav {
   order: 1;
@@ -62,8 +69,8 @@ a { color: var(--accent); }
 header .brand::before {
   content: "";
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   background: var(--accent);
   mask: url("/logo.svg") center / contain no-repeat;
 }
@@ -213,13 +220,7 @@ td:has(> .filling:not([hidden])) { color: var(--muted); }
 .plot { min-height: 1rem; }
 
 /* Fleet and worker dashboards. The chart and details stay mounted across live updates. */
-.monitor :is(header, main, footer) { max-width: 66rem; padding-inline: clamp(1rem, 3.2vw, 2rem); }
-.monitor header { padding-block: 0.5rem; gap: 0 1.25rem; }
-.monitor header nav { font-size: 0.9rem; }
-.monitor header a { display: inline-flex; align-items: center; text-decoration: none; }
-.monitor header nav a { color: var(--muted); border-bottom: 2px solid transparent; }
-.monitor header nav a[aria-current], .monitor header nav a:hover { color: var(--accent); border-color: currentColor; }
-.monitor :is(button, select, summary, header a, .actions a, .directory a, .crumb a) {
+.monitor :is(button, select, summary, .actions a, .directory a, .crumb a) {
   min-width: 44px;
   min-height: 44px;
 }
@@ -336,9 +337,9 @@ td:has(> .filling:not([hidden])) { color: var(--muted); }
   #workers small { display: block; color: var(--muted); }
 }
 @media (max-width: 690px) {
-  .monitor header nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1rem; }
-  .monitor :is(header, main, footer) { padding-inline: 1rem; }
-  .monitor header { padding-bottom: 0; }
+  header nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1rem; }
+  :is(header, main, footer) { padding-inline: 1rem; }
+  header { padding-bottom: 0; }
   .monitor h1 { font-size: 1.375rem; }
   .monitor .actions { gap: 0.25rem 0.75rem; }
   .readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.875rem; }
