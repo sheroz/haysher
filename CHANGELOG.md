@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-
 ## [0.3.3] 2026-12-19
 
 * feat: portal logo and favicon redesigned.
