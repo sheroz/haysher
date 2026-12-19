@@ -4,6 +4,7 @@
 
 ## [0.3.4] 2026-12-20
 
+* fix: on phones, the pool card's Last accepted sits below the divider, in one row with Accepted and Refused.
 * feat: the portal shows a device's 10-minute hashrate from its 10th share, marked "measuring" before then and
   "filling" until the window has filled. It no longer shows the 1-minute and 1-hour hashrates.
 * feat: a worker's assigned difficulty moves from the portal's readings and Workers table to its page's
