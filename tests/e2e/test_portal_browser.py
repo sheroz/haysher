@@ -204,6 +204,15 @@ def test_the_lookup_opens_the_fleet_with_no_username_in_any_url(pool, regtest_cl
     more.click()
     page.locator("#fleet-title").click()
     expect(popover).to_be_hidden()
+    # Some touch browsers blur the trigger before the click without focusing the menu button.
+    page.evaluate("""() => {
+        for (const id of ["show-address", "copy-address"]) {
+            document.getElementById(id).addEventListener("mousedown", event => {
+                event.preventDefault();
+                document.getElementById("fleet-more-open").blur();
+            }, {once: true});
+        }
+    }""")
     more.click()
     page.click("#show-address")
     full_address = page.locator("#fleet-address code")

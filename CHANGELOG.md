@@ -4,6 +4,7 @@
 
 ## [0.3.5] 2026-12-21
 
+* fix: keep the fleet actions open long enough for taps on Show full address and Copy address to work.
 * fix: show the current fleet once, move address and removal actions into a disclosure,
   and align heading sizes and the Home lookup across the portal.
 * fix: align the worker card's footer with its four readings on desktop, with uptime beside
