@@ -385,7 +385,7 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool_factory
     elsewhere = session(pool)
     other = elsewhere.open(worker)
     ready(other)
-    expect(other.locator("#worker-head h1")).to_have_text("Worker")
+    expect(other.locator("#live h1")).to_have_text("Worker")
     expect(other.locator("#worker-head .crumb")).to_be_hidden()
     elsewhere.check()
     # The one fleet an earlier version saved opens as the first saved fleet.
@@ -456,11 +456,119 @@ def test_live_reordering_keeps_focus_and_hidden_devices_in_the_pool_figures(pool
     expect(readings.locator(".daily")).to_have_text("32.00 M")
     page.click("#show-forgotten")
     expect(page.locator("#workers tbody tr")).to_have_count(3)
-    for width in (320, 390, 768, 1056):
+    card = page.locator("#live article").first
+    expect(card.locator(".signal")).to_have_text("2 of 3 online")
+    expect(card.locator(".readings :is(.fresh, .count):visible")).to_have_count(3)
+    for width in (320, 390, 690, 691, 1600):
         page.set_viewport_size({"width": width, "height": 900})
+        heading = card.locator("h2").bounding_box()
+        signal = card.locator(".signal").bounding_box()
+        assert signal["x"] - (heading["x"] + heading["width"]) == pytest.approx(10, abs=1)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     for miner in miners:
         miner.client.close()
+    browsing.check()
+
+
+def test_worker_card_groups_identity_and_times_across_live_updates(pool, regtest_cluster, session):
+    address = regtest_cluster.miner_address(0)
+    miner = Sv1Miner(pool.solo_v1_port, f"{address}.garage")
+    fleet = lookup(pool, f"{address}.garage")
+    [handle] = handles(pool, "V1 authorized")
+    path = f"/api/v1/workers/{handle}"
+    resource = pool.portal.api(path).json
+    resource.update(transports=["V1", "V2-native"], miner="bitaxe")
+    now = resource["live"]["last_seen_at"] + 600
+    live = resource["live"]
+    live.update(status="online", connected_since_at=now - 1200, last_share_at=now - 540)
+    browsing = session(pool)
+    browsing.context.route("**" + path, lambda route: route.fulfill(json=resource))
+    browsing.context.add_init_script(f"""
+      Date.now = () => {now} * 1000;
+      localStorage.setItem('haysher.fleets', JSON.stringify([{{handle:'{fleet}', label:'Home fleet'}}]));
+      localStorage.setItem('haysher.fleet-of.{handle}', '{fleet}');
+      localStorage.setItem('haysher.name.{handle}', 'garage');
+      window.EventSource = class extends EventTarget {{
+        constructor() {{ super(); window.feed = this; }}
+      }};
+    """)
+    page = browsing.open(f"/worker.html#{handle}")
+    ready(page)
+    card = page.locator("#live")
+    heading = card.get_by_role("heading", name="garage")
+    signal = card.locator(".signal")
+    badges = card.locator(".tag:visible")
+    footer = card.locator(".readings :is(.fresh, .count):visible")
+    time = card.locator(".connection-time")
+    forget = page.locator("#forget-worker")
+    details = page.locator("#connection")
+    hour = page.get_by_role("button", name="1 h", exact=True)
+    hour.click()
+    details.locator("summary").click()
+    expect(time.locator("dd")).to_have_text("20 min")
+    expect(forget).to_be_hidden()
+
+    for width in (320, 378, 379, 390, 690, 691, 1600):
+        page.set_viewport_size({"width": width, "height": 900})
+        title_box, signal_box = heading.bounding_box(), signal.bounding_box()
+        assert signal_box["x"] - (title_box["x"] + title_box["width"]) == pytest.approx(10, abs=1)
+        expect(footer).to_have_count(4)
+        fresh, accepted, refused, timing = [item.bounding_box() for item in footer.all()]
+        if width <= 690:
+            assert fresh["y"] == pytest.approx(timing["y"], abs=1)
+            assert accepted["y"] == pytest.approx(refused["y"], abs=1)
+            assert accepted["y"] > fresh["y"]
+            assert fresh["x"] == pytest.approx(accepted["x"], abs=1)
+            assert timing["x"] == pytest.approx(refused["x"], abs=1)
+        else:
+            readings_box = card.locator(".readings").bounding_box()
+            assert timing["x"] + timing["width"] == pytest.approx(readings_box["x"] + readings_box["width"], abs=1)
+            assert timing["y"] == pytest.approx(refused["y"], abs=1)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size(PHONE)
+
+    def snapshot(**values):
+        page.evaluate("v => feed.dispatchEvent(new MessageEvent('live', {data: JSON.stringify(v)}))", live | values)
+
+    snapshot(status="idle", connected_since_at=None, connections=2)
+    expect(signal).to_have_text("idle, 2 connections")
+    expect(time.locator("dd")).to_have_text("–")
+    snapshot(status="offline", connected_since_at=None, connections=0, last_seen_at=now - 480)
+    expect(signal).to_have_text("offline")
+    expect(time.locator("dt")).to_have_text("Last seen")
+    expect(time.locator("dd")).to_have_text("8 min ago")
+    expect(card.locator(".fresh dd")).to_have_text("9 min ago", use_inner_text=True)
+    expect(forget).to_be_visible()
+    expect(badges).to_have_text(["Solo", "V1, V2-native", "bitaxe"])
+    expect(heading).to_be_visible()
+    expect(details).to_have_attribute("open", "")
+    expect(details.locator("summary")).to_be_focused()
+    expect(hour).to_have_attribute("aria-pressed", "true")
+    page.evaluate("feed.dispatchEvent(new Event('error'))")
+    expect(page.locator("#stale")).to_contain_text("interrupted")
+    expect(time.locator("dd")).to_have_text("8 min ago")
+    snapshot(status="online", connected_since_at=now - 5)
+    expect(page.locator("#stale p")).to_have_count(0)
+    expect(time.locator("dt")).to_have_text("Uptime")
+    expect(time.locator("dd")).to_have_text("5 s")
+    expect(forget).to_be_hidden()
+
+    # A connected device is restored automatically, so Fleet must see the same offline state.
+    fleet_path = f"/api/v1/fleets/{fleet}"
+    fleet_data = pool.portal.api(fleet_path).json
+    fleet_data["devices"][0].update(status="offline", connections=0, last_seen_at=now - 480)
+    fleet_data["pools"][0]["online"] = 0
+    browsing.context.route("**" + fleet_path, lambda route: route.fulfill(json=fleet_data))
+    live.update(status="offline", connected_since_at=None, connections=0, last_seen_at=now - 480)
+    snapshot()
+    forget.click()
+    page.wait_for_url(f"**/fleet.html#{fleet}", timeout=SHOWN_MS)
+    page.goto(browsing.base + f"/worker.html#{handle}")
+    ready(page)
+    expect(forget).to_have_text("Show on the fleet page")
+    forget.click()
+    expect(forget).to_have_text("Forget")
+    miner.client.close()
     browsing.check()
 
 

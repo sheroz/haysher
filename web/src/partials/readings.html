@@ -11,6 +11,9 @@
   <div><dt>Best recorded</dt><dd data-bind="best_share" data-format="share"></dd></div>
   <div class="count"><dt>Accepted</dt><dd data-bind="accepted" data-format="count"></dd></div>
   <div class="count"><dt>Refused</dt><dd data-bind="rejected" data-format="count"></dd></div>
+  <div class="count connection-time" data-if="connectionTime" hidden>
+    <dt data-bind="connectionTime.label"></dt><dd data-bind="connectionTime.value"></dd>
+  </div>
 </dl>
 <div class="window" data-if="window">
   <span data-if="window.unavailable">Window share – (<span data-bind="window.unavailable" data-format="why"></span>)</span>

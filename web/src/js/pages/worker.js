@@ -20,11 +20,9 @@ async function open(worker) {
     api.poolNames(),
     api.poolOnce().catch(() => null),
   ]);
-  // The formats the page's HTML names beyond format.js's: a pool by its name, a device's status, and how
-  // many connections it holds, named only past one.
+  // The formats the page adds: a pool by its name and a connection count when there is more than one.
   const formats = {
     pool: name,
-    device: (l) => f.status(l.status, l.last_seen_at),
     connections: (n) => (n > 1 ? `, ${n} connections` : ""),
   };
   const setup = pool && pool.pools.find((p) => p.id === resource.pool);
@@ -60,7 +58,16 @@ async function open(worker) {
   const draw = (values) => {
     latest = values;
     const worker = readings({ ...values, pool: resource.pool });
-    bind(live, worker, formats);
+    const offline = values.status === "offline";
+    const timestamp = offline ? values.last_seen_at : values.connected_since_at;
+    const formatTime = offline ? f.ago : f.elapsed;
+    bind(live, {
+      ...worker,
+      title,
+      transports: resource.transports,
+      miner: resource.miner,
+      connectionTime: { label: offline ? "Last seen" : "Uptime", value: timestamp ? formatTime(timestamp) : null },
+    }, formats);
     bind(document.getElementById("connection"), values);
     details([worker], values.chain);
     showForget();
