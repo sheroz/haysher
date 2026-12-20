@@ -26,9 +26,9 @@
 
 
 <div data-state="fleets" hidden>
-  <div class="line">
+  <div class="line" id="fleet-list-head">
     <h1>My fleets</h1>
-    <button class="outline" id="add-from-list" aria-controls="add-fleet" aria-expanded="false">Add a fleet</button>
+    <button class="outline fleet-add" id="add-from-list" aria-controls="add-fleet" aria-expanded="false"><span aria-hidden="true">+</span> Add a fleet</button>
   </div>
   <section class="card directory" id="list" aria-label="Saved fleets">
     <table>
@@ -67,21 +67,36 @@
 
 <div data-state="ready" hidden>
 
-  <div id="fleets" class="actions" hidden>
-    <a href="/fleet.html">All fleets</a>
-    <select aria-label="Switch fleets"></select>
-  </div>
-  <h1 id="fleet-title"><span data-if="saved">My fleet</span><span data-if="!saved">Fleet</span></h1>
-  <div id="fleet-head" class="line">
-    <button class="link" id="address" data-if="address" aria-expanded="false" aria-label="Show full address">
-      <code class="hash" data-bind="address" data-format="shortAddress"></code>
+  <div id="fleet-head">
+    <h1 id="fleet-title"><span data-if="saved">My fleet</span><span data-if="!saved">Fleet</span></h1>
+    <div class="actions" id="fleets" data-if="switchable" hidden>
+      <a href="/fleet.html"><span aria-hidden="true">←</span> All fleets</a>
+      <select aria-label="Switch fleets"></select>
+    </div>
+    <button class="link" id="address" data-if="singleAddress" aria-expanded="false" aria-controls="fleet-address" hidden>
+      <code class="hash" data-bind="singleAddress"></code>
     </button>
-    <div class="actions">
-      <button class="outline" id="add-fleet-open" aria-expanded="false" aria-controls="add-fleet">Add a fleet</button>
-      <button class="link" id="forget" data-if="saved" aria-controls="confirm" aria-expanded="false">Remove from my fleets</button>
+    <div class="actions" id="fleet-actions">
       <button class="link" id="save" data-if="!saved">Save to my fleets</button>
+      <button class="outline fleet-add" id="add-fleet-open" aria-expanded="false" aria-controls="add-fleet"><span aria-hidden="true">+</span> Add a fleet</button>
+      <div id="fleet-more" data-if="hasActions" hidden>
+        <button id="fleet-more-open" type="button" aria-label="More fleet actions" aria-expanded="false" aria-controls="fleet-more-actions"><span aria-hidden="true">•••</span></button>
+        <div id="fleet-more-actions" hidden>
+          <button id="show-address" type="button" data-if="address" aria-controls="fleet-address" aria-expanded="false">Show full address</button>
+          <button id="copy-address" type="button" data-if="address">Copy address</button>
+          <hr data-if="addressAndSaved">
+          <button id="forget" type="button" data-if="saved" aria-controls="confirm">Remove from my fleets…</button>
+        </div>
+      </div>
     </div>
   </div>
+  <section class="card" id="fleet-address" aria-label="Full fleet address" hidden>
+    <div class="line">
+      <code class="hash" tabindex="-1"></code>
+      <button class="link" id="hide-address" type="button">Hide address</button>
+    </div>
+  </section>
+  <p id="address-status" class="muted" role="status"></p>
   <section class="card" id="confirm" hidden>
     <h2>Remove this saved fleet?</h2>
     <p>Only this browser will forget the fleet. Your workers will keep mining.</p>

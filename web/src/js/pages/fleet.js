@@ -10,6 +10,7 @@ import { bind, state } from "../bind.js";
 import { attachBlocks } from "../blocks.js";
 import { attachChart } from "../chart.js";
 import { handle, myFleet, reloadOnHandleChange } from "../common.js";
+import { copyCode } from "../copy.js";
 import * as f from "../format.js";
 import { readings, details, deviceSuffix, stale } from "../monitor.js";
 import { attachLookup } from "../lookup.js";
@@ -20,24 +21,101 @@ const page = document.querySelector("main");
 const byId = (id) => document.getElementById(id);
 const adder = byId("add-fleet");
 const close = byId("close-lookup");
+const more = byId("fleet-more");
+const moreButton = byId("fleet-more-open");
+const actions = byId("fleet-more-actions");
+const addressButton = byId("address");
+const showAddress = byId("show-address");
+const addressPanel = byId("fleet-address");
+const addressCode = addressPanel.querySelector("code");
+const addressStatus = byId("address-status");
+const confirm = byId("confirm");
+const compactFleetLabel = matchMedia("(width < 550px)");
+
+function closeMore() {
+  actions.hidden = true;
+  moreButton.setAttribute("aria-expanded", "false");
+}
+
+function revealAddress(expanded) {
+  addressPanel.hidden = !expanded;
+  addressButton.setAttribute("aria-expanded", String(expanded));
+  showAddress.setAttribute("aria-expanded", String(expanded));
+  showAddress.textContent = expanded ? "Hide full address" : "Show full address";
+}
+
+function focusAddressTrigger() {
+  (addressButton.hidden ? moreButton : addressButton).focus();
+}
+
+moreButton.onclick = () => {
+  if (!actions.hidden) return closeMore();
+  dismiss();
+  confirm.hidden = true;
+  addressStatus.textContent = "";
+  actions.hidden = false;
+  moreButton.setAttribute("aria-expanded", "true");
+  moreButton.focus();
+};
+more.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || actions.hidden) return;
+  event.preventDefault();
+  closeMore();
+  moreButton.focus();
+});
+more.addEventListener("focusout", (event) => {
+  if (!more.contains(event.relatedTarget)) closeMore();
+});
+document.addEventListener("click", (event) => {
+  if (!more.contains(event.target)) closeMore();
+});
+
+addressButton.onclick = () => {
+  revealAddress(addressPanel.hidden);
+  if (!addressPanel.hidden) addressCode.focus();
+};
+showAddress.onclick = () => {
+  revealAddress(addressPanel.hidden);
+  closeMore();
+  if (addressPanel.hidden) moreButton.focus();
+  else addressCode.focus();
+};
+byId("hide-address").onclick = () => {
+  revealAddress(false);
+  addressStatus.textContent = "";
+  focusAddressTrigger();
+};
+byId("copy-address").onclick = async () => {
+  closeMore();
+  moreButton.focus();
+  const result = await copyCode(addressCode, () => {
+    revealAddress(true);
+    addressCode.focus();
+  });
+  addressStatus.textContent = result === "Copied" ? "Address copied." : "Address selected for copying.";
+};
+
 let opener;
-function dismiss() {
+function dismiss(restoreFocus = true) {
   if (!opener) return;
   adder.hidden = true;
   adder.querySelector("form").reset();
   bind(byId("lookup-answer"), {});
   opener.setAttribute("aria-expanded", "false");
-  opener.focus();
+  if (restoreFocus) opener.focus();
   opener = null;
 }
-close.addEventListener("click", dismiss);
-for (const button of [byId("add-from-list"), byId("add-fleet-open")]) {
+close.addEventListener("click", () => dismiss());
+for (const [id, toolbar] of [["add-from-list", "fleet-list-head"], ["add-fleet-open", "fleet-head"]]) {
+  const button = byId(id);
   button.addEventListener("click", () => {
     if (!adder.hidden) return dismiss();
     opener = button;
-    byId("confirm").hidden = true;
-    byId("forget").setAttribute("aria-expanded", "false");
-    button.parentElement.closest(".line").after(adder);
+    confirm.hidden = true;
+    closeMore();
+    revealAddress(false);
+    addressStatus.textContent = "";
+    byId(toolbar).after(adder);
     adder.hidden = close.hidden = false;
     button.setAttribute("aria-expanded", "true");
     adder.querySelector("input").focus();
@@ -58,9 +136,9 @@ const formats = (data) => ({
 // The name the fleet switcher shows: its address cut to the first 6 and last 4 characters, as the stats page
 // shows a fleet to everyone, marked "private" for a private fleet, since an address's open and private fleets
 // share it; the handle's first 6 characters for a fleet recorded before addresses were.
-function label(resource, fleet) {
+function label(resource, fleet, format = f.listedAddress) {
   const a = resource.address;
-  const name = a ? f.listedAddress(a) : fleet.slice(0, 6);
+  const name = a ? format(a) : fleet.slice(0, 6);
   return resource.private ? `${name} · private` : name;
 }
 
@@ -68,22 +146,36 @@ function label(resource, fleet) {
 function head(resource, fleet) {
   const saved = store.saved(fleet);
   const list = store.fleets();
-  byId("fleets").hidden = list.length < (saved ? 2 : 1);
+  const switchable = list.length >= (saved ? 2 : 1);
+  const address = resource.address;
+  bind(byId("fleet-head"), {
+    saved, switchable, address, addressAndSaved: address && saved, hasActions: address || saved,
+    singleAddress: !switchable && address ? label(resource, fleet, f.shortAddress) : null,
+  });
+  addressButton.setAttribute("aria-label", `Full address for ${label(resource, fleet, f.shortAddress)}`);
   const select = byId("fleets").querySelector("select");
   select.replaceChildren();
   if (!saved) select.add(new Option(label(resource, fleet), fleet));
   for (const entry of list) select.add(new Option(entry.label || entry.handle.slice(0, 6), entry.handle));
+  const options = Array.from(select.options);
+  const labels = options.map((option) => option.text);
+  options.forEach((option, i) => {
+    const duplicates = options.filter((_, j) => labels[i] === labels[j]);
+    const suffix = duplicates.length > 1 ? " · " + option.value.slice(-4) : "";
+    const name = option.value === fleet
+      ? label(resource, fleet, compactFleetLabel.matches ? f.listedAddress : f.shortAddress)
+      : labels[i];
+    const tail = duplicates.filter((other) => other.value.slice(-4) === option.value.slice(-4));
+    option.text = name + (tail.length > 1 ? " · " + option.value : suffix);
+  });
   select.value = fleet;
   select.onchange = () => location.assign("/fleet.html#" + select.value);
-  bind(byId("fleet-title"), { saved });
-  bind(byId("fleet-head"), { ...resource, saved });
-  byId("address").setAttribute("aria-expanded", "false");
-  byId("address").setAttribute("aria-label", "Show full address " + f.shortAddress(resource.address || ""));
   myFleet();
 }
 
 async function open(fleet) {
   const resource = await api.get(`/fleets/${fleet}`);
+  addressCode.textContent = resource.address || "";
   // A saved fleet gets its label, in its place in the list; one opened from a link is shown, not saved.
   store.labelFleet(fleet, label(resource, fleet));
 
@@ -137,11 +229,14 @@ async function open(fleet) {
   // Back from a worker page can show this page from the browser's cache, without running this script again.
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) {
+      closeMore();
+      revealAddress(false);
       head(resource, fleet);
       draw(latest);
     }
   });
   head(resource, fleet);
+  compactFleetLabel.addEventListener("change", () => head(resource, fleet));
   bind(document.getElementById("open-fleet"), resource);
   draw(resource);
   state(page, "ready");
@@ -150,35 +245,24 @@ async function open(fleet) {
     drawDetails();
   }).catch(() => {});
 
-  byId("address").onclick = (event) => {
-    const button = event.currentTarget;
-    const expand = button.getAttribute("aria-expanded") !== "true";
-    button.setAttribute("aria-expanded", String(expand));
-    button.setAttribute("aria-label", expand ? "Shorten address " + resource.address
-      : "Show full address " + f.shortAddress(resource.address));
-    button.querySelector("code").textContent = expand ? resource.address : f.shortAddress(resource.address);
-  };
-
   let undo;
-  const confirm = byId("confirm");
-  const forget = byId("forget");
   function update() {
     confirm.hidden = true;
-    forget.setAttribute("aria-expanded", "false");
     byId("removed").hidden = !undo;
     head(resource, fleet);
     draw(latest);
-    (undo ? byId("undo") : forget).focus();
+    (undo ? byId("undo") : moreButton).focus();
   }
   byId("save").onclick = () => {
     store.addFleet(fleet, label(resource, fleet));
     undo = null;
     update();
   };
-  forget.onclick = () => {
-    dismiss();
+  byId("forget").onclick = () => {
+    closeMore();
+    dismiss(false);
+    revealAddress(false);
     confirm.hidden = false;
-    forget.setAttribute("aria-expanded", "true");
     byId("cancel").focus();
   };
   byId("cancel").onclick = update;

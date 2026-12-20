@@ -8,6 +8,7 @@ import * as f from "../format.js";
 import { attachLookup } from "../lookup.js";
 
 const page = document.querySelector("main");
+document.querySelector('header nav a[href="/"]')?.setAttribute("aria-current", "page");
 
 // Which of a pool's payout rules index.html shows: its finder's whole reward, its miners' by work, or both,
 // with a finder part each device picks, or one part for all.
