@@ -64,7 +64,8 @@ more.addEventListener("keydown", (event) => {
   moreButton.focus();
 });
 more.addEventListener("focusout", (event) => {
-  if (!more.contains(event.relatedTarget)) closeMore();
+  // A tap can blur the trigger without focusing the tapped button. Let its click run.
+  if (event.relatedTarget && !more.contains(event.relatedTarget)) closeMore();
 });
 document.addEventListener("click", (event) => {
   if (!more.contains(event.target)) closeMore();
