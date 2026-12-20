@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* fix: group names with status on the fleet and worker cards. The worker card shows uptime or last
+  seen with its share readings, in two columns on phones.
+
 ## [0.3.4] 2026-12-20
 
 * fix: the blocks page shows its note on the table's columns only when there are blocks.

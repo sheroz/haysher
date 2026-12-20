@@ -1037,8 +1037,8 @@ of its wording is required. It keeps these rules, and any other app must too:
   theme stay in the client. A fleet opened from a link is saved only when asked. The server never names
   "your" fleet.
 * Times: send Unix seconds, show them in the viewer's time zone.
-* Status labels: `confirmed_immature` reads "confirmed, immature"; `offline` reads "offline, last seen …"
-  from `last_seen_at`.
+* Status labels render `confirmed_immature` as "confirmed, immature". Fleet rows show "offline, last seen …"
+  from `last_seen_at`. The worker card shows "offline" in its header and puts Last seen with the readings.
 * Copy buttons for Stratum URLs, their host and ports, and the authority key, and the username advice the
   overview gives: that a device's default worker name such as `bitaxe` is the first name anyone would guess.
 * The risk disclaimer every portal page carries in its footer.

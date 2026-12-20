@@ -41,8 +41,9 @@ GitHub Pages, an S3 bucket, or anything else.
   With two or more fleets, `/fleet.html` lists the saved fleets every 30 seconds. It opens
   a single saved fleet directly and shows the lookup with none. **Add a fleet** opens the
   same lookup as on the overview.
-* `/worker.html#<handle>`: one device, live, with its chart and blocks, and a
-  link back to its fleet where this browser saved that fleet. While it is
+* `/worker.html#<handle>`: one device, live, with a card that groups its name, status and badges.
+  The readings include uptime while connected and last seen while offline. It has a chart, blocks,
+  and a link back to its fleet where this browser saved that fleet. While it is
   offline, "Forget" hides it from its fleet page in this browser until it
   connects again, and follows "My fleet" where this browser saved one.
 * `/stats.html`: the round, with the group's totals when the pool is in a

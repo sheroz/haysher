@@ -249,9 +249,20 @@ td:has(> .filling:not([hidden])) { color: var(--muted); }
 #forget, #address { color: var(--muted); }
 #address { text-align: left; text-decoration: underline dotted; text-underline-offset: 0.25rem; }
 #fleets select { font: 0.875rem ui-monospace, monospace; max-width: 100%; border: 0; background: var(--bg); }
-#worker-head .tag { margin-bottom: 0.25rem; }
+.worker-nav, .worker-identity, .worker-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 10px;
+}
+.worker-nav .crumb { margin: 0; }
+.worker-nav button { margin-inline-start: auto; color: var(--muted); }
+.worker-badges { gap: 0.25rem; color: var(--fg); }
 .monitor .health { margin-bottom: 1rem; color: var(--muted); font-size: 0.875rem; }
-.monitor .health h2 { color: var(--fg); }
+.monitor .health :is(h1, h2) { color: var(--fg); }
+.monitor .health h1 { margin: 0; font-size: 1.125rem; line-height: 1.5; letter-spacing: -0.02em; }
+.monitor #live article .health { justify-content: flex-start; column-gap: 10px; }
+.monitor .health .signal { white-space: nowrap; }
 .signal::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 0.5rem; }
 .readings { display: flex; flex-wrap: wrap; gap: 0.875rem 1rem; align-items: baseline; }
 .readings > div { display: block; flex: 1 0 14%; min-width: 0; }
@@ -263,6 +274,7 @@ td:has(> .filling:not([hidden])) { color: var(--muted); }
 .readings :is(.fresh, .count) { order: 2; flex: 0 1 auto; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.5rem; }
 .readings::before { content: ""; order: 1; flex-basis: 100%; border-top: 1px solid var(--border); }
 .readings :is(.fresh, .count) dd { font-size: 0.9375rem; font-weight: 550; letter-spacing: 0; }
+.readings .connection-time { margin-inline-start: auto; }
 .monitor .single, .monitor .window { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 0.75rem; }
 .monitor .single { gap: 0.25rem 0.6rem; min-height: 44px; text-decoration: none; }
 .single:hover b { text-decoration: underline; }
@@ -339,11 +351,13 @@ td:has(> .filling:not([hidden])) { color: var(--muted); }
   header { padding-bottom: 0; }
   .monitor h1 { font-size: 1.375rem; }
   .monitor .actions { gap: 0.25rem 0.75rem; }
-  /* Two readings a row above the divider; below it, Last accepted, Accepted, and Refused in one row of three,
-     each label over its figure. */
+  /* Two readings per row above the divider. Below it, Fleet has one row of three and Worker has two rows. */
   .readings { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.875rem; }
   .readings > div { grid-column: span 3; }
   .readings :is(.fresh, .count) { grid-column: span 2; display: block; }
+  section#live .readings :is(.fresh, .count) { grid-column: span 3; }
+  .readings .connection-time { margin-inline-start: 0; }
+  section#live .readings .count:not(.connection-time) { order: 3; }
   .readings :is(.fresh, .count) dd { font-size: 1rem; }
   .readings .long { display: inline; }
   .readings abbr { display: none; }
