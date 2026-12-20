@@ -134,7 +134,8 @@ Paths here are in `web/`.
 * **Hooks:** six partials are there for an overlay to fill, each empty in `web/` but the intro:
   * `partials/intro.html`, the overview's first content, outside its data-bound parts, so it reads
     while the pool cannot be reached. It holds the page's one `h1`, the pool's name
-    in `web/`; an overlay's intro keeps one.
+    in `web/`. Give an overlay's introduction the same content width as the lookup
+    and keep a single heading.
   * `partials/connect.html`, right after the overview's lookup, likewise, such as a site's own card on
     how to connect.
   * `partials/about.html`, below the overview, likewise.

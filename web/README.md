@@ -37,7 +37,8 @@ GitHub Pages, an S3 bucket, or anything else.
   pool, live over Server-Sent Events, a hash-rate chart, and the fleet's
   blocks. A lookup saves a new fleet first and leaves a saved one in place; the
   page offers an address switcher and **All fleets**. A shared link stays unsaved until
-  **Save to my fleets**. Removal from this browser has a confirmation and an undo action.
+  **Save to my fleets**. **More fleet actions** shows or copies the full address and offers removal
+  from this browser, with a confirmation and an undo action.
   With two or more fleets, `/fleet.html` lists the saved fleets every 30 seconds. It opens
   a single saved fleet directly and shows the lookup with none. **Add a fleet** opens the
   same lookup as on the overview.
@@ -80,9 +81,9 @@ work. After two health checks in a row go unanswered, it says instead that the
 pool's status is unknown, with the time of the last check that answered.
 
 The overview's introduction, which holds its one `h1`, comes first, readable
-while the API is loading or unavailable. The
-lookup gives the username a full-width row, with the optional fleet password
-and button below; narrow screens stack those controls.
+while the API is loading or unavailable. The introduction aligns with the page
+content. The lookup fields and button share a row from 800 CSS pixels and
+stack on narrow screens.
 
 ## Layout
 

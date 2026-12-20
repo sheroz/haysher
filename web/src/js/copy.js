@@ -10,7 +10,7 @@ function said(button, word) {
   setTimeout(() => (button.textContent = label), 2000);
 }
 
-function select(button, code) {
+function select(code) {
   const range = document.createRange();
   range.selectNodeContents(code);
   const selection = window.getSelection();
@@ -22,16 +22,26 @@ function select(button, code) {
   } catch (e) {
     copied = false;
   }
-  said(button, copied ? "Copied" : "Selected");
+  return copied ? "Copied" : "Selected";
+}
+
+// A caller may reveal the full value before selecting it on browsers without clipboard access.
+export async function copyCode(code, reveal = () => {}) {
+  if (window.isSecureContext && navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      return "Copied";
+    } catch (e) {
+      // Fall back to selecting the value.
+    }
+  }
+  reveal();
+  return select(code);
 }
 
 document.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-copy]");
   const code = button && button.closest(".copy")?.querySelector("code");
   if (!code) return;
-  if (window.isSecureContext && navigator.clipboard) {
-    navigator.clipboard.writeText(code.textContent).then(() => said(button, "Copied"), () => select(button, code));
-  } else {
-    select(button, code);
-  }
+  copyCode(code).then((result) => said(button, result));
 });

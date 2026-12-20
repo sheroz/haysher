@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.3.5] 2026-12-21
+
+* fix: show the current fleet once, move address and removal actions into a disclosure,
+  and align heading sizes and the Home lookup across the portal.
 * fix: align the worker card's footer with its four readings on desktop, with uptime beside
   the last accepted share.
 * fix: show the worker's miner and protocol alongside its name and use the pool name on its

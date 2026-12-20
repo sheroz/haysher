@@ -208,8 +208,9 @@ Every device mining to one address, in every pool, live:
   shows a total for the selected range.
 
 When only one worker is listed, follow its link below the readings. For multiple saved fleets,
-use **All fleets** or the address selector. **Remove from my fleets** affects only this browser.
-You can undo the removal until you leave the page. A shared link stays unsaved until you save it.
+use **All fleets** or the address selector. Open **More fleet actions** to show or copy the full
+address or remove the fleet from this browser. You can undo the removal until you leave the page.
+A shared link stays unsaved until you save it.
 
 ### The Worker Page
 
