@@ -251,6 +251,9 @@ these rules, and an app built on it, or on the API alone, should too:
 * The worker page shows a device's name only if this browser saved it from the fleet page, and links
   back to its fleet, by the fleet's shortened address, only if this browser saved that fleet. Opened
   anywhere else, it shows no address and no fleet.
+* Refusal bars count shares per displayed chart interval, separately from hashrate. Combining
+  intervals sums their counts, including at the edges. Hover, tap or use the arrow keys to inspect
+  an interval. The total below the chart covers the selected range.
 * The fleets a lookup saved for "My fleet", each by its handle and its shortened address, device names
   and fleets, forgotten devices, the chart range, the stats page's tab, and the theme stay in the browser's
   `localStorage`. A fleet opened from a link is saved only when asked. The pool never names "your" fleet.

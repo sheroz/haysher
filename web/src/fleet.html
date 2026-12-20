@@ -102,9 +102,9 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
               <rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2m16-6h2m-2 6h2M9 9h6v6H9z"/>
             </svg>
-            <span>Worker <b data-bind="single.name" data-empty="(no name)"></b></span>
-            <span class="muted" data-bind="single.meta"></span>
-            <span data-if="single.shared" data-bind="single.shared"></span>
+            <span class="worker-link-text">Worker <b data-bind="single.name" data-empty="(no name)"></b><span class="muted" data-bind="single.suffix"></span>
+              <span class="shared muted" data-if="single.shared" data-bind="single.shared"></span>
+            </span>
             <span aria-hidden="true">›</span>
           </a>
         </article>

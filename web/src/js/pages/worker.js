@@ -8,7 +8,7 @@ import { bind, state } from "../bind.js";
 import { attachBlocks } from "../blocks.js";
 import { attachChart } from "../chart.js";
 import { handle, reloadOnHandleChange } from "../common.js";
-import { readings, details, stale } from "../monitor.js";
+import { readings, details, deviceSuffix, stale } from "../monitor.js";
 import * as f from "../format.js";
 import * as store from "../store.js";
 
@@ -28,7 +28,7 @@ async function open(worker) {
   const setup = pool && pool.pools.find((p) => p.id === resource.pool);
   const title = store.get(store.NAME + worker) || "Worker";
   const fleet = store.fleetOf(worker);
-  bind(document.getElementById("worker-head"), { ...resource, setup, title, fleet }, formats);
+  bind(document.getElementById("worker-head"), { ...resource, setup, title, fleet, suffix: deviceSuffix(resource) }, formats);
 
   // "Forget", shown while the device is offline: hides it from its fleet page in this browser until it
   // connects again, and follows the header's "My fleet" where this browser saved one. Pressed once more, it
@@ -63,13 +63,10 @@ async function open(worker) {
     const formatTime = offline ? f.ago : f.elapsed;
     bind(live, {
       ...worker,
-      title,
-      transports: resource.transports,
-      miner: resource.miner,
       connectionTime: { label: offline ? "Last seen" : "Uptime", value: timestamp ? formatTime(timestamp) : null },
     }, formats);
     bind(document.getElementById("connection"), values);
-    details([worker], values.chain);
+    details([worker], values.chain, pool);
     showForget();
   };
   draw(resource.live);

@@ -378,14 +378,15 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool_factory
     page.locator("#live tbody[data-each=devices] a", has_text="kitchen").click()
     ready(page)
     crumb = page.locator("#worker-head .crumb")
-    expect(crumb).to_have_text(f"{listed(address)} › kitchen")
+    expect(crumb).to_have_text(f"{listed(address)} ›")
+    expect(page.locator("#worker-head h1")).to_have_text("kitchen")
     expect(crumb.locator("a")).to_have_attribute("href", f"/fleet.html#{fleet}")
     worker = "/worker.html#" + urlparse(page.url).fragment
     # The same link, in a browser that has not saved the fleet, names no fleet.
     elsewhere = session(pool)
     other = elsewhere.open(worker)
     ready(other)
-    expect(other.locator("#live h1")).to_have_text("Worker")
+    expect(other.locator("#worker-head h1")).to_have_text("Worker")
     expect(other.locator("#worker-head .crumb")).to_be_hidden()
     elsewhere.check()
     # The one fleet an earlier version saved opens as the first saved fleet.
@@ -495,9 +496,10 @@ def test_worker_card_groups_identity_and_times_across_live_updates(pool, regtest
     page = browsing.open(f"/worker.html#{handle}")
     ready(page)
     card = page.locator("#live")
-    heading = card.get_by_role("heading", name="garage")
+    heading = card.get_by_role("heading", name="Solo")
     signal = card.locator(".signal")
-    badges = card.locator(".tag:visible")
+    identity = page.locator(".worker-name")
+    expect(identity).to_have_text("garage · bitaxe · V1 · V2-native")
     footer = card.locator(".readings :is(.fresh, .count):visible")
     time = card.locator(".connection-time")
     forget = page.locator("#forget-worker")
@@ -508,12 +510,12 @@ def test_worker_card_groups_identity_and_times_across_live_updates(pool, regtest
     expect(time.locator("dd")).to_have_text("20 min")
     expect(forget).to_be_hidden()
 
-    for width in (320, 378, 379, 390, 690, 691, 1600):
+    for width in (320, 378, 379, 390, 690, 691, 795, 930, 931, 1600):
         page.set_viewport_size({"width": width, "height": 900})
         title_box, signal_box = heading.bounding_box(), signal.bounding_box()
         assert signal_box["x"] - (title_box["x"] + title_box["width"]) == pytest.approx(10, abs=1)
         expect(footer).to_have_count(4)
-        fresh, accepted, refused, timing = [item.bounding_box() for item in footer.all()]
+        fresh, timing, accepted, refused = [item.bounding_box() for item in footer.all()]
         if width <= 690:
             assert fresh["y"] == pytest.approx(timing["y"], abs=1)
             assert accepted["y"] == pytest.approx(refused["y"], abs=1)
@@ -521,9 +523,18 @@ def test_worker_card_groups_identity_and_times_across_live_updates(pool, regtest
             assert fresh["x"] == pytest.approx(accepted["x"], abs=1)
             assert timing["x"] == pytest.approx(refused["x"], abs=1)
         else:
-            readings_box = card.locator(".readings").bounding_box()
-            assert timing["x"] + timing["width"] == pytest.approx(readings_box["x"] + readings_box["width"], abs=1)
-            assert timing["y"] == pytest.approx(refused["y"], abs=1)
+            metrics = card.locator(".readings > div:visible:not(.fresh, .count)")
+            expect(metrics).to_have_count(4)
+            for metric, cell in zip(metrics.all(), (fresh, timing, accepted, refused), strict=True):
+                assert metric.bounding_box()["x"] == pytest.approx(cell["x"], abs=1)
+                assert cell["y"] == pytest.approx(fresh["y"], abs=1)
+            timing_label = time.locator("dt").bounding_box()
+            timing_value = time.locator("dd").bounding_box()
+            if width <= 930:
+                assert timing_value["y"] > timing_label["y"] + timing_label["height"] - 1
+            else:
+                assert timing_value["x"] > timing_label["x"] + timing_label["width"]
+                assert timing_value["y"] < timing_label["y"] + timing_label["height"]
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size(PHONE)
 
@@ -539,7 +550,7 @@ def test_worker_card_groups_identity_and_times_across_live_updates(pool, regtest
     expect(time.locator("dd")).to_have_text("8 min ago")
     expect(card.locator(".fresh dd")).to_have_text("9 min ago", use_inner_text=True)
     expect(forget).to_be_visible()
-    expect(badges).to_have_text(["Solo", "V1, V2-native", "bitaxe"])
+    expect(identity).to_have_text("garage · bitaxe · V1 · V2-native")
     expect(heading).to_be_visible()
     expect(details).to_have_attribute("open", "")
     expect(details.locator("summary")).to_be_focused()
@@ -611,6 +622,68 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool_fa
     text = page.locator("body").inner_text()
     assert address.lower() not in text.lower() and short(address) not in text, "no address"
     assert "kitchen" not in text, "no name this browser did not save from the fleet page"
+    browsing.check()
+
+
+def test_refusal_intervals_keep_their_counts_across_ranges_and_widths(pool, regtest_cluster, session):
+    address = regtest_cluster.miner_address(0)
+    miner = Sv1Miner(pool.solo_v1_port, f"{address}.garage")
+    fleet = lookup(pool, f"{address}.garage")
+    # End with distinct first and last intervals. At phone width the chart combines buckets.
+    period, count = 3600, 716
+    start = 1_800_003_600
+    counts = {0: 1, 1: 1, 40: 5, count - 2: 4, count - 1: 6}
+    data = {
+        "pool": "solo", "name": "Solo", "since": start, "until": start + count * period, "period": period,
+        "start": [start + i * period for i in range(count)],
+        "hash_rate": [1e12] * count, "rejected": [counts.get(i, 0) for i in range(count)],
+    }
+    second = {**data, "pool": "hybrid", "name": "Hybrid", "rejected": [0] * count}
+    # Split the first interval across both pools.
+    second["rejected"][0] = 1
+    zero = {**data, "until": start + period, "start": [start], "hash_rate": [1e12], "rejected": [0]}
+    browsing = session(pool)
+    browsing.context.route(
+        f"**/api/v1/fleets/{fleet}/series?*",
+        lambda route: route.fulfill(json={"pools": [data, second] if route.request.url.endswith("30d") else [zero]}),
+    )
+    page = browsing.open(f"/fleet.html#{fleet}")
+    ready(page)
+    plot = page.locator("#chart .plot")
+    total = page.locator("#chart .refusals")
+    output = page.locator("#chart output")
+    page.locator('#chart [data-range="30d"]').click()
+    expect(total).to_have_text("18 refused in 30 d · All pools")
+    expect(plot).to_be_visible()
+    for width in (320, 1280):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.mouse.move(1, 1)
+        plot.scroll_into_view_if_needed()
+        plot.press("Home")
+        expect(output).to_contain_text("Hybrid 60 h average")
+        # Walk the same cursor a reader uses, including its first and last intervals.
+        assert plot.evaluate("""(el) => {
+          const output = el.closest("section").querySelector("output");
+          let sum = 0, previous;
+          while (output.textContent !== previous) {
+            previous = output.textContent;
+            sum += Number(output.textContent.match(/Refused (\\d+)$/)[1]);
+            el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+          }
+          return sum;
+        }""") == 18
+        expect(total).to_have_text("18 refused in 30 d · All pools")
+        if width == 1280:
+            plot.press("End")
+            edge = output.inner_text()
+            bounds = plot.locator(".u-over").bounding_box()
+            page.mouse.move(bounds["x"] + bounds["width"] - 1, bounds["y"] + bounds["height"] + 15)
+            expect(output).to_have_text(edge)
+    page.locator('#chart [data-range="1h"]').click()
+    expect(total).to_have_text("0 refused in 1 h")
+    plot.press("End")
+    expect(output).to_contain_text("Refused 0")
+    miner.client.close()
     browsing.check()
 
 

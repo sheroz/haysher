@@ -2,6 +2,10 @@
 import { bind } from "./bind.js";
 import * as f from "./format.js";
 
+export function deviceSuffix({ miner, transports }) {
+  return [miner, ...transports].filter(Boolean).map((part) => " · " + part).join("");
+}
+
 export function readings(values, workers = [values]) {
   const connected = workers.filter((worker) => worker.connections > 0);
   const latest = workers.find((worker) => worker.handle === values.last_share_worker);
@@ -18,9 +22,13 @@ export function readings(values, workers = [values]) {
   };
 }
 
-export function details(pools, chain) {
+export function details(pools, chain, setup) {
   const multiple = pools.length > 1;
-  bind(document.getElementById("odds"), { eligible: pools.filter((p) => p.solo), multiple, chain });
+  const eligible = pools.filter((p) => p.solo).map((p) => ({
+    ...p,
+    finderPayout: p.solo.finder_payout && setup?.pools.find((pool) => pool.id === p.pool)?.kind === "hybrid",
+  }));
+  bind(document.getElementById("odds"), { eligible, multiple, chain });
 }
 
 export function stale(interrupted) {
