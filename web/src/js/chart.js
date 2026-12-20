@@ -1,11 +1,12 @@
 // The hash-rate chart: drawn by uPlot from a series resource (API reference section 2.7) over the range its
-// tabs pick, with refused shares on an axis of their own, and fetched again just after each bucket ends,
+// tabs pick, with refused shares in a separate row, and fetched again just after each bucket ends,
 // since the series only changes then.
 
 import * as api from "./api.js";
 import * as store from "./store.js";
 
 const HEIGHT = 200;
+const REFUSED_GAP = 34;
 const PREFIXES = ["", "k", "M", "G", "T", "P", "E", "Z"];
 
 function si(value) {
@@ -92,6 +93,37 @@ function averages(data, since, until) {
   });
 }
 
+function drawRefusals(u, counts, colour) {
+  const { ctx, bbox } = u;
+  const px = uPlot.pxRatio;
+  const top = bbox.top + bbox.height + 6 * px;
+  const bottom = top + 22 * px;
+  const right = bbox.left + bbox.width;
+  const scale = Math.max(3, ...counts);
+  // Buckets are regularly spaced except at the first and last partial intervals.
+  const x = u.data[0].map((at) => u.valToPos(at, "x", true));
+  ctx.save();
+  ctx.fillStyle = colour("--muted");
+  ctx.font = `${12 * px}px system-ui, sans-serif`;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Refused", bbox.left - 8 * px, (top + bottom) / 2);
+  ctx.fillStyle = colour("--border");
+  ctx.globalAlpha = 0.47;
+  ctx.fillRect(bbox.left, top, bbox.width, bottom - top);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colour("--warn");
+  counts.forEach((count, i) => {
+    if (!count) return;
+    const space = Math.min(x[i] - (x[i - 1] ?? -Infinity), (x[i + 1] ?? Infinity) - x[i]);
+    const width = Math.max(1, Math.min(4 * px, space * 0.65));
+    const left = Math.max(bbox.left, Math.min(right - width, x[i] - width / 2));
+    const height = Math.max(2, count / scale * 18) * px;
+    ctx.fillRect(left, bottom - 2 * px - height, width, height);
+  });
+  ctx.restore();
+}
+
 // Draws the series at `path`, such as "/fleets/<handle>/series", in `card`, which holds its markup: buttons
 // marked data-range="1h" and so on, aria-pressed="true" on the default, a .plot for uPlot, and a .empty note
 // for a series with no history yet.
@@ -107,6 +139,9 @@ export function attachChart(card, path) {
   let timer = null;
   let last = null;
   let generation = 0;
+  let counts = [];
+  let until;
+  let showRefusals = false;
   const error = card.querySelector(".error");
   const total = card.querySelector(".refusals");
   const output = card.querySelector("output");
@@ -129,10 +164,20 @@ export function attachChart(card, path) {
     const i = plot.cursor.idx ?? end;
     inspect(event.key === "Home" ? 0 : event.key === "End" ? end : i + (event.key === "ArrowLeft" ? -1 : 1));
   });
-  plotted.addEventListener("pointerdown", (event) => {
-    if (!plot || event.pointerType !== "touch") return;
-    const left = event.clientX - plot.over.getBoundingClientRect().left;
-    if (left >= 0 && left <= plot.over.clientWidth) inspect(plot.posToIdx(left));
+  function inspectPointer(event) {
+    if (!plot) return;
+    const bounds = plot.over.getBoundingClientRect();
+    const inStrip = showRefusals && event.clientY > bounds.bottom && event.clientY <= bounds.bottom + REFUSED_GAP;
+    const inPlot = event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+    const left = event.clientX - bounds.left;
+    if (left >= 0 && left <= bounds.width && (inStrip || (inPlot && event.type === "pointerdown"))) {
+      inspect(plot.posToIdx(left));
+    }
+  }
+  plotted.addEventListener("pointerdown", inspectPointer);
+  plotted.addEventListener("pointermove", inspectPointer);
+  plotted.addEventListener("pointerleave", (event) => {
+    if (plot && event.pointerType !== "touch") plot.setCursor({ left: -10, top: -10 });
   });
 
   const press = () => tabs.forEach((tab) => tab.setAttribute("aria-pressed", String(tab.dataset.range === range)));
@@ -153,19 +198,25 @@ export function attachChart(card, path) {
     if (typeof uPlot === "undefined") return;
     const sets = lines(json);
     const refused = sets.reduce((sum, [, s]) => s.rejected.reduce((n, value) => n + value, sum), 0);
-    total.textContent = "Refused in " + range.replace(/([hd])$/, " $1") + " · " + refused.toLocaleString();
     empty.hidden = sets.some(([, s]) => s.start.length);
     if (!empty.hidden) {
       plot?.destroy();
       plot = null;
-      output.textContent = "";
+      output.textContent = total.textContent = "";
       return;
     }
+    const number = document.createElement("b");
+    number.textContent = refused.toLocaleString();
+    const label = range.replace(/([hd])$/, " $1") + (sets.length > 1 ? " · All pools" : "");
+    total.replaceChildren(number, " refused in " + label);
     const merged = merge(points(sets), sets[0][1].period, plotted.clientWidth - 65);
-    const { since, until } = sets[0][1];
-    const data = [...merged.slice(0, -1), ...averages(merged, since, until), merged.at(-1).map((n) => n || null)];
+    until = sets[0][1].until;
+    const data = [...merged.slice(0, -1), ...averages(merged, sets[0][1].since, until)];
+    counts = merged.at(-1);
+    showRefusals = refused > 0;
+    const gap = showRefusals ? REFUSED_GAP : 0;
     output.textContent = "";
-    const key = JSON.stringify([data[0].length === 1, ...sets.map(([label]) => label)]);
+    const key = JSON.stringify([data[0].length === 1, showRefusals, ...sets.map(([label]) => label)]);
     if (plot && key === shape) {
       plot.setData(data);
       return;
@@ -191,42 +242,38 @@ export function attachChart(card, path) {
     plot = new uPlot(
       {
         width: plotted.clientWidth,
-        height: HEIGHT,
+        height: HEIGHT + gap,
         legend: { live: false },
         cursor: { y: false, drag: { x: false, y: false } },
         hooks: {
+          draw: showRefusals ? [(u) => drawRefusals(u, counts, colour)] : [],
           setCursor: [(u) => {
             const i = u.cursor.idx;
             if (i == null) {
               output.textContent = "";
               return;
             }
-            const labels = u.series.slice(1, -1).map((series, j) => series.label + " " + si(u.data[j + 1][i]) + "H/s");
-            const at = new Date(u.data[0][i] * 1000).toLocaleString();
-            output.textContent = [at, ...labels, "Refused " + (u.data.at(-1)[i] || 0)].join(" · ");
+            const labels = u.series.slice(1).map((series, j) => series.label + " " + si(u.data[j + 1][i]) + "H/s");
+            const local = (at) => new Date(at * 1000).toLocaleString();
+            const interval = local(u.data[0][i]) + " – " + local(u.data[0][i + 1] ?? until);
+            output.textContent = [interval, ...labels, "Refused " + counts[i].toLocaleString()].join(" · ");
           }],
         },
         // Both axes start at zero, so a steady rate reads as steady rather than its noise filling the height.
         scales: {
           y: { range: (u, min, max) => uPlot.rangeNum(0, max > 0 ? max : 1, 0.1, true) },
-          refused: { range: (u, min, max) => [0, Math.max(1, max)] },
         },
         series: [
           {},
           ...sets.map(([label], i) => line(label, i, false)),
           ...sets.map(([label], i) => line(label, i, true)),
-          {
-            label: "Refused",
-            scale: "refused",
-            stroke: colour("--warn"),
-            width: 0,
-            points: { show: true, size: 6, fill: colour("--warn") },
-          },
         ],
         axes: [
-          { ...axis, space: (u) => u.width < 500 ? 90 : 75, grid: { show: false } },
+          {
+            ...axis, gap: 5 + gap, size: 50 + gap, space: (u) => u.width < 500 ? 90 : 75,
+            grid: { show: false }, ticks: { ...axis.ticks, show: !showRefusals },
+          },
           { ...axis, values: (u, splits) => splits.map((v) => si(v) + "H/s"), size: 65 },
-          { scale: "refused", show: false },
         ],
       },
       data,
@@ -262,7 +309,7 @@ export function attachChart(card, path) {
 
   window.addEventListener("resize", () => {
     if (plot && last) {
-      plot.setSize({ width: plotted.clientWidth, height: HEIGHT });
+      plot.setSize({ width: plotted.clientWidth, height: HEIGHT + (showRefusals ? REFUSED_GAP : 0) });
       draw(last);
     }
   });

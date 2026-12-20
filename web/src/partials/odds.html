@@ -11,7 +11,7 @@
         </tbody>
       </table>
       <table>
-        <caption><span data-if="solo.finder_payout">Odds of a finder's payout</span><span data-if="!solo.finder_payout">Odds of finding a block</span></caption>
+        <caption><span data-if="finderPayout">Odds of a finder's payout</span><span data-if="!finderPayout">Odds of finding a block</span></caption>
         <tbody>
           <tr><th scope="row">Per day</th><td data-bind="solo.odds.day" data-format="chance"></td></tr>
           <tr><th scope="row">Per month</th><td data-bind="solo.odds.month" data-format="chance"></td></tr>

@@ -11,7 +11,7 @@ import { attachBlocks } from "../blocks.js";
 import { attachChart } from "../chart.js";
 import { handle, myFleet, reloadOnHandleChange } from "../common.js";
 import * as f from "../format.js";
-import { readings, details, stale } from "../monitor.js";
+import { readings, details, deviceSuffix, stale } from "../monitor.js";
 import { attachLookup } from "../lookup.js";
 import * as store from "../store.js";
 
@@ -92,6 +92,8 @@ async function open(fleet) {
   // several connections share says so.
   const live = document.getElementById("live");
   let latest = resource;
+  let setup;
+  const drawDetails = () => details(latest.pools.map((p) => readings(p)), latest.chain, setup);
   const draw = (data) => {
     latest = data;
     const saved = store.saved(fleet);
@@ -113,13 +115,15 @@ async function open(fleet) {
       ...readings(p, data.devices.filter((d) => d.pool === p.pool)),
       health: p.online === p.total ? "online" : p.online ? "idle" : "offline",
     }));
-    const single = data.devices.length === 1 ? devices[0] : null;
+    const single = data.devices.length === 1 && devices.length
+      ? { ...devices[0], suffix: deviceSuffix(devices[0]) }
+      : null;
     bind(live, {
       ...data, pools, devices, listed: data.devices, forgotten, windows, single, long: devices.length > 3,
       hasDay: pools.some((p) => p.hasDay),
       hasLast: pools.some((p) => p.hasLast),
     }, names);
-    details(pools, data.chain);
+    drawDetails();
     for (const device of data.devices) {
       if (device.name) store.set(store.NAME + device.handle, device.name);
       if (saved && !store.get(store.FLEET_OF + device.handle)) store.set(store.FLEET_OF + device.handle, fleet);
@@ -141,6 +145,10 @@ async function open(fleet) {
   bind(document.getElementById("open-fleet"), resource);
   draw(resource);
   state(page, "ready");
+  api.poolOnce().then((pool) => {
+    setup = pool;
+    drawDetails();
+  }).catch(() => {});
 
   byId("address").onclick = (event) => {
     const button = event.currentTarget;

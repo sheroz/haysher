@@ -203,7 +203,9 @@ Every device mining to one address, in every pool, live:
   that several devices share, by mining with one username, says how many. An
   offline device stays listed for the operator's `keep_offline_days`, 7 by default; "Forget" hides
   one in this browser.
-* A hash-rate chart over 1 hour, 24 hours, 7 days, or 30 days, and the fleet's blocks.
+* A hash-rate chart over 1 hour, 24 hours, 7 days, or 30 days, and the fleet's blocks. Amber
+  bars below the hashrate show refused shares by interval, summed across pools. The chart
+  shows a total for the selected range.
 
 When only one worker is listed, follow its link below the readings. For multiple saved fleets,
 use **All fleets** or the address selector. **Remove from my fleets** affects only this browser.
@@ -213,13 +215,13 @@ You can undo the removal until you leave the page. A shared link stays unsaved u
 
 One device, live, linked from its fleet page and from every block it found:
 
-* Its pool, protocol, and miner type, but not its address: its link is public, since the blocks
-  page links every finder's.
+* Its miner type and protocols beside the worker name when this browser knows it, and the
+  pool name and status at the head of the readings card.
 * Its hashrate over 10 minutes, its last share's difficulty, its best share against the network
   difficulty, and its shares accepted and refused.
 * On a pool that can pay a finder, its odds of a block per day, month, and year, and the median and
-  average wait for one. Where the pool can also pay a pool output, as on a hybrid or personal pool,
-  these are the odds of a finder's payout.
+  average wait for one. Hybrid pools describe these as the odds of a finder's payout.
+  Personal pools show block-finding odds alongside the worker's separate finder terms.
 * On a pool that can pay a pool output, its share of the window, and about what a block found now
   would credit it.
 * On a pool with a personal range, the part its coinbase pays for a block found now, and the part it

@@ -41,7 +41,8 @@ GitHub Pages, an S3 bucket, or anything else.
   With two or more fleets, `/fleet.html` lists the saved fleets every 30 seconds. It opens
   a single saved fleet directly and shows the lookup with none. **Add a fleet** opens the
   same lookup as on the overview.
-* `/worker.html#<handle>`: one device, live, with a card that groups its name, status and badges.
+* `/worker.html#<handle>`: one device, live, with its name, miner type and protocols above a
+  readings card headed by its pool name and status.
   The readings include uptime while connected and last seen while offline. It has a chart, blocks,
   and a link back to its fleet where this browser saved that fleet. While it is
   offline, "Forget" hides it from its fleet page in this browser until it
@@ -122,8 +123,9 @@ hosting/           optional settings for Caddy, nginx, and Cloudflare
 
 Both monitoring pages share the readings, chart and odds partials. Their summaries distinguish
 the assigned target, the last accepted difficulty, the best completed-period share in 24 hours
-and the best recorded share. The chart counts all refusals in the selected range, including
-partial end buckets. Tap a point or focus the chart and use the arrow keys to inspect a reading.
+and the best recorded share. A row below the hashrate lines charts refusals by displayed interval.
+The range total includes partial end intervals and all plotted pools. Hover or tap the chart,
+or focus it and use the arrow keys, to inspect the rates and exact refusal count of an interval.
 A disconnected stream keeps the last figures with a warning until a new snapshot arrives.
 
 ## Pages as HTML

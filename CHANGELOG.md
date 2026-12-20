@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* fix: align the worker card's footer with its four readings on desktop, with uptime beside
+  the last accepted share.
+* fix: show the worker's miner and protocol alongside its name and use the pool name on its
+  readings card. Personal pools show block-finding odds separately from the worker's finder terms.
+* fix: chart refused shares as bars on their own row and show exact counts by interval.
 * fix: group names with status on the fleet and worker cards. The worker card shows uptime or last
   seen with its share readings, in two columns on phones.
 

@@ -40,7 +40,10 @@
   <div id="worker-head">
     <!-- Its fleet, by the label the fleet list show, only where this browser saved that fleet. -->
     <div class="worker-nav">
-      <p class="crumb" data-if="fleet"><a data-href="/fleet.html#{fleet.handle}" data-bind="fleet.label"></a> › <span data-bind="title"></span></p>
+      <div class="worker-context">
+        <span class="crumb" data-if="fleet"><a data-href="/fleet.html#{fleet.handle}" data-bind="fleet.label"></a> <span aria-hidden="true">›</span></span>
+        <div class="worker-name"><h1 data-bind="title"></h1><span class="muted" data-bind="suffix"></span></div>
+      </div>
       <!-- "Forget" hides an offline device from its fleet page in this browser. -->
       <button type="button" class="link" id="forget-worker" hidden>Forget</button>
     </div>
@@ -61,23 +64,16 @@
     <!-- On a pool where each worker chooses its finder part. -->
     <p data-if="setup.personal">
       Its finder part:
-      <span data-if="finder_sats"><span data-bind="finder_sats" data-format="btc"></span> BTC of a block found now</span><span data-if="!finder_sats">–</span>,
+      <span data-if="finder_sats"><span data-bind="finder_sats" data-format="btc"></span> BTC of a block found now</span><span data-if="!finder_sats">estimate unavailable</span>,
       <span data-if="part">from the <span data-bind="part" data-format="portion"></span> it asked for</span><span data-if="!part">the pool's default, since it asked for none</span>.
     </p>
   </div>
 
 <div id="stale" role="status" data-when="stale"><template><p class="outage">Live updates interrupted. Showing the last readings while reconnecting.</p></template></div>
   <section class="card" id="live">
-    <div class="line health">
-      <div class="worker-identity">
-        <h1 data-bind="title"></h1>
-        <span data-class="status" class="signal"><span data-bind="status"></span><span data-bind="connections" data-format="connections"></span></span>
-      </div>
-      <div class="worker-badges">
-        <span class="tag" data-bind="pool" data-format="pool"></span>
-        <span class="tag" data-if="transports" data-bind="transports"></span>
-        <span class="tag" data-if="miner" data-bind="miner"></span>
-      </div>
+    <div class="health">
+      <h2 data-bind="pool" data-format="pool"></h2>
+      <span data-class="status" class="signal"><span data-bind="status"></span><span data-bind="connections" data-format="connections"></span></span>
     </div>
 <!--#include readings.html -->
   </section>
