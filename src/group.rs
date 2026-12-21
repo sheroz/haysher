@@ -70,6 +70,7 @@ impl ops::Add for Figures {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BlockRow {
     pub height: u32,
+    pub found_at: Option<u64>,
     pub hash: String,
     pub pool: String,
     pub transport: Option<String>,

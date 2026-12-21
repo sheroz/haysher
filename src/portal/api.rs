@@ -27,7 +27,9 @@ use super::{
     balance::{self, BalanceResource},
     block,
     blocks::{self, Blocks, LIMIT},
-    fleet, host_of,
+    fleet,
+    group::BlockOrder,
+    host_of,
     lookup::Refusal,
     streams,
     worker::{self, Range, Unresolved},
@@ -306,13 +308,25 @@ async fn group(State(portal): State<Arc<Portal>>) -> Result<Response, ApiError> 
     }
 }
 
+#[derive(Deserialize)]
+struct GroupBlocksQuery {
+    limit: Option<String>,
+    order: Option<String>,
+}
+
 /// The group's blocks (API reference section 2.13): this instance's and each member's last read.
 async fn group_blocks(
     State(portal): State<Arc<Portal>>,
-    query: Result<Query<Limit>, QueryRejection>,
+    query: Result<Query<GroupBlocksQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
-    let limit = Limit::of(query)?;
-    match portal.group_blocks(limit).await? {
+    let Query(query) = query.map_err(|_| Limit::INVALID)?;
+    let limit = Limit::parse(query.limit)?;
+    let order = match query.order.as_deref() {
+        None => BlockOrder::Height,
+        Some("found_at") => BlockOrder::FoundAt,
+        Some(_) => return Err(ApiError::BadRequest("order must be found_at")),
+    };
+    match portal.group_blocks(limit, order).await? {
         Some(blocks) => Ok(json(Cache::Public, &blocks)),
         None => Err(ApiError::NotFound("no group is configured")),
     }
@@ -381,18 +395,21 @@ struct Limit {
 }
 
 impl Limit {
+    const INVALID: ApiError = ApiError::BadRequest("limit must be a whole number from 1 to 200");
+
     fn of(query: Result<Query<Limit>, QueryRejection>) -> Result<u32, ApiError> {
-        let refused = ApiError::BadRequest("limit must be a whole number from 1 to 200");
-        let Ok(Query(Limit { limit })) = query else {
-            return Err(refused);
-        };
+        let Query(Limit { limit }) = query.map_err(|_| Self::INVALID)?;
+        Self::parse(limit)
+    }
+
+    fn parse(limit: Option<String>) -> Result<u32, ApiError> {
         match limit {
             None => Ok(LIMIT),
             Some(text) => text
                 .parse()
                 .ok()
                 .filter(|limit| (1..=LIMIT).contains(limit))
-                .ok_or(refused),
+                .ok_or(Self::INVALID),
         }
     }
 }

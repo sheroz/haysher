@@ -254,7 +254,13 @@ these rules, and an app built on it, or on the API alone, should too:
   anywhere else, it shows no address and no fleet.
 * Refusal bars count shares per displayed chart interval, separately from hashrate. Combining
   intervals sums their counts, including at the edges. Hover, tap or use the arrow keys to inspect
-  an interval. The total below the chart covers the selected range.
+  an interval. The local axis names the viewer's time zone, and each interval endpoint includes its
+  offset at that instant. The total below the chart covers the selected range.
+* The Blocks, Fleet, and Worker tables put **Found (UTC)** next to Height and show the pool's find time
+  to the second, with local time in a tooltip. On the block page, **Your time** shows the local find
+  time and the **Header** gives its own timestamp in UTC. Best shares, round starts, and worker
+  connection dates show UTC to the minute. The Regions card keeps elapsed time and gives the UTC start
+  and block number in its tooltip when available.
 * The fleets a lookup saved for "My fleet", each by its handle and its shortened address, device names
   and fleets, forgotten devices, the chart range, the stats page's tab, and the theme stay in the browser's
   `localStorage`. A fleet opened from a link is saved only when asked. The pool never names "your" fleet.

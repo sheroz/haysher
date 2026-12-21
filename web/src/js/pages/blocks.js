@@ -4,7 +4,7 @@
 import { attachBlocks } from "../blocks.js";
 import "../common.js";
 
-attachBlocks(document.getElementById("blocks"), "/group/blocks", {
+attachBlocks(document.getElementById("blocks"), "/group/blocks?order=found_at", {
   fallback: "/blocks",
   also: [document.getElementById("blocks-intro")],
 });

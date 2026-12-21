@@ -176,7 +176,7 @@
       <table>
         <thead>
           <tr>
-            <th>Height</th><th>Hash</th><th>Finder</th><th>Miner</th>
+            <th>Height</th><th>Found (UTC)</th><th>Hash</th><th>Finder</th><th>Miner</th>
             <th>To finder, BTC</th><th>Finder hashrate</th><th>Hash difficulty</th><th>Network difficulty</th><th data-if="pool_paid" hidden>To pool, BTC</th>
             <th data-if="allocated" hidden>Allocated, BTC</th><th>Maturity</th><th>Status</th><th>Pool</th>
           </tr>
@@ -185,6 +185,7 @@
           <template>
             <tr>
               <td data-bind="height"></td>
+<!--#include found-time.html -->
               <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
               <td><a class="hash" data-if="finder" data-href="/worker.html#{finder}" data-bind="finder_label"></a><span data-if="!finder">–</span></td>
               <td data-bind="miner"></td>

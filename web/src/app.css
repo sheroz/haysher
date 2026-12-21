@@ -228,6 +228,12 @@ th:last-child, td:last-child { padding-right: 0; }
    stay on one line. The minimum keeps a wrapped cell from falling to a word a line. */
 td.wrap { white-space: normal; min-width: 7rem; }
 .scroll { overflow-x: auto; }
+#block td, #connection td { white-space: normal; }
+#block .hash { overflow-wrap: anywhere; }
+@media (max-width: 690px) {
+  td.found-time { white-space: normal; }
+  td.found-time time > span { white-space: nowrap; }
+}
 .hash { font-family: ui-monospace, monospace; font-size: 0.875rem; }
 td .hash { font-size: 0.75rem; }
 .tag {

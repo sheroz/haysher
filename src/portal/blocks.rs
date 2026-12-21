@@ -25,6 +25,7 @@ pub const LIMIT: u32 = 200;
 #[derive(Debug, Serialize)]
 pub struct Block {
     pub height: u32,
+    pub found_at: u64,
     pub hash: String,
     pub pool: PoolId,
     /// None on blocks recorded before it was noted.
@@ -79,6 +80,7 @@ impl Block {
             .map(shortened);
         Block {
             height: block.height,
+            found_at: block.found_at,
             hash: block.hash.to_string(),
             pool: block.pool.clone(),
             transport: block.transport.map(|t| t.as_str()),
@@ -151,6 +153,7 @@ mod tests {
         Listed {
             hash: BlockHash::from_byte_array([1; 32]),
             height: 10,
+            found_at: 1_798_761_598,
             pool: id("solo"),
             transport: None,
             handle: Some("aaaaaaaaaaaaaaaa".parse().unwrap()),

@@ -7,11 +7,15 @@
 //! 2.14), merge this instance's lists with each member's last read, each row naming its instance the same way.
 //! This instance's own lists are read through the same shapes as a member's, so the two merge alike.
 
-use std::collections::HashMap;
+use std::{cmp::Reverse, collections::HashMap};
 
 use serde::Serialize;
 
-use super::{Portal, blocks::hash_difficulty, pool::Overview};
+use super::{
+    Portal,
+    blocks::{LIMIT, hash_difficulty},
+    pool::Overview,
+};
 use crate::{
     config,
     group::{
@@ -159,6 +163,13 @@ pub struct GroupBlocks {
     pub blocks: Vec<GroupRow<BlockRow>>,
 }
 
+/// The order requested for the group's blocks.
+#[derive(Clone, Copy)]
+pub enum BlockOrder {
+    Height,
+    FoundAt,
+}
+
 /// The group's stats resource: `GET /api/v1/stats`'s shape, its lists merged.
 #[derive(Debug, Serialize)]
 pub struct GroupStats {
@@ -238,6 +249,21 @@ fn merged<T>(
     let mut rows: Vec<GroupRow<T>> = lists.into_iter().flatten().collect();
     rows.sort_by(|a, b| key(&b.row).total_cmp(&key(&a.row)));
     rows.truncate(max);
+    rows
+}
+
+/// During a rolling upgrade, a single unknown time keeps the entire list in height order.
+fn merged_blocks(
+    mut rows: Vec<GroupRow<BlockRow>>,
+    order: BlockOrder,
+    limit: u32,
+) -> Vec<GroupRow<BlockRow>> {
+    if matches!(order, BlockOrder::FoundAt) && rows.iter().all(|row| row.row.found_at.is_some()) {
+        rows.sort_by_key(|row| Reverse((row.row.found_at, row.row.height)));
+    } else {
+        rows.sort_by_key(|row| Reverse(row.row.height));
+    }
+    rows.truncate(limit as usize);
     rows
 }
 
@@ -421,48 +447,46 @@ impl Portal {
             .collect()
     }
 
-    /// The group's newest `limit` blocks: this instance's and each member's last read, newest first, ties in
-    /// instance order; None without `[group]`.
-    pub async fn group_blocks(&self, limit: u32) -> Result<Option<GroupBlocks>, StoreError> {
+    /// This instance's and each member's last blocks, ordered before limiting, with ties in instance order.
+    /// None without `[group]`.
+    pub async fn group_blocks(
+        &self,
+        limit: u32,
+        order: BlockOrder,
+    ) -> Result<Option<GroupBlocks>, StoreError> {
         let Some(members) = &self.group else {
             return Ok(None);
         };
-        let own: Vec<BlockRow> = serde_json::to_value(self.blocks(Finders::All, limit).await?)
+        let own: Vec<BlockRow> = serde_json::to_value(self.blocks(Finders::All, LIMIT).await?)
             .and_then(serde_json::from_value)
             .expect("a block reads as a member's does");
         let own_names = self.pool_names();
         let reads = members.reads();
         let names = named(members);
-        let lists = std::iter::once((own, &own_names))
+        let rows = std::iter::once((own, &own_names))
             .chain(
                 reads
                     .iter()
                     .map(|read| (read.blocks.clone(), &read.pool_names)),
             )
             .zip(names)
-            .map(|((blocks, pool_names), instance)| {
+            .flat_map(|((blocks, pool_names), instance)| {
                 let part = Part {
                     instance,
                     pool_names,
                 };
-                blocks
-                    .into_iter()
-                    .map(|mut block| {
-                        // A member on an older release sends no hash difficulty; its hash gives it.
-                        if block.hash_difficulty.is_none() {
-                            block.hash_difficulty = block.hash.parse().ok().map(hash_difficulty);
-                        }
-                        let pool = block.pool.clone();
-                        part.row(block, Some(&pool))
-                    })
-                    .collect()
-            });
+                blocks.into_iter().map(move |mut block| {
+                    // A member on an older release sends no hash difficulty; its hash gives it.
+                    if block.hash_difficulty.is_none() {
+                        block.hash_difficulty = block.hash.parse().ok().map(hash_difficulty);
+                    }
+                    let pool = block.pool.clone();
+                    part.row(block, Some(&pool))
+                })
+            })
+            .collect();
         Ok(Some(GroupBlocks {
-            blocks: merged(
-                lists,
-                |block: &BlockRow| f64::from(block.height),
-                limit as usize,
-            ),
+            blocks: merged_blocks(rows, order, limit),
         }))
     }
 
@@ -653,6 +677,7 @@ mod tests {
     fn block(height: u32) -> BlockRow {
         BlockRow {
             height,
+            found_at: Some(1_798_761_598),
             hash: format!("{height:064x}"),
             pool: "solo".into(),
             transport: Some("V1".into()),
@@ -668,6 +693,46 @@ mod tests {
             network_difficulty: None,
             finder_short_address: None,
         }
+    }
+
+    #[test]
+    fn blocks_sort_by_recorded_second_then_height_unless_a_time_is_missing() {
+        let rows = |old_member: bool| {
+            [
+                (10, Some(998), true),
+                (11, Some(998), true),
+                (11, Some(998), false),
+                (9, Some(999), false),
+                (12, (!old_member).then_some(997), false),
+            ]
+            .map(|(height, found_at, this)| GroupRow {
+                row: BlockRow {
+                    found_at,
+                    ..block(height)
+                },
+                pool_name: None,
+                instance: Named {
+                    label: None,
+                    link: None,
+                    this,
+                },
+            })
+            .into()
+        };
+        let top = merged_blocks(rows(false), BlockOrder::FoundAt, 1);
+        assert_eq!(top[0].row.height, 9);
+        let ranked = merged_blocks(rows(false), BlockOrder::FoundAt, 5);
+        assert_eq!(
+            ranked
+                .iter()
+                .map(|row| (row.row.height, row.instance.this))
+                .collect::<Vec<_>>(),
+            [(9, false), (11, true), (11, false), (10, true), (12, false)],
+        );
+        let mixed = merged_blocks(rows(true), BlockOrder::FoundAt, 2);
+        assert_eq!(mixed[0].row.height, 12);
+        assert_eq!(mixed[0].row.found_at, None);
+        assert_eq!((mixed[1].row.height, mixed[1].instance.this), (11, true));
     }
 
     fn labelled(members: Members) -> Members {
@@ -720,12 +785,15 @@ mod tests {
             pool_names: &none,
         };
         let row = |part: &Part, height| part.row(block(height), Some("solo"));
-        let rows = merged(
-            [
-                vec![row(&own, 10), row(&own, 8)],
-                vec![row(&member, 10), row(&member, 9), row(&member, 1)],
+        let rows = merged_blocks(
+            vec![
+                row(&own, 10),
+                row(&own, 8),
+                row(&member, 10),
+                row(&member, 9),
+                row(&member, 1),
             ],
-            |block: &BlockRow| f64::from(block.height),
+            BlockOrder::Height,
             4,
         );
         let summary: Vec<(u32, &str, Option<&str>)> = rows
