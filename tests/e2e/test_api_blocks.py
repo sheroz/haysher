@@ -74,8 +74,12 @@ def test_a_solo_block_through_each_status(pool_factory, fresh_node, miner_userna
     fresh_node.chain.mine(1, fresh_node.funder_address())
     wait_until(lambda: block(pool, block_hash)["blocks_to_maturity"] == 99, 10, "99 to go")
     fresh_node.chain.mine(99, fresh_node.funder_address())
-    wait_until(lambda: block(pool, block_hash)["status"] == "mature", 30, "mature")
-    assert block(pool, block_hash)["blocks_to_maturity"] == 0
+    # The lifecycle status and portal template update independently. Wait for both in the same row.
+    wait_until(
+        lambda: (b := block(pool, block_hash))["status"] == "mature" and b["blocks_to_maturity"] == 0,
+        30,
+        "mature with zero blocks to go",
+    )
 
     fresh_node.chain.call("invalidateblock", block_hash)
     try:
