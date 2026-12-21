@@ -57,7 +57,7 @@
       <dd data-bind="pool.chain.network_difficulty" data-format="difficulty"></dd>
       <div data-if="!members">
         <dt>Round started</dt>
-        <dd data-if="round.started_at"><time data-bind="round.started_at" data-format="local" data-title="round.started_at|utc" data-datetime="round.started_at|iso"></time>, <span data-bind="round.started_at" data-format="elapsed"></span> ago<span data-if="round.since_block">, block <span data-bind="round.since_block"></span></span></dd>
+        <dd data-if="round.started_at"><time data-bind="round.started_at" data-format="utc" data-title="round.started_at|localZone" data-datetime="round.started_at|iso"></time>, <span data-bind="round.started_at" data-format="elapsed"></span> ago<span data-if="round.since_block">, block <span data-bind="round.since_block"></span></span></dd>
         <dd data-if="!round.started_at">no shares yet</dd>
       </div>
       <div data-if="totals">
@@ -136,7 +136,7 @@
       <p class="muted" data-if="!best_shares.round">No shares yet this round.</p>
       <table data-if="best_shares.round">
         <thead>
-          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th title="The worker's hashrate over the 10 minutes before it reached this share">Hashrate</th><th>Pool</th><th>When</th></tr>
+          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th title="The worker's hashrate over the 10 minutes before it reached this share">Hashrate</th><th>Pool</th><th>When (UTC)</th></tr>
         </thead>
         <tbody data-each="best_shares.round">
           <template>
@@ -148,7 +148,7 @@
               <td data-bind="miner"></td>
               <td data-bind="hash_rate" data-format="hashRate"></td>
               <td data-bind="pool_label"></td>
-              <td><time data-bind="at" data-format="local" data-title="at|utc" data-datetime="at|iso"></time></td>
+              <td><time data-bind="at" data-format="utcMinutes" data-title="at|localZone" data-datetime="at|iso"></time></td>
             </tr>
           </template>
         </tbody>
@@ -158,7 +158,7 @@
       <p class="muted" data-if="!best_shares.last_24h">No shares in the last 24 hours.</p>
       <table data-if="best_shares.last_24h">
         <thead>
-          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th title="The worker's hashrate over the 10 minutes before it reached this share">Hashrate</th><th>Pool</th><th>When</th></tr>
+          <tr><th>#</th><th>Address</th><th>Best share</th><th data-if="regions">Region</th><th>Miner</th><th title="The worker's hashrate over the 10 minutes before it reached this share">Hashrate</th><th>Pool</th><th>When (UTC)</th></tr>
         </thead>
         <tbody data-each="best_shares.last_24h">
           <template>
@@ -170,7 +170,7 @@
               <td data-bind="miner"></td>
               <td data-bind="hash_rate" data-format="hashRate"></td>
               <td data-bind="pool_label"></td>
-              <td><time data-bind="at" data-format="local" data-title="at|utc" data-datetime="at|iso"></time></td>
+              <td><time data-bind="at" data-format="utcMinutes" data-title="at|localZone" data-datetime="at|iso"></time></td>
             </tr>
           </template>
         </tbody>

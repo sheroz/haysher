@@ -10,8 +10,9 @@
   </div>
   <p class="muted empty" hidden>No history yet. The chart fills as each period ends.</p>
   <p class="error" hidden>Chart unavailable. Retrying…</p>
-  <div class="plot" role="group" tabindex="0" aria-label="Hashrate and refusals. Use the arrow keys to inspect intervals."></div>
+  <div class="plot" role="group" tabindex="0" aria-describedby="chart-zone" aria-label="Hashrate and refusals. Use the arrow keys to inspect intervals."></div>
   <div class="chart-foot muted">
+    <div id="chart-zone">Local time</div>
     <span class="refusals"></span>
     <output aria-live="polite"></output>
   </div>

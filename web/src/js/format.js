@@ -171,14 +171,27 @@ export function span(seconds) {
 // The time since Unix time `at`: 3 h 12 min.
 export const elapsed = (at) => span(Math.max(0, now() - at));
 
-// Unix time `at` in the viewer's own time zone, and in UTC to the minute.
-export const local = (at) => new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-// The same with its time zone named, where a UTC time stands beside it: Dec 5, 2026, 1:24 AM GMT+3.
-export const localZone = (at) =>
-  new Date(at * 1000).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-export const utc = (at) => new Date(at * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
-// ...and as a <time> element's datetime: 2026-10-17T02:29:00.000Z.
+// A <time> element's datetime always holds the full instant.
 export const iso = (at) => new Date(at * 1000).toISOString();
+
+// UTC dates, with the precision and zone label the page needs.
+export const utcMinutes = (at) => iso(at).slice(0, 16).replace("T", " ");
+export const utc = (at) => utcMinutes(at) + " UTC";
+const utcSeconds = (at) => iso(at).slice(0, 19).replace("T", " ");
+export const utcSecondsZone = (at) => utcSeconds(at) + " UTC";
+// The block list can wrap between these two parts.
+export const utcDay = (at) => iso(at).slice(0, 10);
+export const utcClock = (at) => iso(at).slice(11, 19);
+
+// Local equivalents use the offset at the event, including either side of a daylight saving change.
+const localOptions = {
+  year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  hourCycle: "h23", timeZoneName: "shortOffset",
+};
+const localMinutes = new Intl.DateTimeFormat(undefined, localOptions);
+const localWithSeconds = new Intl.DateTimeFormat(undefined, { ...localOptions, second: "2-digit" });
+export const localZone = (at) => localMinutes.format(at * 1000);
+export const localSeconds = (at) => localWithSeconds.format(at * 1000);
 
 // An address shortened to its first and last 8 characters, as pools show one: bc1qw508…7kv8f3t4.
 export function shortAddress(address) {

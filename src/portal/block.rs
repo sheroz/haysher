@@ -69,8 +69,6 @@ pub struct BlockDetail {
     /// Its row, as the block lists give it.
     #[serde(flatten)]
     pub block: Block,
-    /// Unix seconds.
-    pub found_at: u64,
     /// The pool's hashrate over the 10 minutes up to the find; None until the rollups give it.
     pub pool_hash_rate: Option<f64>,
     /// The node's answer to the block: `accepted`, or its reason; None until it answers.
@@ -135,7 +133,6 @@ impl Portal {
         Ok(Some(BlockDetail {
             pool_hash_rate: detail.listed.pool_hash_rate,
             block: Block::new(detail.listed, tip, self.public_addresses),
-            found_at: detail.found_at,
             answer: detail.answer,
             confirmations,
             header: decoded.as_ref().map(header),

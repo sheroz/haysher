@@ -12,6 +12,7 @@ page logs a console error, an uncaught error, or a CSP violation, and no request
 expects."""
 
 import re
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 import pytest
@@ -66,9 +67,9 @@ class Session:
     """A fresh browser context on one pool, as a new visitor's: every request's URL, and every console error,
     uncaught error, and failed response, which `check` asserts on at the end of a test."""
 
-    def __init__(self, browser, pool):
+    def __init__(self, browser, pool, **options):
         self.base = f"http://127.0.0.1:{pool.portal_port}"
-        self.context = browser.new_context(viewport=PHONE)
+        self.context = browser.new_context(viewport=PHONE, **options)
         self.urls, self.errors, self.failed = [], [], []
         self.context.on("request", lambda request: self.urls.append(request.url))
         self.context.on(
@@ -105,8 +106,8 @@ class Session:
 def session(browser):
     sessions = []
 
-    def open_session(pool):
-        sessions.append(Session(browser, pool))
+    def open_session(pool, **options):
+        sessions.append(Session(browser, pool, **options))
         return sessions[-1]
 
     yield open_session
@@ -411,6 +412,8 @@ def test_the_fleet_page_fills_takes_live_events_and_draws_its_chart(pool_factory
     expect(page.locator("#workers tbody[data-each=devices] .filling").first).to_contain_text("measuring")
     expect(page.locator("#chart canvas").first).to_be_visible(timeout=SHOWN_MS)
     expect(page.locator("#chart button[data-range='30d']")).to_have_text("30 d")
+    zone = page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
+    expect(page.locator("#chart-zone")).to_have_text(f"Local time ({zone})")
     # No block yet, so no found line.
     expect(page.locator("#live article .found").first).to_be_hidden()
     expect(page.locator("#live article").first).not_to_contain_text("Height")
@@ -657,6 +660,13 @@ def test_the_worker_page_takes_a_live_event_and_shows_no_address_or_name(pool_fa
     page.click("#connection summary")
     expect(page.locator("#connection")).to_contain_text("Assigned difficulty")
     expect(page.locator("#connection [data-bind=difficulty]")).not_to_have_text("–")
+    for field in ("connected_since_at", "first_seen_at"):
+        instant = page.locator(f"#connection time[data-bind={field}]")
+        expect(instant).to_have_text(re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d UTC$"))
+        expect(instant).to_have_attribute("title", re.compile(r" GMT"))
+        expect(instant).to_have_attribute("datetime", re.compile(r":\d\d\.000Z$"))
+    zone = page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
+    expect(page.locator("#chart-zone")).to_have_text(f"Local time ({zone})")
     page.click("#odds summary")
     refused = page.locator("#connection p[data-if=last_refused]")
     latest = live.locator("[data-bind=last_share_difficulty]").inner_text()
@@ -694,8 +704,12 @@ def test_refusal_intervals_keep_their_counts_across_ranges_and_widths(pool, regt
     second = {**data, "pool": "hybrid", "name": "Hybrid", "rejected": [0] * count}
     # Split the first interval across both pools.
     second["rejected"][0] = 1
-    zero = {**data, "until": start + period, "start": [start], "hash_rate": [1e12], "rejected": [0]}
-    browsing = session(pool)
+    repeated_hour = 1_793_511_000  # 2026-11-01 01:30 in New York, before the clocks turn back.
+    zero = {
+        **data, "since": repeated_hour, "until": repeated_hour + period, "start": [repeated_hour],
+        "hash_rate": [1e12], "rejected": [0],
+    }
+    browsing = session(pool, timezone_id="America/New_York", locale="en-US", has_touch=True)
     browsing.context.route(
         f"**/api/v1/fleets/{fleet}/series?*",
         lambda route: route.fulfill(json={"pools": [data, second] if route.request.url.endswith("30d") else [zero]}),
@@ -736,6 +750,10 @@ def test_refusal_intervals_keep_their_counts_across_ranges_and_widths(pool, regt
     expect(total).to_have_text("0 refused in 1 h")
     plot.press("End")
     expect(output).to_contain_text("Refused 0")
+    expect(output).to_contain_text("01:30:00 GMT-4 – Nov 1, 2026, 01:30:00 GMT-5")
+    keyboard = output.inner_text()
+    plot.locator(".u-over").tap()
+    expect(output).to_have_text(keyboard)
     miner.client.close()
     browsing.check()
 
@@ -744,6 +762,13 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     address = regtest_cluster.miner_address(0)
     miner = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
     _, block_hash = solution_forcer(miner)
+    wait_until(lambda: pool.block(block_hash).get("result"), 10, "the block answered")
+    miner.client.close()
+    miner = Sv1Miner(pool.solo_v1_port, f"{address}.kitchen")
+    assert miner.submit(miner.share()) is True
+    block = pool.portal.api(f"/api/v1/blocks/{block_hash}").json
+    found_at = datetime.fromtimestamp(block["found_at"], UTC)
+    header = datetime.fromtimestamp(block["header"]["time"], UTC)
     token = pool.issue_token(address)
     browsing = session(pool)
 
@@ -794,6 +819,7 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     card = page.locator("#round")
     expect(card).to_contain_text("1 worker in 1 fleet", timeout=SHOWN_MS, use_inner_text=True)
     expect(card).to_contain_text("ago, block")
+    expect(card.locator("time")).to_have_text(re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d UTC$"))
     expect(card.locator("a[href='/blocks.html']:visible")).to_have_text("1")
     expect(card).not_to_contain_text("reporting", use_inner_text=True)
     # One Best shares card: this round's list by default, the last 24 hours' one press away, and remembered.
@@ -801,7 +827,14 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     expect(card.locator("h2")).to_have_text("Best shares")
     expect(card.locator("button[data-list=round]")).to_have_attribute("aria-pressed", "true")
     expect(card.locator("div[data-list=last_24h]")).to_be_hidden()
-    card.locator("button[data-list=last_24h]").click()
+    for tab in ("round", "last_24h"):
+        card.locator(f"button[data-list={tab}]").click()
+        table = card.locator(f"div[data-list={tab}]")
+        expect(table.get_by_role("columnheader", name="When (UTC)")).to_be_visible()
+        when = table.locator("time").first
+        expect(when).to_have_attribute("datetime", re.compile(r":\d\d\.000Z$"))
+        expect(when).to_have_attribute("title", re.compile(r" GMT"))
+        expect(when).to_have_text(datetime.fromisoformat(when.get_attribute("datetime")).strftime("%Y-%m-%d %H:%M"))
     expect(card.locator("div[data-list=round]")).to_be_hidden()
     day = card.locator("div[data-list=last_24h]")
     expect(day).to_contain_text(listed(address))
@@ -817,16 +850,16 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     # The fleet and the worker that found the block say so at the top of their pool cards, and their best share,
     # the block's, reads "> 100%" of the network difficulty.
     # Their "see Blocks" link scrolls to the blocks and keeps the handle in the address: as "#blocks", the page
-    # would load again for no fleet. A block table leads with the height and hash and ends with the status and
+    # would load again for no fleet. A block table leads with the height, find time and hash and ends with the status and
     # pool, and a solo block's leaves out the amounts to the pool and allocated, which it has none of. The figures
     # at the find follow the amount to the finder. The fleet page names its finder as the username reads, the
     # address shortened; the worker page's rows are all its own device's, so it has no Finder column.
     columns = [
-        "Height", "Hash", "Finder", "Miner", "To finder, BTC", "Finder hashrate", "Hash difficulty",
+        "Height", "Found (UTC)", "Hash", "Finder", "Miner", "To finder, BTC", "Finder hashrate", "Hash difficulty",
         "Network difficulty", "Maturity", "Status", "Pool",
     ]
     fleet = lookup(pool, f"{address}.kitchen")
-    [worker] = handles(pool, "V1 authorized")
+    worker = block["finder"]
     own = [column for column in columns if column != "Finder"]
     for path, found, shown, finder in [
         (f"/fleet.html#{fleet}", "#live article .found", columns, f"{listed(address)}.kitchen"),
@@ -845,8 +878,9 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
         assert page.url == browsing.base + path, page.url
         expect(page.locator(found).first).to_be_visible()
         expect(page.locator("#blocks thead th:visible")).to_have_text(shown)
+        expect(page.locator("#blocks time").first).to_have_text(found_at.strftime("%Y-%m-%d %H:%M:%S"))
         if finder:
-            cell = page.locator("#blocks tbody tr").first.locator("td").nth(2)
+            cell = page.locator("#blocks tbody tr").first.locator("td").nth(3)
             expect(cell).to_have_text(finder, use_inner_text=True)
             expect(cell.locator("a")).to_have_attribute("href", f"/worker.html#{worker}")
 
@@ -854,6 +888,8 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     expect(page.locator("#blocks tbody tr").first).to_be_visible(timeout=SHOWN_MS)
     expect(page.locator("#blocks")).to_contain_text(f"{block_hash[:8]}…")
     expect(page.locator("#blocks thead th:visible")).to_have_text(columns)
+    expect(page.locator("#blocks time").first).to_have_text(found_at.strftime("%Y-%m-%d %H:%M:%S"))
+    assert any(url.endswith("/api/v1/group/blocks?order=found_at") for url in browsing.urls)
     # The note on the table's columns shows with the table.
     expect(page.locator("#blocks-intro p.muted")).to_be_visible()
     # The table stays in the page's column, as wide as the other sections, and scrolls sideways on a phone.
@@ -874,8 +910,14 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     expect(page.locator("#block")).to_contain_text("The node accepted the block.", timeout=SHOWN_MS)
     expect(page.locator("#block")).to_contain_text("The finder")
     expect(page.locator("#block")).to_contain_text(listed(address))
-    # When the block was found, in the browser's zone, named, with UTC in its tooltip, as the header's time is.
-    expect(page.locator("#block time").first).to_have_attribute("title", re.compile(r" UTC$"))
+    when, local = page.locator("#block time[data-bind=found_at]").all()
+    expect(when).to_have_text(found_at.strftime("%Y-%m-%d %H:%M:%S UTC"))
+    expect(when).to_have_attribute("datetime", found_at.isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+    expect(local).to_be_visible()
+    expect(local).to_have_text(when.get_attribute("title"))
+    expect(page.locator("#block time[data-bind='header.time']")).to_have_text(header.strftime("%Y-%m-%d %H:%M:%S UTC"))
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     page = browsing.open("/balance.html")
     page.fill("input[name=token]", token)
@@ -884,6 +926,61 @@ def test_the_overview_stats_blocks_and_balance_pages_fill(pool, regtest_cluster,
     for url in browsing.urls:
         assert token not in url, url
     browsing.check(NO_GROUP, NO_GROUP_BLOCKS, NO_GROUP_STATS)
+    miner.client.close()
+
+
+@pytest.mark.parametrize(("zone", "local_text"), [
+    ("UTC", r"Dec 31, 2026, 23:59:58 GMT(?:\+0)?"),
+    ("Europe/Istanbul", r"Jan 1, 2027, 02:59:58 GMT\+3"),
+    ("America/New_York", "Dec 31, 2026, 18:59:58 GMT-5"),
+])
+def test_block_lists_show_the_same_utc_second_in_every_zone(pool, session, zone, local_text):
+    browsing = session(pool, timezone_id=zone, locale="en-US", has_touch=True)
+    first = {
+        "height": 1206, "hash": f"{1206:064x}", "found_at": 1_798_761_598, "pool": "solo", "pool_name": "Solo",
+        "status": "confirmed_immature", "finder_sats": 312500000, "pool_sats": None, "allocated_sats": None,
+        "blocks_to_maturity": 42, "instance": {"this": False, "label": "West", "link": "https://west.example.com"},
+    }
+    legacy = {**first, "height": 1204, "hash": f"{1204:064x}"}
+    del legacy["found_at"]
+    blocks = []
+    browsing.context.route(
+        "**/api/v1/group/blocks?order=found_at", lambda route: route.fulfill(json={"blocks": blocks}),
+    )
+    page = browsing.open("/blocks.html")
+    expect(page.locator("#blocks")).to_contain_text("No blocks yet.")
+    assert page.locator("#blocks table").is_hidden()
+    blocks = [
+        first, {**first, "height": 1205, "hash": f"{1205:064x}", "found_at": 1_798_761_558}, legacy,
+        *[{**first, "height": n, "hash": f"{n:064x}", "found_at": first["found_at"] - n} for n in range(197)],
+    ]
+    page.evaluate("document.dispatchEvent(new Event('haysher:tip'))")
+    rows = page.locator("#blocks tbody tr")
+    expect(rows).to_have_count(200)
+    expect(page.get_by_role("columnheader", name="Found (UTC)")).to_be_visible()
+    time = rows.nth(0).locator("time")
+    expect(time).to_have_text("2026-12-31 23:59:58")
+    expect(time).to_have_attribute("datetime", "2026-12-31T23:59:58.000Z")
+    expect(time).to_have_attribute("title", re.compile(f"^{local_text}$"))
+    expect(rows.nth(1).locator("time")).to_have_text("2026-12-31 23:59:18")
+    missing = rows.nth(2).locator(".found-time")
+    expect(missing).to_have_text("–", use_inner_text=True)
+    expect(missing.locator("[title],[datetime]")).to_have_count(0)
+    expect(rows.nth(2).locator("td.hash a")).to_have_attribute("href", f"https://west.example.com/block.html#{legacy['hash']}")
+    assert not [url for url in browsing.urls if "/api/v1/blocks/" in url]
+
+    for width in (320, 390, 1280):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert time.evaluate("""time => {
+          const cell = time.closest("td").getBoundingClientRect();
+          const scroll = time.closest(".scroll").getBoundingClientRect();
+          return [...time.children].every(part => {
+            const r = part.getBoundingClientRect();
+            return r.left >= scroll.left && r.right <= Math.min(cell.right, scroll.right) && r.height < 25;
+          });
+        }""")
+    browsing.check()
 
 
 def test_a_healthy_solo_pool_shows_no_state_text_no_balance_and_no_payouts(pool_factory, session):

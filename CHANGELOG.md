@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* feat: show recorded block find times. Historical times display in UTC with local equivalents,
+  and charts label their local time zone.
+
 ## [0.3.5] 2026-12-21
 
 * fix: keep the fleet actions open long enough for taps on Show full address and Copy address to work.

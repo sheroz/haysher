@@ -602,14 +602,15 @@ only changes at the end of a bucket, so the client refetches just after `until +
 
 ### 2.8 Blocks: `GET /api/v1/blocks`, `/api/v1/workers/{handle}/blocks`, `/api/v1/fleets/{fleet}/blocks`
 
-The newest blocks first, up to `?limit=` (1–200, default 200; the portal shows 200). Poll every 30 s, as the
-portal does.
+Blocks ordered by descending recorded find time, then descending height, up to `?limit=` (1–200,
+default 200; the portal shows 200). Poll every 30 s, as the portal does.
 
 ```json
 {
   "blocks": [
     {
       "height": 967926,
+      "found_at": 1765000007,
       "hash": "00000000000000000001a2b3...",
       "pool": "solo",
       "transport": "V2-native",
@@ -629,6 +630,8 @@ portal does.
 }
 ```
 
+* `found_at` is the pool's recorded find time in Unix seconds. It is the same on all lists and the block
+  resource and stays fixed as the block's status changes.
 * `status` is `submitted`, `rejected`, `confirmed_immature`, `mature`, or `orphaned`.
 * `finder` is the finder's worker handle. On the fleet's list only, each row also carries `finder_name`, the
   worker name the fleet knows (`""` for a bare-address device), which the fleet page shows after the fleet's
@@ -664,6 +667,7 @@ it, and what its own page shows besides.
 ```json
 {
   "height": 1205,
+  "found_at": 1765000007,
   "hash": "00000000000003a1...",
   "pool": "solo",
   "transport": "V1",
@@ -678,7 +682,6 @@ it, and what its own page shows besides.
   "hash_difficulty": 23456.7,
   "network_difficulty": 10000.004,
   "finder_short_address": "bc1qw5…f3t4",
-  "found_at": 1765000000,
   "pool_hash_rate": 1070000000000.0,
   "answer": "accepted",
   "confirmations": 4,
@@ -710,7 +713,8 @@ it, and what its own page shows besides.
 * `confirmations` counts the blocks on the active chain from this one to the tip, this one included; `null`
   off the chain or during an outage.
 * `header` and `coinbase` are decoded from the copy of the block the pool keeps in `blocks/` under its data
-  directory, and `null` when that copy cannot be read.
+  directory, and `null` when that copy cannot be read. `header.time` is the timestamp in the block header
+  in Unix seconds. The pool records `found_at` independently and returns it even when the copy is missing.
 * `coinbase.tag` is the text the pool wrote after the height, non-printing bytes dropped.
 * Each output is named by its `role`, never by its address or script: `finder`, `pool` (the pool wallet),
   `fee` with its `name`, as the pool resource names fees, or `commitment`, the witness commitment. The finder's
@@ -916,14 +920,16 @@ the model of the portal's stats page, `/stats.html`, which reads it every 30 s. 
 
 ### 2.13 `GET /api/v1/group/blocks`
 
-The group's blocks: this instance's and each member's of `[group]`, newest first, up to `?limit=` (1–200,
-default 200), as section 2.8. Poll it every 30 s, as the portal's blocks page does.
+The group's blocks come from this instance's and each member's latest lists as in section 2.8.
+The optional `?limit=` (1–200, default 200) applies after the lists are combined and ordered.
+The portal requests `?order=found_at`.
 
 ```json
 {
   "blocks": [
     {
       "height": 967926,
+      "found_at": 1765000007,
       "hash": "00000000000000000001a2b3...",
       "pool": "solo",
       "pool_name": "Solo",
@@ -949,7 +955,12 @@ default 200), as section 2.8. Poll it every 30 s, as the portal's blocks page do
   found it, and `instance`, which instance that is. `this` says whether it is this one; `label` and `link`
   are given as section 2.11 gives them, and only with `[group] show_members`: without it they are `null`, so
   no member is named.
-* Rows are ordered by height, ties this instance first, then the members in config order.
+* By default, rows are ordered by descending height. With `?order=found_at`, rows are ordered by
+  descending find time, then descending height. Either way, ties list this instance first, then members
+  in config order. Unsupported `order` values return `400 bad_request`.
+* If a member's release omits `found_at`, its rows keep their other fields and carry `found_at: null`.
+  A missing time anywhere in the combined lists makes `?order=found_at` use height order until the
+  member lists refresh with all times present.
 * A member's blocks are read from its `GET /api/v1/blocks` when it first answers and again whenever its chain
   tip or blocks found move, since a block's row changes only then. Its last good list stays while it does not
   answer, as of that read: a found block stays found. So while a member is down, this list can hold more
@@ -1036,7 +1047,11 @@ of its wording is required. It keeps these rules, and any other app must too:
   the stats list shows it, worker names and fleets by handle, the chart range, the stats page's tab, and the
   theme stay in the client. A fleet opened from a link is saved only when asked. The server never names
   "your" fleet.
-* Times: send Unix seconds, show them in the viewer's time zone.
+* Show recorded times in UTC. Block find and header times include seconds. Best shares, round starts,
+  and worker connection dates show minutes. Label UTC in the heading or beside the time, include the
+  local equivalent in a tooltip, and keep the full instant in each `<time datetime>`. The block page
+  also shows the local find time. Charts label their local time zone and show each interval endpoint
+  with its offset at that instant. Uptime, elapsed time, last seen, and share ages stay relative.
 * Status labels render `confirmed_immature` as "confirmed, immature". Fleet rows show "offline, last seen …"
   from `last_seen_at`. The worker card shows "offline" in its header and puts Last seen with the readings.
 * Copy buttons for Stratum URLs, their host and ports, and the authority key, and the username advice the

@@ -84,8 +84,8 @@
       <table aria-label="Connection and refusals">
         <tbody>
           <tr><th scope="row">Uptime</th><td data-bind="connected_since_at" data-format="elapsed"></td></tr>
-          <tr><th scope="row">Connected since</th><td><time data-bind="connected_since_at" data-format="local" data-title="connected_since_at|utc" data-datetime="connected_since_at|iso"></time></td></tr>
-          <tr><th scope="row">First seen</th><td><time data-bind="first_seen_at" data-format="local" data-title="first_seen_at|utc" data-datetime="first_seen_at|iso"></time></td></tr>
+          <tr><th scope="row">Connected since</th><td><time data-bind="connected_since_at" data-format="utc" data-title="connected_since_at|localZone" data-datetime="connected_since_at|iso"></time></td></tr>
+          <tr><th scope="row">First seen</th><td><time data-bind="first_seen_at" data-format="utc" data-title="first_seen_at|localZone" data-datetime="first_seen_at|iso"></time></td></tr>
           <tr><th scope="row">Assigned difficulty</th><td data-bind="difficulty" data-format="share"></td></tr>
           <tr><th scope="row">Last refused share</th><td data-bind="last_refused.at" data-format="ago"></td></tr>
           <tr data-if="last_refused"><th scope="row">Reason</th><td data-bind="last_refused.reason" data-format="reason"></td></tr>
@@ -107,7 +107,7 @@
       <table>
         <thead>
           <tr>
-            <th>Height</th><th>Hash</th><th>Miner</th>
+            <th>Height</th><th>Found (UTC)</th><th>Hash</th><th>Miner</th>
             <th>To finder, BTC</th><th>Finder hashrate</th><th>Hash difficulty</th><th>Network difficulty</th><th data-if="pool_paid" hidden>To pool, BTC</th>
             <th data-if="allocated" hidden>Allocated, BTC</th><th>Maturity</th><th>Status</th><th>Pool</th>
           </tr>
@@ -116,6 +116,7 @@
           <template>
             <tr>
               <td data-bind="height"></td>
+<!--#include found-time.html -->
               <td class="hash"><a data-if="block_link" data-link="block_link" data-bind="hash" data-format="shortHash" data-title="hash"></a><span data-if="!block_link" data-bind="hash" data-format="shortHash" data-title="hash"></span></td>
               <td data-bind="miner"></td>
               <td data-bind="finder_sats" data-format="btc"></td>

@@ -3,6 +3,7 @@
 // since the series only changes then.
 
 import * as api from "./api.js";
+import { localSeconds } from "./format.js";
 import * as store from "./store.js";
 
 const HEIGHT = 200;
@@ -129,6 +130,8 @@ function drawRefusals(u, counts, colour) {
 // for a series with no history yet.
 export function attachChart(card, path) {
   const plotted = card.querySelector(".plot");
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (zone) card.querySelector("#chart-zone").textContent = `Local time (${zone})`;
   const empty = card.querySelector(".empty");
   const tabs = [...card.querySelectorAll("[data-range]")];
   const ranges = tabs.map((tab) => tab.dataset.range);
@@ -254,8 +257,7 @@ export function attachChart(card, path) {
               return;
             }
             const labels = u.series.slice(1).map((series, j) => series.label + " " + si(u.data[j + 1][i]) + "H/s");
-            const local = (at) => new Date(at * 1000).toLocaleString();
-            const interval = local(u.data[0][i]) + " – " + local(u.data[0][i + 1] ?? until);
+            const interval = localSeconds(u.data[0][i]) + " – " + localSeconds(u.data[0][i + 1] ?? until);
             output.textContent = [interval, ...labels, "Refused " + counts[i].toLocaleString()].join(" · ");
           }],
         },

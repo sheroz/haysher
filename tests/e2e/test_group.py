@@ -113,6 +113,9 @@ def test_every_instance_shows_the_groups_totals(three, miner_username, solution_
         lambda: (b := group_resource(three[2], "blocks")["blocks"]) and b, GONE_WITHIN, "the block listed"
     )
     assert blocks[0]["hash"] == block_hash
+    recorded = three[0].block(block_hash)["found_at"]
+    assert blocks[0]["found_at"] == recorded
+    assert group_resource(three[0], "blocks?order=found_at")["blocks"][0]["found_at"] == recorded
     assert blocks[0]["instance"] == {"label": None, "link": None, "this": False}
     assert group_resource(three[0], "blocks")["blocks"][0]["instance"]["this"]
     wait_until(lambda: group_resource(three[2], "stats")["workers"] == 1, GONE_WITHIN, "the miner counted")
@@ -256,8 +259,75 @@ def test_misbehaving_members_are_never_counted(pool_binary, regtest_cluster, tmp
         pool.kill()
 
 
+def test_group_blocks_order_and_older_member_refresh(
+    pool_binary, regtest_cluster, tmp_path, miner_username, solution_forcer
+):
+    class Member(Stub):
+        tip = 900
+        rows = []
+
+        def do_GET(self):
+            tip = self.tip
+            if tip is None:
+                self.answer(503, b"{}")
+            elif self.path == "/api/v1/pool":
+                body = json.loads(pool_resource("regtest"))
+                body["chain"] = {"tip_height": tip}
+                self.answer(200, json.dumps(body).encode())
+            elif self.path == "/api/v1/blocks?limit=200":
+                self.answer(200, json.dumps({"blocks": self.rows}).encode())
+            else:
+                self.answer(404, b"{}")
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Member)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    pool = pool_module.Pool(pool_binary, regtest_cluster, tmp_path / "instance")
+    grouped(pool, [("west", f"http://127.0.0.1:{server.server_port}")])
+    pool.config["group"].update(label="East", show_members=True)
+    pool.config["group"]["members"][0].update(label="West", link="https://west.example.com")
+    try:
+        pool.start()
+        miner = Sv1Miner(pool.solo_v1_port, miner_username)
+        _, block_hash = solution_forcer(miner)
+        miner.client.close()
+        wait_until(lambda: pool.block(block_hash).get("result"), 10, "the local block")
+        [own] = pool.portal.api("/api/v1/blocks").json["blocks"]
+        high = dict(own, hash="1" * 64, height=own["height"] + 1)
+        del high["found_at"]
+        low = dict(own, hash="2" * 64, height=own["height"] - 1, found_at=own["found_at"] + 1)
+        Member.rows = [low, high]
+        Member.tip = 901
+        first_at = lambda query: group_resource(pool, f"blocks?limit=1{query}")["blocks"][0]
+        time_order = "&order=found_at"
+        old = wait_until(
+            lambda: (row := first_at(time_order))["hash"] == high["hash"] and row,
+            GONE_WITHIN, "the old member's high block first despite the limit",
+        )
+        assert old["found_at"] is None
+        assert old["instance"] == {"label": "West", "link": "https://west.example.com", "this": False}
+
+        Member.tip = None
+        wait_until(lambda: group_of(pool)["reporting"] == 1, GONE_WITHIN, "the member down")
+        assert first_at(time_order) == old
+
+        Member.rows = [low, dict(high, found_at=own["found_at"] - 1)]
+        Member.tip = 902
+        wait_until(lambda: first_at(time_order)["hash"] == low["hash"], GONE_WITHIN, "time order restored")
+        assert first_at(time_order)["found_at"] == low["found_at"]
+        assert first_at("")["hash"] == high["hash"]
+        for query in ("order=bad", "order=", "order=found_at&limit=0", "order=found_at&limit=201"):
+            response = pool.portal.api(f"/api/v1/group/blocks?{query}")
+            assert response.status == 400 and response.json["error"] == "bad_request", query
+    finally:
+        pool.kill()
+        server.shutdown()
+        server.server_close()
+
+
 def test_without_a_group_there_is_no_resource(pool):
-    for path in ("/api/v1/group", "/api/v1/group/blocks", "/api/v1/group/stats"):
+    for path in (
+        "/api/v1/group", "/api/v1/group/blocks", "/api/v1/group/blocks?order=found_at", "/api/v1/group/stats",
+    ):
         response = pool.portal.api(path)
         assert response.status == 404, path
         assert response.json["error"] == "not_found"

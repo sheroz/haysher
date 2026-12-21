@@ -93,8 +93,8 @@ impl serde::Serialize for Status {
 pub struct Listed {
     pub hash: BlockHash,
     pub height: u32,
+    pub found_at: u64,
     pub pool: PoolId,
-    /// The finder's transport and handle; None on blocks recorded before it was.
     pub transport: Option<Transport>,
     pub handle: Option<Handle>,
     pub status: Status,
@@ -155,10 +155,10 @@ const LISTED: &str = "hash, height, pool, transport, handle, status, finder_sats
      bits, hash_rate, pool_hash_rate, \
      (SELECT address FROM fleets f WHERE f.handle = blocks.handle), \
      (SELECT private FROM fleets f WHERE f.handle = blocks.handle), \
-     hash_rate_shares, pool_hash_rate_shares";
+     hash_rate_shares, pool_hash_rate_shares, found_at";
 
 /// How many columns [`LISTED`] names.
-const LISTED_COLUMNS: usize = 17;
+const LISTED_COLUMNS: usize = 18;
 
 /// A block from a row of [`LISTED`]'s columns.
 fn listed(row: &Row) -> rusqlite::Result<Listed> {
@@ -178,6 +178,7 @@ fn listed(row: &Row) -> rusqlite::Result<Listed> {
     Ok(Listed {
         hash: hash(row, 0)?,
         height: row.get(1)?,
+        found_at: row.get::<_, i64>(17)? as u64,
         pool: row.get(2)?,
         transport: text(3)?.as_deref().and_then(Transport::parse),
         handle: text(4)?.and_then(|h| h.parse().ok()),
@@ -198,8 +199,6 @@ fn listed(row: &Row) -> rusqlite::Result<Listed> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Detail {
     pub listed: Listed,
-    /// Unix seconds.
-    pub found_at: u64,
     /// The node's answer to submitblock, `accepted` or its reason; None until it answers.
     pub answer: Option<String>,
 }
@@ -208,13 +207,12 @@ pub struct Detail {
 pub fn detail(connection: &Connection, hash: BlockHash) -> rusqlite::Result<Option<Detail>> {
     connection
         .query_row(
-            &format!("SELECT {LISTED}, found_at, result FROM blocks WHERE hash = ?1"),
+            &format!("SELECT {LISTED}, result FROM blocks WHERE hash = ?1"),
             [hash.to_string()],
             |row| {
                 Ok(Detail {
                     listed: listed(row)?,
-                    found_at: row.get::<_, i64>(LISTED_COLUMNS)? as u64,
-                    answer: row.get(LISTED_COLUMNS + 1)?,
+                    answer: row.get(LISTED_COLUMNS)?,
                 })
             },
         )
@@ -583,6 +581,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].found_at, 200);
+        let detail = store
+            .commit(move |t| detail(t, other.hash))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.listed, mine[0]);
         let fleet: Handle = "cccccccccccccccc".parse().unwrap();
         store
             .commit(move |t| {
@@ -603,6 +608,7 @@ mod tests {
             [10],
             "only the fleet's worker's"
         );
+        assert_eq!(fleets[0].found_at, 100);
         assert_eq!(
             store
                 .commit(|t| list(t, Finders::All, 1))

@@ -57,8 +57,8 @@ GitHub Pages, an S3 bucket, or anything else.
   the Regions card and the blocks and stats tables label each by its public
   name under "Region".
 * `/blocks.html`: the pool's blocks, or in a group every instance's, each with
-  its region while the group names its instances, refreshed when the chain tip
-  moves.
+  its region while the group names its instances. It requests find-time order from
+  the group and refreshes when the chain tip moves.
 * `/block.html#<hash>`: one block the pool found, linked from each block
   table's hash: the node's answer, its confirmations, its header, and its
   coinbase's text and outputs, each named by role, never by address, read again
@@ -174,6 +174,11 @@ client. This app keeps the same rules, and an app built on this one should too:
   "filling" until the window has filled. The 1-minute and 1-hour hashrates are
   not shown: a minute holds too few shares to read as more than noise, and the
   chart shows the hour.
+* Each blocks table shows **Found (UTC)** to the second, with the local equivalent in a tooltip.
+  An older group member's missing time reads "–". The block page also shows the local find time and
+  gives the header's own time in UTC. Statistics and connection dates use UTC to the minute. Each
+  `<time datetime>` carries the full instant. The Fleet and Worker charts label their local zone and
+  include the applicable offset at each end of an inspected interval.
 * No worker name, address, username, fleet password, or token ever goes into a
   URL. A lookup sends the username and any fleet password in a POST body, and
   the balance sends its token in an `Authorization` header. None is stored. A

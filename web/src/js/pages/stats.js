@@ -6,7 +6,7 @@
 import * as api from "../api.js";
 import { bind, state } from "../bind.js";
 import "../common.js";
-import { local } from "../format.js";
+import { localZone, utc } from "../format.js";
 import * as store from "../store.js";
 
 const REFRESH_MS = 30_000;
@@ -52,7 +52,8 @@ const titled = (members) =>
     ...member,
     started_title:
       member.round && member.round.started_at
-        ? local(member.round.started_at) + (member.round.since_block ? `, block ${member.round.since_block}` : "")
+        ? `${utc(member.round.started_at)} (${localZone(member.round.started_at)})` +
+          (member.round.since_block ? `, block ${member.round.since_block}` : "")
         : null,
   }));
 
