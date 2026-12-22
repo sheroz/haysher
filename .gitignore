@@ -33,6 +33,9 @@ __pycache__/
 # The kilo directory
 .kilo/
 
+# The settings for the e2e suite's run.sh (run.env.example)
+/tests/e2e/run.env
+
 # The operator's settings for deploy.sh, unlock.sh, and payout-wallet.sh (deploy.env.example)
 /deploy.env
 

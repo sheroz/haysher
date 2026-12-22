@@ -201,14 +201,15 @@ def selection(name):
 
 
 def standing(pool, name):
-    """Node `name`'s standing in the pool's fleet."""
+    """Node `name`'s standing in the pool's fleet, or None from a scrape taken while it changes: the pool sets
+    each standing's gauge in turn, so such a scrape shows two standings or none."""
     found = samples(pool)
-    [current] = [
+    current = [
         dict(labels)["standing"]
         for (metric, labels), value in found.items()
         if metric == "haysher_node_standing" and ("node", name) in labels and value == 1
     ]
-    return current
+    return current[0] if len(current) == 1 else None
 
 
 def health(pool):

@@ -496,7 +496,7 @@ def test_live_reordering_keeps_focus_and_hidden_devices_in_the_pool_figures(pool
     expect(readings.locator("[data-bind=last_share_difficulty]")).to_have_text("1.62 k")
     expect(readings.locator("[data-bind='hash_rate.10m']")).to_have_text("1.06 TH/s")
     expect(readings.locator(".filling")).to_have_text("filling · 3 of 10 min")
-    expect(readings.locator(".daily")).to_have_text("32.00 M")
+    expect(readings.locator("[data-bind=best_share_24h]")).to_have_text("32.00 M")
     page.locator("#odds summary").click()
     link = page.locator("#workers a", has_text="workshop")
     link.focus()
@@ -510,7 +510,7 @@ def test_live_reordering_keeps_focus_and_hidden_devices_in_the_pool_figures(pool
     expect(link).to_be_focused()
     expect(page.locator("#odds details")).to_have_attribute("open", "")
     expect(page.locator("#workers tbody tr")).to_have_count(2)
-    expect(readings.locator(".daily")).to_have_text("32.00 M")
+    expect(readings.locator("[data-bind=best_share_24h]")).to_have_text("32.00 M")
     page.click("#show-forgotten")
     expect(page.locator("#workers tbody tr")).to_have_count(3)
     card = page.locator("#live article").first

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* test: `tests/e2e/run.sh` keeps each run's log and records its verdict, failed tests, and performance figures.
+* fix: distinguish best-share readings from links and keep fleet and worker links visibly underlined.
 * feat: show recorded block find times. Historical times display in UTC with local equivalents,
   and charts label their local time zone.
 

@@ -7,7 +7,7 @@ import pytest
 
 from clients.sv1 import Sv1Miner
 from clients.sv2 import Sv2Miner
-from response import answered, assert_within_bound, histogram
+from response import answered, assert_within_bound, histogram, p99
 
 # Between the harness floor and regtest's network difficulty, without retargets.
 PINNED = 3e-10
@@ -17,7 +17,9 @@ TRANSPORTS = {"v1": "V1", "v2": "V2-native"}
 
 
 @pytest.mark.parametrize("mode", MODES)
-def test_a_burst_over_either_protocol_is_answered_within_the_bound(pool_factory, miner_username, mode):
+def test_a_burst_over_either_protocol_is_answered_within_the_bound(
+    pool_factory, miner_username, mode, record_property
+):
     pool = pool_factory(overrides={"vardiff": {"floor": PINNED, "ceiling": PINNED}})
     v1 = Sv1Miner(getattr(pool, f"{mode}_v1_port"), miner_username)
     v2 = Sv2Miner(pool, getattr(pool, f"{mode}_v2_port"), miner_username)
@@ -33,6 +35,7 @@ def test_a_burst_over_either_protocol_is_answered_within_the_bound(pool_factory,
     for transport in TRANSPORTS.values():
         buckets = histogram(scrape, mode, transport)
         assert answered(buckets) == SHARES + 1, (transport, "every submit, refused or not")
+        record_property(f"response_p99_ms {transport}", p99(buckets) * 1000)
         assert_within_bound(buckets)
     for other in set(MODES) - {mode}:
         assert not any(answered(histogram(scrape, other, t)) for t in TRANSPORTS.values()), other
