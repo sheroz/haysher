@@ -41,7 +41,7 @@
             <td><a data-href="/fleet.html#{handle}" data-bind="label"></a> <span class="error" data-if="stale">Stale</span></td>
             <td data-bind="workers"></td>
             <td><small>Hashrate · 10 min</small><span data-bind="hash_rate" data-format="rate"></span></td>
-            <td data-if="hasDay"><small>Best share · 24 h</small><span class="daily" data-bind="best_share_24h" data-format="share"></span></td>
+            <td data-if="hasDay"><small>Best share · 24 h</small><span data-bind="best_share_24h" data-format="share"></span></td>
             <td><small>Best recorded</small><span data-bind="best_share" data-format="share"></span></td>
           </tr>
         </template>
@@ -70,7 +70,7 @@
   <div id="fleet-head">
     <h1 id="fleet-title"><span data-if="saved">My fleet</span><span data-if="!saved">Fleet</span></h1>
     <div class="actions" id="fleets" data-if="switchable" hidden>
-      <a href="/fleet.html"><span aria-hidden="true">←</span> All fleets</a>
+      <a href="/fleet.html"><span aria-hidden="true">←</span> <span>All fleets</span></a>
       <select aria-label="Switch fleets"></select>
     </div>
     <button class="link" id="address" data-if="singleAddress" aria-expanded="false" aria-controls="fleet-address" hidden>
@@ -150,7 +150,7 @@
                 <span class="filling" data-if="filling" data-bind="filling"></span></td>
               <td data-if="hasLast"><small>Last share diff.</small><span data-bind="last_share_difficulty" data-format="share"></span></td>
               <td><small>Last accepted</small><span data-bind="last_share_at" data-format="ago"></span></td>
-              <td data-if="hasDay"><small>Best · 24 h</small><span class="daily" data-bind="best_share_24h" data-format="share"></span></td>
+              <td data-if="hasDay"><small>Best · 24 h</small><span data-bind="best_share_24h" data-format="share"></span></td>
               <td><small>Best recorded</small><span data-bind="best_share" data-format="share"></span></td>
               <td data-if="windows"><small>Window</small><span data-bind="window.fraction" data-format="percent"></span></td>
             </tr>
