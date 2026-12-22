@@ -27,6 +27,10 @@ over Server-Sent Events, and [Mining](mining.md) describes what they show. The p
 default; the theme button in the header switches it to light or to the system's theme, and the browser
 remembers the choice.
 
+On the fleet pages, best-share figures use the same style as other readings. Fleet addresses,
+**All fleets**, and worker names are underlined links. A single worker's entire row opens its
+page and has a visible outline when focused with the keyboard.
+
 `[portal]` takes:
 
 * `bind`: the listen address, such as `0.0.0.0:8080`.

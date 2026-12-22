@@ -294,7 +294,7 @@ td:has(> .filling:not([hidden])) { color: var(--muted); }
 #address { color: var(--muted); text-align: left; text-decoration: underline dotted; text-underline-offset: 0.25rem; }
 #fleets { min-width: 0; max-width: 100%; }
 #fleets a { gap: 0.375rem; text-decoration: none; white-space: nowrap; }
-#fleets a:hover { text-decoration: underline; }
+#fleets a > span:last-child { text-decoration: underline; }
 #fleets select {
   min-width: 44px;
   max-width: 100%;
@@ -364,17 +364,17 @@ td:has(> .filling:not([hidden])) { color: var(--muted); }
 .readings dt, .chart-foot, .monitor .window { font-size: 0.875rem; }
 .readings dd { font-size: clamp(1.125rem, 2.3vw, 1.5rem); font-weight: 620; letter-spacing: -0.025em; }
 .readings dd.filling { font-size: 0.8rem; color: var(--muted); }
-.daily { color: var(--accent); }
 .readings abbr, .directory small { display: none; }
 .readings :is(.fresh, .count) { order: 2; flex: 0 1 auto; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.5rem; }
 .readings::before { content: ""; order: 1; flex-basis: 100%; border-top: 1px solid var(--border); }
 .readings :is(.fresh, .count) dd { font-size: 0.9375rem; font-weight: 550; letter-spacing: 0; }
 .monitor .single, .monitor .window { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 0.75rem; }
 .monitor .single { gap: 0.25rem 0.6rem; min-height: 44px; flex-wrap: nowrap; text-decoration: none; }
-.single > svg { flex-shrink: 0; }
-.single .worker-link-text { flex: 1; min-width: 0; }
+.single > svg { flex-shrink: 0; color: var(--muted); }
+.single .worker-link-text { flex: 1; min-width: 0; color: var(--fg); }
 .single .shared { display: block; font-size: 0.85rem; }
-.single:hover b { text-decoration: underline; }
+.single b { color: var(--accent); text-decoration: underline; }
+.single:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .single > span:last-child { font-size: 1.25rem; }
 .monitor .directory :is(th, td), .more :is(th, td) { white-space: normal; font-size: 0.9rem; }
 #workers table { table-layout: fixed; }
@@ -384,7 +384,8 @@ td:has(> .filling:not([hidden])) { color: var(--muted); }
 .directory th { vertical-align: bottom; }
 .directory tr:last-child td { border-bottom: 0; }
 .directory td:first-child { max-width: 13rem; }
-#list a { font: 0.875rem ui-monospace, monospace; }
+#list a { font: 0.875rem ui-monospace, monospace; text-decoration: underline; }
+#workers td a { font-weight: 700; }
 #workers th { font-size: 0.8125rem; }
 #workers .meta { display: block; font-size: 0.8125rem; margin-top: -0.25rem; }
 .monitor #chart .tabs { margin: 0; gap: 0.25rem; }

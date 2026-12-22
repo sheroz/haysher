@@ -156,7 +156,7 @@ def percentile(values, p):
     return ordered[max(0, math.ceil(p * len(ordered)) - 1)]
 
 
-def test_a_thousand_workers_hold_the_spec_figures(target):
+def test_a_thousand_workers_hold_the_spec_figures(target, record_property):
     first, last = WALLET["index"]["simulated_miners"]
     addresses = target.chain.call("deriveaddresses", WALLET["descriptor"], [first, last])
     loads = []
@@ -260,6 +260,9 @@ def test_a_thousand_workers_hold_the_spec_figures(target):
         "closed": [reason for report in reports for reason in report["closed"]][:5],
     }
     print(f"\nload figures: {json.dumps(figures, indent=2)}")
+    record_property("remote", json.dumps(isinstance(target, Remote)))
+    for figure, reading in figures.items():
+        record_property(figure, json.dumps(reading))
     if isinstance(target, Remote):
         return
 

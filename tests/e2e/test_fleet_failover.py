@@ -27,7 +27,7 @@ def username(fleet):
 
 @pytest.mark.parametrize("fault", FAULTS)
 def test_a_failing_template_source_hands_work_to_another_node_without_a_disconnect(
-    fleet_pool, regtest_fleet, fault
+    fleet_pool, regtest_fleet, fault, record_property
 ):
     pool, fleet = fleet_pool, regtest_fleet
     wait_until(lambda: selected(pool) == "primary", 30, "work from the primary")
@@ -41,7 +41,9 @@ def test_a_failing_template_source_hands_work_to_another_node_without_a_disconne
     fail(fleet.nodes[0])
     try:
         wait_until(lambda: selected(pool) in ("node1", "node2"), budget, "work from another node")
-        assert time.monotonic() - failed <= budget
+        took = time.monotonic() - failed
+        record_property("failover_secs", round(took, 2))
+        assert took <= budget
         status, body = health(pool)
         assert (status, body["status"], body["checks"]["node"]) == (200, "degraded", "degraded")
         assert body["checks"]["nodes"] == {"fit": 2, "configured": 3}
@@ -56,7 +58,9 @@ def test_a_failing_template_source_hands_work_to_another_node_without_a_disconne
         restore(fleet.nodes[0])
 
     wait_until(lambda: selected(pool) == "primary", 60, "the primary taking sourcing back")
-    assert time.monotonic() - restored >= RECOVERY, "not before its recovery window"
+    took = time.monotonic() - restored
+    record_property("recovery_secs", round(took, 2))
+    assert took >= RECOVERY, "not before its recovery window"
     assert health(pool)[1]["checks"]["nodes"] == {"fit": 3, "configured": 3}
     assert miner.client.alive()
     assert miner.submit(miner.share()) is True

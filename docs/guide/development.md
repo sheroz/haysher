@@ -113,6 +113,31 @@ pytest with two workers. `E2E_PYTHON` names the Python that makes `.venv` where 
 | `tests/e2e/run.sh -m load` | A marked group in place of the default run |
 | `E2E_JOBS=2 tests/e2e/run.sh` | The default run, with cargo and the fixed-target node building on 2 jobs, for a host that runs hot |
 
+Each run records itself, whether it passes, fails, or is stopped:
+
+| File | What it holds |
+| --- | --- |
+| `results/e2e/<run>.log` | The console output, with the pool's and the node's logs for each failed test |
+| `results/e2e/<run>.xml` | pytest's JUnit report, with every test's outcome and time |
+| `e2e-results.log` | A line for each run: its verdict, counts, duration, version, machine, and failed tests |
+| `e2e-metrics.jsonl` | A JSON object for each run: the figures its tests recorded, and the time of each test that took a second or more |
+
+`<run>` is the run's start time, such as `20260131-094500`, and opens its line in `e2e-results.log`, so
+`grep Failed` there names the log to open. The last two files are the history. They are in `results/e2e/`
+too, which git ignores, unless `HAYSHER_E2E_HISTORY` names another directory, in the environment or in
+`tests/e2e/run.env` ([run.env.example](../../tests/e2e/run.env.example)). A run that never reaches a test,
+as when the build fails, is not recorded, nor is pytest run without `run.sh`.
+
+A test records a figure with pytest's `record_property`, a number or JSON text. The load run gives the
+figures to follow over time: the default run's timings move with its workers and the machine's load, so
+compare only runs with the same arguments on the same machine. This lists the load run's job fan-out, for
+each version:
+
+```sh
+jq -r '.version as $v | .figures[]? | select(.fan_out_p99_ms) | "\($v) \(.fan_out_p99_ms) ms"' \
+  results/e2e/e2e-metrics.jsonl
+```
+
 * CI does not run the suite: run it yourself before you send a change.
 * Each test has 120 seconds ([pytest.ini](../../tests/e2e/pytest.ini)).
 * The default run leaves out two marked groups. `-m load` runs 1,000 simulated workers against a pool, and

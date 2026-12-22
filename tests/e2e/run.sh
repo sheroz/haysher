@@ -11,9 +11,21 @@
 # E2E_JOBS sets cargo's build jobs, and the fixed-target node's, for a host that runs hot; cargo's default
 # otherwise, and 2 for the node. E2E_PYTHON names the Python that makes .venv, such as python3.14 where python3
 # is older; python3 by default.
+#
+# Each run leaves its console log and JUnit report in results/e2e, named by its start time, and record.py adds its
+# verdict and figures to the history in the directory HAYSHER_E2E_HISTORY names, results/e2e by default. That
+# setting comes from the environment, then from run.env beside this script (see run.env.example).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+
+results=results/e2e
+history=${HAYSHER_E2E_HISTORY:-}
+if [[ -z $history && -f tests/e2e/run.env ]]; then
+  source tests/e2e/run.env
+  history=${HAYSHER_E2E_HISTORY:-}
+fi
+history=${history:-$results}
 
 # The suite needs Python 3.14: some tests fail on older releases. Checked first, before anything builds.
 python=${E2E_PYTHON:-python3}
@@ -49,4 +61,29 @@ for arg in "$@"; do
     targets=()
   fi
 done
-HAYSHER_BIN=$PWD/target/release/haysher exec .venv/bin/pytest "${targets[@]}" -n 2 "$@"
+
+mkdir -p "$results"
+run=$(date +%Y%m%d-%H%M%S)
+log=$results/$run.log
+report=$results/$run.xml
+export HAYSHER_BIN=$PWD/target/release/haysher
+# Through the pipe, pytest keeps the terminal's colours and width; record.py takes the colours out of the log.
+colour=auto
+if [[ -t 1 ]]; then
+  colour=yes
+  COLUMNS=$(tput cols 2>/dev/null) && export COLUMNS
+fi
+# The record gives the workers with the arguments, as timings depend on them.
+args=$*
+if [[ " $args" != *" -n"* ]]; then
+  args="-n 2${args:+ $args}"
+fi
+# Ctrl-C stops pytest, while tee and this script stay to write its last lines and record the run.
+trap : INT
+set +e
+.venv/bin/pytest "${targets[@]}" --color="$colour" -n 2 "$@" --junitxml="$report" 2>&1 | tee -i "$log"
+status=${PIPESTATUS[0]}
+.venv/bin/python tests/e2e/record.py --run "$run" --status "$status" --args="$args" \
+  --version "$("$HAYSHER_BIN" --version | cut -d' ' -f2)" --log "$log" --report "$report" --history "$history" ||
+  echo "error: the run could not be recorded" >&2
+exit "$status"
