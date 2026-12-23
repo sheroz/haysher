@@ -1,6 +1,8 @@
 """A Compose regtest node under its own project name and ports, so runs can sit side by side."""
 
+import contextlib
 import fcntl
+import itertools
 import os
 import pathlib
 import socket
@@ -25,20 +27,33 @@ PAYOUT_PASSPHRASE = "regtest-payouts"
 FUNDER_WALLET = "funder"
 
 
-_issued = set()
+def _own_ports():
+    """The ports of a block no other process issues from, over and over. The process claims the block by keeping
+    its first port bound, which the system releases when the process ends, however it ends. The blocks lie below
+    the range systems take an outgoing connection's port from, and hold none of live.py's fixed ports."""
+    for first in range(20_000, 28_000, 250):
+        with socket.socket() as claim:
+            try:
+                claim.bind(("127.0.0.1", first))
+            except OSError:
+                continue
+            yield from itertools.cycle(range(first + 1, first + 250))
+    raise AssertionError("every block of ports is claimed")
+
+
+_ports = _own_ports()
 
 
 def free_port():
-    """A port free now and never returned before in this process. The port is released at once, so the kernel
-    may offer it again to the next caller: a pool taking eight in a row once got one twice, and the second
-    listener could not bind."""
-    while True:
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
-        if port not in _issued:
-            _issued.add(port)
-            return port
+    """A port free now, which neither another run or worker nor an outgoing connection takes before the caller
+    listens on it, or while a pool restarts."""
+    for port in _ports:
+        with socket.socket() as probe:
+            # As the pool's listeners: a port whose last connections are still closing is free.
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            with contextlib.suppress(OSError):
+                probe.bind(("127.0.0.1", port))
+                return port
 
 
 def build(compose_file=COMPOSE_FILE):
