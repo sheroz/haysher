@@ -24,7 +24,7 @@ use super::{
 use crate::{
     failpoint,
     geo::Country,
-    metrics,
+    log, metrics,
     mining::{
         coinbase::{EXTRANONCE_LEN, EXTRANONCE_PREFIX_LEN, MINER_EXTRANONCE_LEN},
         extranonce::ExtranoncePrefix,
@@ -47,6 +47,9 @@ const MAX_UNAUTHORIZED_SUBMITS: u32 = 16;
 /// Refused authorizations a connection may ask for before it is closed. Each is logged, so without a bound
 /// a hostile client could fill the log.
 const MAX_REFUSED_AUTHORIZATIONS: u32 = 16;
+/// Authorizations a connection may have logged at info; the rest go to debug. A miner needs one, a proxy may
+/// send one for each of its workers, and neither is closed for more.
+const LOGGED_AUTHORIZATIONS: u32 = 16;
 
 /// Why a session ended.
 struct Close(String);
@@ -114,6 +117,7 @@ struct Session {
     template_seq: Option<u64>,
     unauthorized_submits: u32,
     refused_authorizations: u32,
+    authorizations: u32,
 }
 
 pub async fn run(stream: TcpStream, peer: SocketAddr, pool: Arc<Pool>, context: Arc<Context>) {
@@ -143,6 +147,7 @@ pub async fn run(stream: TcpStream, peer: SocketAddr, pool: Arc<Pool>, context: 
         template_seq: None,
         unauthorized_submits: 0,
         refused_authorizations: 0,
+        authorizations: 0,
     };
     let mut vardiff_tick = tokio::time::interval(session.context.vardiff.share_interval);
     // A connection that never authorizes would otherwise hold its task and extranonce prefix forever, as
@@ -345,7 +350,17 @@ impl Session {
             self.vendor.clone(),
             self.country.clone(),
         );
-        tracing::info!(
+        self.authorizations = self.authorizations.saturating_add(1);
+        let logged = self.authorizations <= LOGGED_AUTHORIZATIONS;
+        if self.authorizations == LOGGED_AUTHORIZATIONS + 1 {
+            tracing::info!(
+                peer = %self.peer,
+                logged = LOGGED_AUTHORIZATIONS,
+                "the connection's further V1 authorizations are logged at debug"
+            );
+        }
+        log::info_if!(
+            logged,
             address = %worker.username.address,
             worker = %worker.username.worker,
             handle = %worker.handle,
@@ -354,7 +369,7 @@ impl Session {
             "V1 authorized"
         );
         if let Some(fixed) = self.fixed {
-            tracing::info!(handle = %worker.handle, difficulty = fixed, "fixed share difficulty");
+            log::info_if!(logged, handle = %worker.handle, difficulty = fixed, "fixed share difficulty");
         }
         self.worker = Some((name.to_owned(), worker));
         if self.vardiff.is_none() || self.fixed.is_some() {

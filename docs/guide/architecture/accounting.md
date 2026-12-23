@@ -337,7 +337,9 @@ database backup that lags the wallet fails these checks, so a restore needs no s
 safe: a batch the backup forgot is a transaction the wallet sent that no batch made.
 
 While running, each interval also compares what the wallet holds with what the books expect and reports it
-as `haysher_wallet_covers_liabilities`; that check reports only and halts nothing.
+as `haysher_wallet_covers_liabilities`; that check reports only and halts nothing. The log has an error with the
+sats held and due when the wallet falls short, again each hour while it stays so, and a line when it covers them
+again.
 
 ## Balance Tokens
 

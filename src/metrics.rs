@@ -51,6 +51,7 @@ const CONNECTIONS_SENT_AWAY: &str = "haysher_connections_sent_away_total";
 const SHARE_RESPONSE: &str = "haysher_share_response_seconds";
 const SUBMISSION: &str = "haysher_block_submission_seconds";
 const NODE_SUBMISSION: &str = "haysher_node_submission_seconds";
+const BLOCKS_UNANSWERED: &str = "haysher_blocks_unanswered";
 const WORKERS: &str = "haysher_workers_connected";
 const JOURNAL_COMMIT: &str = "haysher_journal_commit_seconds";
 const JOURNAL_FAILED: &str = "haysher_journal_failed";
@@ -205,6 +206,10 @@ pub async fn install(bind: SocketAddr) -> Result<Endpoint, MetricsError> {
     metrics::describe_histogram!(
         NODE_SUBMISSION,
         "Seconds each node took to answer a found block, by node and answer: success, reject, or unanswered"
+    );
+    metrics::describe_gauge!(
+        BLOCKS_UNANSWERED,
+        "Found blocks no node has answered for, sent again until one does"
     );
     metrics::describe_gauge!(
         WORKERS,
@@ -476,6 +481,10 @@ pub fn block_submitted(seconds: f64) {
 pub fn node_submission(node: &str, answer: &'static str, seconds: f64) {
     metrics::histogram!(NODE_SUBMISSION, "node" => node.to_owned(), "answer" => answer)
         .record(seconds);
+}
+
+pub fn set_blocks_unanswered(blocks: usize) {
+    metrics::gauge!(BLOCKS_UNANSWERED).set(blocks as f64);
 }
 
 pub fn journal_committed(seconds: f64) {

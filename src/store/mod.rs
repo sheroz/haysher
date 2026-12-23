@@ -25,7 +25,7 @@ use std::{
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use tokio::sync::oneshot;
 
-use crate::task;
+use crate::{log::Lasting, task};
 
 /// The database file inside the data directory.
 pub const DATABASE: &str = "haysher.sqlite3";
@@ -92,6 +92,8 @@ struct Writer {
     /// The write-ahead log, which a sync flushes to disk.
     wal: PathBuf,
     unsynced: Unsynced,
+    /// The failure of the journal's syncs, for the log.
+    failing: Lasting,
     status: Arc<SyncStatus>,
 }
 
@@ -134,7 +136,28 @@ impl Writer {
         }
         self.unsynced.synced();
         self.status.synced();
+        if let Some(ended) = self.failing.recovered() {
+            tracing::info!(
+                failures = ended.failures,
+                seconds = ended.lasted.as_secs(),
+                "the journal is synced again"
+            );
+        }
         Ok(())
+    }
+
+    /// Syncs the journal if a sync is due at `now`.
+    fn sync_if_due(&mut self, now: Instant) {
+        if !self.unsynced.due(now) {
+            return;
+        }
+        if let Err(e) = self.sync() {
+            if let Some(failures) = self.failing.failed(now) {
+                tracing::error!(failures, "cannot sync the journal: {e}");
+            }
+            // Try again after another interval rather than at once.
+            self.unsynced.retry(now);
+        }
     }
 
     /// Serves `queue` until every handle is dropped, syncing each journal commit within [`SYNC_AFTER`].
@@ -156,14 +179,7 @@ impl Writer {
             if let Some(request) = request {
                 request(&mut self);
             }
-            let now = Instant::now();
-            if self.unsynced.due(now)
-                && let Err(e) = self.sync()
-            {
-                tracing::error!("cannot sync the journal: {e}");
-                // Try again after another interval rather than at once.
-                self.unsynced.retry(now);
-            }
+            self.sync_if_due(Instant::now());
         }
         if self.unsynced.deadline().is_some()
             && let Err(e) = self.sync()
@@ -271,6 +287,7 @@ impl Store {
             connection,
             wal: wal.into(),
             unsynced: Unsynced::default(),
+            failing: Lasting::default(),
             status: status.clone(),
         };
         let (requests, queue) = mpsc::channel::<Request>();
@@ -412,7 +429,10 @@ fn migrate(connection: &mut Connection, applied: usize) -> rusqlite::Result<()> 
 mod tests {
     use std::time::Duration;
 
+    use tracing::Level;
+
     use super::*;
+    use crate::log::testing::capture;
 
     /// A fresh path for a test database.
     fn path(name: &str) -> PathBuf {
@@ -577,6 +597,36 @@ mod tests {
         store.commit(|t| insert_block(t, "c")).await.unwrap();
         assert_eq!(status.syncs(), syncs + 1);
         assert_eq!(status.unsynced_for(later), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_journal_that_cannot_be_synced_is_logged_once_a_minute_and_once_it_is() {
+        let log = capture();
+        let path = path("failing");
+        drop(Store::open(&path).unwrap());
+        let mut writer = Writer {
+            connection: Connection::open(&path).unwrap(),
+            // Inside a file, so opening it fails, and not for want of the log.
+            wal: path.join("wal"),
+            unsynced: Unsynced::default(),
+            failing: Lasting::default(),
+            status: Arc::new(SyncStatus::default()),
+        };
+        let start = Instant::now();
+        writer.unsynced.written(start);
+        for tries in 1..=300 {
+            writer.sync_if_due(start + SYNC_AFTER * tries);
+        }
+        let failed = log.lines(Level::ERROR, "cannot sync the journal");
+        assert_eq!(failed.len(), 3, "150 s: {failed:?}");
+        assert!(writer.unsynced.deadline().is_some(), "still to be synced");
+
+        writer.wal = path.with_extension("gone");
+        writer.sync_if_due(start + SYNC_AFTER * 301);
+        let [again] = &log.lines(Level::INFO, "the journal is synced again")[..] else {
+            panic!("{}", log.text());
+        };
+        assert!(again.contains("failures=300 seconds=149"), "{again}");
     }
 
     #[tokio::test]

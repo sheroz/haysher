@@ -2,12 +2,15 @@
 pool, and what a panic does."""
 
 import re
+import resource
+import socket
 import subprocess
+import time
 
 import pytest
 
-from clients.sv1 import ConnectionClosed, Sv1Miner
-from clients.sv2 import Sv2Miner
+from clients.sv1 import ConnectionClosed, Sv1Client, Sv1Miner
+from clients.sv2 import Sv2Client, Sv2Miner
 from wait import wait_until
 
 # A line of the log: its time, level, and the rest.
@@ -150,3 +153,71 @@ def test_a_panic_in_a_background_task_stops_the_pool(pool_factory, miner_usernam
     assert pool.journal() == []
     pool.env = {}
     pool.start()
+
+
+def lines(pool, text, level="INFO"):
+    return [line for line in pool.logs().splitlines() if text in line and f" {level} " in line]
+
+
+def test_one_v1_connection_logs_a_bounded_number_of_authorizations(pool_factory, miner_username):
+    pool = pool_factory(env={"RUST_LOG": "haysher=debug"})
+    client = Sv1Client(pool.solo_v1_port)
+    client.subscribe()
+    for i in range(100):
+        assert client.request("mining.authorize", f"{miner_username}{i}", "x")["result"] is True
+    assert len(lines(pool, "V1 authorized")) == 16
+    assert len(lines(pool, "V1 authorized", "DEBUG")) == 84
+    assert len(lines(pool, "further V1 authorizations are logged at debug")) == 1
+    # Another connection has its own.
+    Sv1Miner(pool.solo_v1_port, miner_username)
+    assert len(lines(pool, "V1 authorized")) == 17
+
+
+def test_one_v2_connection_logs_a_bounded_number_of_channels(pool_factory, miner_username):
+    pool = pool_factory(env={"RUST_LOG": "haysher=debug"})
+    client = Sv2Client()
+    client.connect(pool.solo_v2_port, pin=pool.authority_key())
+    client.setup()
+    for i in range(1, 101):
+        opened = client.open_extended(miner_username)
+        assert opened["channel_id"] == i
+        # CloseChannel: the channel's id and an empty reason, with the bit that marks a channel's message.
+        client.command("raw_frame", msg_type=0x18, ext_type=0x8000, payload=i.to_bytes(4, "little").hex() + "00")
+    wait_until(lambda: len(lines(pool, "V2 channel closed", "DEBUG")) == 36, 10, "the closes logged")
+    for text in ["V2 channel opened", "V2 channel closed"]:
+        assert len(lines(pool, text)) == 64
+        assert len(lines(pool, text, "DEBUG")) == 36
+    assert len(lines(pool, "further V2 channels are logged at debug")) == 1
+    client.close()
+
+
+def test_a_connection_refused_at_setup_again_and_again_is_closed(pool):
+    client = Sv2Client()
+    client.connect(pool.solo_v2_port, pin=pool.authority_key())
+    for _ in range(16):
+        assert client.setup(min_version=9, max_version=9)["event"] == "setup_error"
+    client.send("setup", min_version=9, max_version=9)
+    wait_until(lambda: "too many refused SetupConnection" in pool.logs(), 10, "the close")
+    assert len(lines(pool, "V2 SetupConnection refused", "WARN")) == 17
+    client.close()
+
+
+def test_a_listener_out_of_descriptors_is_logged_at_its_start_and_end(pool, miner_username):
+    Sv1Miner(pool.solo_v1_port, miner_username)
+    pid = pool.process.pid
+    limits = resource.prlimit(pid, resource.RLIMIT_NOFILE)
+    # Below what the pool has open, so it can open nothing more; what it has open works on.
+    resource.prlimit(pid, resource.RLIMIT_NOFILE, (3, limits[1]))
+    waiting = [socket.create_connection(("127.0.0.1", port)) for port in (pool.solo_v1_port, pool.solo_v2_port)]
+    failure = "cannot accept connections"
+    wait_until(lambda: len(lines(pool, failure, "ERROR")) == 2, 10, "both listeners' failures")
+    time.sleep(1)
+    resource.prlimit(pid, resource.RLIMIT_NOFILE, limits)
+    wait_until(lambda: len(lines(pool, "accepting connections again")) == 2, 10, "both listeners' recovery")
+    failed = lines(pool, failure, "ERROR")
+    assert len(failed) == 2, "one line for each, over a second of retries"
+    for line, transport, port in zip(sorted(failed, key=lambda l: "V2" in l), ["V1", "V2-native"], [pool.solo_v1_port, pool.solo_v2_port]):
+        assert "pool=solo" in line and f"transport={transport} " in line and f"127.0.0.1:{port}" in line
+    for connection in waiting:
+        connection.close()
+    Sv1Miner(pool.solo_v1_port, miner_username)

@@ -411,11 +411,14 @@ pub fn placed(connection: &Connection, hash: BlockHash) -> rusqlite::Result<Opti
         .optional()
 }
 
-/// The blocks the node never answered for, oldest first.
-pub fn unanswered(transaction: &Transaction) -> rusqlite::Result<Vec<BlockHash>> {
-    let mut statement = transaction
-        .prepare("SELECT hash FROM blocks WHERE result IS NULL ORDER BY found_at, hash")?;
-    statement.query_map([], |row| hash(row, 0))?.collect()
+/// The blocks the node never answered for, oldest first, each with the Unix time it was found.
+pub fn unanswered(transaction: &Transaction) -> rusqlite::Result<Vec<(BlockHash, u64)>> {
+    let mut statement = transaction.prepare(
+        "SELECT hash, found_at FROM blocks WHERE result IS NULL ORDER BY found_at, hash",
+    )?;
+    statement
+        .query_map([], |row| Ok((hash(row, 0)?, row.get::<_, i64>(1)? as u64)))?
+        .collect()
 }
 
 /// A block whose status follows the chain.
@@ -636,7 +639,9 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(store.commit(unanswered).await.unwrap(), [hashes.2]);
+        let unanswered = store.commit(unanswered).await.unwrap();
+        assert_eq!(unanswered.len(), 1);
+        assert_eq!(unanswered[0].0, hashes.2);
         let tracked = |min_height| {
             store.commit(move |t| {
                 Ok(tracked(t, min_height)?

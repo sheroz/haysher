@@ -239,6 +239,7 @@ impl<N: NodeClient> Watcher<N> {
             };
             match result {
                 Ok(sourced) => {
+                    self.health.lock().unwrap().observe_template();
                     longpollid = Some(sourced.block.longpollid.clone());
                     prevhash = Some(sourced.block.previousblockhash);
                     self.view.send_if_modified(|view| {
@@ -338,7 +339,7 @@ impl<N: NodeClient> Watcher<N> {
     fn fail(&self, e: NodeError) {
         let state = {
             let mut health = self.health.lock().unwrap();
-            health.observe_call::<()>(&Err(e));
+            health.observe_template_failure(&e, Instant::now().into_std());
             health.state().clone()
         };
         self.view.send_modify(|view| {
@@ -381,9 +382,10 @@ async fn new_tip(
 #[cfg(test)]
 mod tests {
     use bitcoin::hashes::Hash;
+    use tracing::Level;
 
     use super::*;
-    use crate::node::fake::FakeNode;
+    use crate::{log::testing::capture, node::fake::FakeNode};
 
     async fn next(work: &mut watch::Receiver<Work>) -> Work {
         tokio::time::timeout(Duration::from_secs(60), work.changed())
@@ -542,6 +544,37 @@ mod tests {
         assert_eq!(
             template.block.previousblockhash,
             before.block.previousblockhash
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn templates_that_keep_failing_are_logged_once_a_minute_until_one_arrives() {
+        let log = capture();
+        let (node, mut work) = started();
+        next_template(&mut work).await;
+        node.set_template_failure(Some(NodeError::Rpc {
+            code: -1,
+            message: "on purpose".into(),
+        }));
+        assert!(matches!(next(&mut work).await, Work::None));
+        tokio::time::sleep(Duration::from_secs(150)).await;
+        let failed = log.lines(Level::WARN, "node call failed");
+        assert_eq!(failed.len(), 3, "{failed:?}");
+        assert!(failed[0].contains("failures=1 ") || failed[0].ends_with("failures=1"));
+        assert_eq!(
+            log.lines(Level::INFO, "node healthy").len(),
+            1,
+            "at the start"
+        );
+
+        node.set_template_failure(None);
+        next_template(&mut work).await;
+        let healthy = log.lines(Level::INFO, "node healthy");
+        assert_eq!(healthy.len(), 2, "{healthy:?}");
+        assert!(healthy[1].contains("failures="));
+        assert!(
+            !log.lines(Level::DEBUG, "while its templates fail")
+                .is_empty()
         );
     }
 

@@ -39,7 +39,7 @@ use super::{
 use crate::{
     failpoint,
     geo::Country,
-    metrics,
+    log, metrics,
     mining::pool::Pool,
     node::template::Work,
     stratum::{Context, Rejection, admission::Meter, username},
@@ -58,6 +58,11 @@ const MAX_CHANNELS: usize = 64;
 const MAX_BURST: usize = 64;
 /// Refused channel opens a connection may ask for before it is closed. Each is logged.
 const MAX_REFUSED_OPENS: u32 = 16;
+/// Refused SetupConnection messages a connection may send before it is closed. Each is logged.
+const MAX_REFUSED_SETUPS: u32 = 16;
+/// Channels a connection may have logged at info as they open and close; those after go to debug. A connection
+/// may open and close channels without end, and an honest one opens no more than it can hold.
+const LOGGED_CHANNELS: u32 = MAX_CHANNELS as u32;
 /// Submits naming no open channel a connection may send before it is closed.
 const MAX_UNKNOWN_CHANNEL_SUBMITS: u32 = 16;
 /// The error code of a share refused because the journal failed: not one of SV2's own, which
@@ -86,6 +91,7 @@ struct Session {
     opened: bool,
     last_channel_id: u32,
     refused_opens: u32,
+    refused_setups: u32,
     unknown_channel_submits: u32,
     /// The hashrate the connection's accepted shares show, over all its channels, for `[admission]`.
     meter: Meter,
@@ -129,6 +135,7 @@ pub async fn run(
         opened: false,
         last_channel_id: 0,
         refused_opens: 0,
+        refused_setups: 0,
         unknown_channel_submits: 0,
         meter: Meter::new(Instant::now()),
     };
@@ -360,7 +367,12 @@ impl Session {
             }
             AnyMessageOwned::Mining(MiningOwned::CloseChannel(close)) => {
                 if self.channels.remove(&close.channel_id).is_some() {
-                    tracing::info!(peer = %self.peer, channel = close.channel_id, "V2 channel closed");
+                    log::info_if!(
+                        close.channel_id <= LOGGED_CHANNELS,
+                        peer = %self.peer,
+                        channel = close.channel_id,
+                        "V2 channel closed"
+                    );
                 }
                 Ok(())
             }
@@ -411,6 +423,10 @@ impl Session {
             %error_code,
             "V2 SetupConnection refused"
         );
+        self.refused_setups += 1;
+        if self.refused_setups > MAX_REFUSED_SETUPS {
+            return Err(Close("too many refused SetupConnection messages".into()));
+        }
         self.send_common(CommonMessagesOwned::SetupConnectionError(
             SetupConnectionErrorOwned {
                 flags,
@@ -456,7 +472,16 @@ impl Session {
                     .await;
             }
         };
-        tracing::info!(
+        // Channel ids count up from 1, so an id is how many the connection has opened.
+        if id == LOGGED_CHANNELS + 1 {
+            tracing::info!(
+                peer = %self.peer,
+                logged = LOGGED_CHANNELS,
+                "the connection's further V2 channels are logged at debug"
+            );
+        }
+        log::info_if!(
+            id <= LOGGED_CHANNELS,
             address = %channel.worker.username.address,
             worker = %channel.worker.username.worker,
             handle = %channel.worker.handle,

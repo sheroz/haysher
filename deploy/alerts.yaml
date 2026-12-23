@@ -103,6 +103,50 @@ groups:
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
 
+      - uid: block-unanswered
+        title: Block unanswered
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: A found block has had no answer from any node for a minute. It is worth nothing until one takes it.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: grafanacloud-prom
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max(haysher_blocks_unanswered{host="eu"})
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      # increase() would miss the first rejection: the series does not exist until then.
+      - uid: block-rejected
+        title: Block rejected
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: A node rejected a found block in the last 15 minutes; the log gives its hash and the node's reason.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1200, to: 0}
+            datasourceUid: grafanacloud-prom
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                (sum(haysher_node_submission_seconds_count{host="eu", answer="reject"}) or vector(0))
+                - (sum(haysher_node_submission_seconds_count{host="eu", answer="reject"} offset 15m) or vector(0))
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
       - uid: payouts-stopped
         title: Payouts paused or halted
         condition: C
@@ -139,6 +183,48 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: wallet-short
+        title: Payout wallet short
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: The payout wallet has held less than miners are owed and the fee reserve for 10 minutes; the log says by how much.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: grafanacloud-prom
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                min(haysher_wallet_covers_liabilities{host="eu"})
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [1]}}]}
+
+      - uid: payout-late
+        title: Payout batch late
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: A payout batch has been unconfirmed for over a day, and holds the balances it pays.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: grafanacloud-prom
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max(haysher_payout_batch_oldest_unconfirmed_seconds{host="eu"})
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [86400]}}]}
 
       - uid: disk-filling
         title: Disk filling

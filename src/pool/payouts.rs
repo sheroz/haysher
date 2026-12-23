@@ -15,7 +15,7 @@
 use std::{
     collections::HashSet,
     sync::atomic::{AtomicBool, Ordering},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use bitcoin::{
@@ -30,7 +30,9 @@ use tokio::{
 use super::{ledger, reconcile};
 use crate::{
     config::{Payouts, Rate},
-    failpoint, metrics,
+    failpoint,
+    log::Lasting,
+    metrics,
     mining::pool::PoolId,
     node::NodeError,
     store::{Store, StoreError, backup},
@@ -43,6 +45,8 @@ use crate::{
 /// then a reorg that takes the transaction out leaves the batch reserved, its balances and inputs held, and
 /// the worker sends the same bytes again.
 pub const CONFIRMATIONS: i64 = 6;
+/// How often the log repeats that the wallet is short. Only the operator can end that, and an alert tells of it.
+const SHORT_REPEAT: Duration = Duration::from_secs(3600);
 
 /// An address a batch pays: its available balance in each pool, together in one output.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -391,14 +395,41 @@ async fn run(worker: Worker) {
     tracing::info!("payouts reconciled with the wallet and the chain");
     let mut ticks = tokio::time::interval_at(Instant::now() + interval, interval);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut short = Lasting::every(SHORT_REPEAT);
     loop {
         ticks.tick().await;
         if let Err(e) = worker.tick().await {
             tracing::warn!("payouts wait for the next interval: {e}");
         }
-        if let Err(e) = worker.cover().await {
-            tracing::warn!("cannot compare the wallet with the liabilities: {e}");
+        match worker.cover().await {
+            Ok((held, due)) => report_cover(&mut short, held, due, Instant::now()),
+            Err(e) => tracing::warn!("cannot compare the wallet with the liabilities: {e}"),
         }
+    }
+}
+
+/// Reports what the wallet holds, and whether that covers what is `due`, logging when it no longer does and when
+/// it does again.
+fn report_cover(short: &mut Lasting, held: Amount, due: Amount, now: Instant) {
+    metrics::set_wallet(held, held >= due);
+    let (held_sats, due_sats) = (held.to_sat(), due.to_sat());
+    if held < due {
+        if short.failed(now.into_std()).is_some() {
+            tracing::error!(
+                held_sats,
+                due_sats,
+                short_sats = due_sats - held_sats,
+                "the payout wallet holds less than miners are owed and the fee reserve"
+            );
+        }
+    } else if short.recovered().is_some() {
+        // Afresh, so that a wallet short again within the hour is logged at once.
+        *short = Lasting::every(SHORT_REPEAT);
+        tracing::info!(
+            held_sats,
+            due_sats,
+            "the payout wallet covers what miners are owed and the fee reserve again"
+        );
     }
 }
 
@@ -424,13 +455,11 @@ impl Worker {
         })
     }
 
-    /// Reports what the wallet holds, and whether that covers what miners are owed and the fee reserve.
-    async fn cover(&self) -> Result<(), Error> {
+    /// What the wallet holds, and what it must: what miners are owed and the fee reserve.
+    async fn cover(&self) -> Result<(Amount, Amount), Error> {
         let books = self.store.commit(reconcile::books).await?;
         let holdings = self.holdings().await?;
-        let due = reconcile::due(&books, &holdings);
-        metrics::set_wallet(holdings.held, holdings.held >= due);
-        Ok(())
+        Ok((holdings.held, reconcile::due(&books, &holdings)))
     }
 
     /// Takes every unconfirmed batch forward, then reserves the next if one is due. Nothing runs while
@@ -655,9 +684,11 @@ mod tests {
         BlockHash, Network, PubkeyHash, ScriptBuf, Sequence, TxIn, TxOut, Txid, Witness,
         absolute::LockTime, hashes::Hash, transaction::Version,
     };
+    use tracing::Level;
 
     use super::*;
     use crate::{
+        log::testing::capture,
         mining::pool::tests::id,
         pool::blocks::{self, FoundBlock},
         store::DATABASE,
@@ -674,6 +705,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Store::open(&dir.join(DATABASE)).unwrap()
+    }
+
+    #[test]
+    fn a_wallet_that_falls_short_is_logged_then_hourly_and_once_it_covers_again() {
+        let log = capture();
+        let start = Instant::now();
+        let mut short = Lasting::every(SHORT_REPEAT);
+        let mut report = |minute: u64, held: u64| {
+            let now = start + Duration::from_secs(60 * minute);
+            let (held, due) = (Amount::from_sat(held), Amount::from_sat(1_000));
+            report_cover(&mut short, held, due, now);
+        };
+        let lost = || log.lines(Level::ERROR, "holds less than miners are owed");
+        let back = || log.lines(Level::INFO, "covers what miners are owed");
+        report(0, 1_000);
+        assert_eq!(log.text(), "", "enough, to the satoshi");
+        report(1, 900);
+        assert!(lost()[0].ends_with("held_sats=900 due_sats=1000 short_sats=100"));
+        (2..=121).for_each(|minute| report(minute, 900));
+        assert_eq!(lost().len(), 3, "at 1, 61 and 121 minutes");
+        report(122, 1_000);
+        report(123, 1_000);
+        assert_eq!(back().len(), 1);
+        report(124, 999);
+        assert_eq!(lost().len(), 4, "a new shortfall is logged at once");
     }
 
     /// Credits `address` with an available balance in `pool`, as a released allocation of a block of its own

@@ -188,7 +188,7 @@ mining cannot hold its task.
 * **`SetupConnection`** must come first, and only once. The session accepts the mining protocol at version
   2 with the flags `REQUIRES_STANDARD_JOBS` and `REQUIRES_VERSION_ROLLING`. It refuses
   `REQUIRES_WORK_SELECTION`, since job declaration is not supported, and any unknown flag, naming them in
-  the error; a refusal keeps the socket open for another attempt.
+  the error; a refusal keeps the socket open for another attempt, up to 16 of them.
 * **Channels.** A connection may hold up to 64, each with its own extranonce prefix. Channel ids count up
   from 1 and are not reused within a connection. `CloseChannel` drops a channel and releases its prefix.
 * **Bursts.** The session handles every frame already read, up to 64, then sends one `SubmitSharesSuccess`
@@ -258,9 +258,15 @@ Each session bounds what a misbehaving client can cost, and closes the connectio
 | --- | --- | --- |
 | Input size | 16 KiB per line | 16 KiB per encrypted frame |
 | Time to start mining | `authorize_timeout_secs` to authorize | The same, from accept to the first open channel |
-| Refused attempts | 16 refused authorizations | 16 refused channel opens |
+| Refused attempts | 16 refused authorizations | 16 refused `SetupConnection` messages, and 16 refused channel opens |
 | Shares for nothing | 16 submits from an unauthorized worker | 16 submits to no open channel |
 | Protocol errors | Malformed JSON closes at once | A malformed frame or message, or a message before `SetupConnection`, closes at once |
 
-Refused authorizations and opens are bounded because each is logged; without a bound a hostile client
-could fill the log.
+Refused attempts are bounded because each is logged; without a bound a hostile client could fill the log.
+Accepted ones are not refused past a number, since a proxy may need many, but a connection has only its first
+16 V1 authorizations, or its first 64 V2 channels as they open and close, logged at `info`. One line then says
+that the rest are logged at `debug`.
+
+A listener that cannot accept connections, most likely for want of file descriptors, tries again every 100 ms.
+It logs an error when that starts, at most one a minute with a count while it lasts, and a line when it accepts
+again.

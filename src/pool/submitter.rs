@@ -18,13 +18,15 @@ use super::{
     pplns,
 };
 use crate::{
+    log::Lasting,
+    metrics,
     node::{
         NodeClient, NodeError,
         fleet::{Member, Standing, Status},
     },
     store::{Store, backup},
     task,
-    telemetry::round::Round,
+    telemetry::{self, round::Round},
 };
 
 /// How often unanswered blocks are resubmitted while any remain.
@@ -37,6 +39,14 @@ enum Answer {
     Success(String),
     /// A genuine reject.
     Reject(String),
+}
+
+impl Answer {
+    fn text(&self) -> &str {
+        match self {
+            Answer::Success(text) | Answer::Reject(text) => text,
+        }
+    }
 }
 
 /// Reads a submitblock outcome. An error that is not an answer, such as a refused connection or a timeout,
@@ -83,6 +93,7 @@ pub fn spawn<N: NodeClient>(
         answered,
         round,
         pending: Vec::new(),
+        failing: Lasting::default(),
     };
     task::spawn("block submitter", submitter.run(receiver));
     sender
@@ -97,11 +108,24 @@ struct Submitter<N> {
     round: Arc<Round>,
     /// Blocks awaiting an answer, oldest first.
     pending: Vec<Pending>,
+    /// The resubmissions that fail, for the log.
+    failing: Lasting,
 }
 
 struct Pending {
     hash: BlockHash,
     hex: Arc<str>,
+    /// When it was found.
+    since: tokio::time::Instant,
+    /// How many times it was sent.
+    attempts: u64,
+}
+
+/// What a submission came to.
+enum Outcome {
+    Answered(Answer),
+    /// None of this many nodes answered; with 0, every node was quarantined, and none was asked.
+    Unanswered(usize),
 }
 
 impl<N: NodeClient> Submitter<N> {
@@ -125,31 +149,35 @@ impl<N: NodeClient> Submitter<N> {
         let hex: Arc<str> = block.hex.as_str().into();
         let start = Instant::now();
         // In flight to every node before the block is written and recorded.
-        let answers = self.fan_out(&hex);
+        let since = tokio::time::Instant::now();
+        let (asked, answers) = self.fan_out(&hex);
         self.persist(&block).await;
-        match self.settle(block.hash, answers, false).await {
-            Some(answer) => {
+        match self.settle(block.hash, asked, answers, false).await {
+            Outcome::Answered(answer) => {
                 if matches!(answer, Answer::Success(_)) {
-                    crate::metrics::block_submitted(start.elapsed().as_secs_f64());
+                    metrics::block_submitted(start.elapsed().as_secs_f64());
                 }
                 self.record(block.hash, answer).await;
             }
-            None => {
-                tracing::warn!(
-                    hash = %block.hash,
-                    "block submission unanswered by every node; resubmitting until one answers"
-                );
-                self.pending.push(Pending {
+            Outcome::Unanswered(asked) => {
+                let pending = Pending {
                     hash: block.hash,
                     hex,
-                });
+                    since,
+                    attempts: 1,
+                };
+                // Each block's first failure is logged, whatever the pace of the lines after it.
+                self.failing.failed(tokio::time::Instant::now().into_std());
+                log_unanswered(&pending, asked, self.pending.len() + 1);
+                self.pending.push(pending);
+                metrics::set_blocks_unanswered(self.pending.len());
             }
         }
     }
 
-    /// Sends `hex` to every node not quarantined, each call in a task of its own, and returns their answers
-    /// as they arrive.
-    fn fan_out(&self, hex: &Arc<str>) -> mpsc::UnboundedReceiver<Answered> {
+    /// Sends `hex` to every node not quarantined, each call in a task of its own, and returns how many that is
+    /// and their answers as they arrive.
+    fn fan_out(&self, hex: &Arc<str>) -> (usize, mpsc::UnboundedReceiver<Answered>) {
         let quarantined: Vec<bool> = self
             .status
             .borrow()
@@ -158,10 +186,12 @@ impl<N: NodeClient> Submitter<N> {
             .map(|node| node.standing == Standing::Quarantined)
             .collect();
         let (sender, receiver) = mpsc::unbounded_channel();
+        let mut asked = 0;
         for (i, member) in self.nodes.iter().enumerate() {
             if quarantined.get(i) == Some(&true) {
                 continue;
             }
+            asked += 1;
             let (client, hex, sender) = (member.client.clone(), hex.clone(), sender.clone());
             tokio::spawn(async move {
                 let start = Instant::now();
@@ -169,17 +199,18 @@ impl<N: NodeClient> Submitter<N> {
                 let _ = sender.send((i, outcome, start.elapsed()));
             });
         }
-        receiver
+        (asked, receiver)
     }
 
-    /// Reads the answers as they arrive, and returns at the first success, leaving the rest to be logged as
-    /// they come. Without one, waits for every node: a reject if any rejected, or None if none answered.
+    /// Reads the answers of the `asked` nodes as they arrive, and returns at the first success, leaving the rest
+    /// to be logged as they come. Without one, waits for every node: a reject if any rejected.
     async fn settle(
         &self,
         hash: BlockHash,
+        asked: usize,
         mut answers: mpsc::UnboundedReceiver<Answered>,
         resubmission: bool,
-    ) -> Option<Answer> {
+    ) -> Outcome {
         let mut reject = None;
         while let Some((i, outcome, latency)) = answers.recv().await {
             let answer = read(outcome);
@@ -192,7 +223,7 @@ impl<N: NodeClient> Submitter<N> {
                             log_answer(&nodes[i].name, hash, &read(outcome), latency, resubmission);
                         }
                     });
-                    return Some(Answer::Success(result));
+                    return Outcome::Answered(Answer::Success(result));
                 }
                 Ok(Answer::Reject(reason)) => {
                     reject.get_or_insert(reason);
@@ -200,7 +231,10 @@ impl<N: NodeClient> Submitter<N> {
                 Err(_) => {}
             }
         }
-        reject.map(Answer::Reject)
+        match reject {
+            Some(reason) => Outcome::Answered(Answer::Reject(reason)),
+            None => Outcome::Unanswered(asked),
+        }
     }
 
     /// Writes the block's hex to disk and records it, each failure logged: neither holds up submission.
@@ -243,15 +277,29 @@ impl<N: NodeClient> Submitter<N> {
     /// Resubmits the unanswered blocks, stopping at the first that is still unanswered.
     async fn resubmit(&mut self) {
         let mut queue = std::mem::take(&mut self.pending).into_iter();
-        while let Some(pending) = queue.next() {
-            let answers = self.fan_out(&pending.hex);
-            match self.settle(pending.hash, answers, true).await {
-                Some(answer) => {
-                    tracing::info!(hash = %pending.hash, "block resubmitted");
+        while let Some(mut pending) = queue.next() {
+            let (asked, answers) = self.fan_out(&pending.hex);
+            pending.attempts += 1;
+            match self.settle(pending.hash, asked, answers, true).await {
+                Outcome::Answered(answer) => {
+                    tracing::info!(
+                        hash = %pending.hash,
+                        answer = answer.text(),
+                        age_secs = pending.since.elapsed().as_secs(),
+                        attempts = pending.attempts,
+                        "block resubmitted"
+                    );
                     self.record(pending.hash, answer).await;
+                    metrics::set_blocks_unanswered(queue.len());
                 }
-                None => {
-                    tracing::debug!(hash = %pending.hash, "block resubmission unanswered");
+                Outcome::Unanswered(asked) => {
+                    if self
+                        .failing
+                        .failed(tokio::time::Instant::now().into_std())
+                        .is_some()
+                    {
+                        log_unanswered(&pending, asked, queue.len() + 1);
+                    }
                     self.pending.push(pending);
                     self.pending.extend(queue);
                     return;
@@ -295,22 +343,37 @@ impl<N: NodeClient> Submitter<N> {
 
     /// Queues the blocks a previous run left unanswered, read back from their hex on disk.
     async fn load_unanswered(&mut self) {
-        let hashes = match self.store.commit(blocks::unanswered).await {
-            Ok(hashes) => hashes,
+        let found = match self.store.commit(blocks::unanswered).await {
+            Ok(found) => found,
             Err(e) => {
                 tracing::error!("cannot read unanswered blocks: {e}");
                 return;
             }
         };
-        for hash in hashes {
-            match std::fs::read_to_string(self.path(hash)) {
-                Ok(hex) => self.pending.push(Pending {
-                    hash,
-                    hex: hex.into(),
-                }),
-                Err(e) => tracing::error!(%hash, "cannot resubmit an unanswered block: {e}"),
+        let (now, unix) = (
+            tokio::time::Instant::now(),
+            telemetry::unix(SystemTime::now()),
+        );
+        for (hash, found_at) in found {
+            let path = self.path(hash);
+            match std::fs::read_to_string(&path) {
+                Ok(hex) => {
+                    let age = Duration::from_secs(unix.saturating_sub(found_at));
+                    self.pending.push(Pending {
+                        hash,
+                        hex: hex.into(),
+                        since: now.checked_sub(age).unwrap_or(now),
+                        attempts: 0,
+                    });
+                }
+                Err(e) => tracing::error!(
+                    %hash,
+                    path = %path.display(),
+                    "cannot resubmit an unanswered block: {e}"
+                ),
             }
         }
+        metrics::set_blocks_unanswered(self.pending.len());
         if !self.pending.is_empty() {
             tracing::info!(
                 count = self.pending.len(),
@@ -321,6 +384,32 @@ impl<N: NodeClient> Submitter<N> {
 
     fn path(&self, hash: BlockHash) -> PathBuf {
         self.dir.join(format!("{hash}.hex"))
+    }
+}
+
+/// Logs that no node answered for `pending`, one of `waiting` blocks. None of the `asked` nodes has it, so it is
+/// worth nothing until one does, and another miner's block may take its place meanwhile.
+fn log_unanswered(pending: &Pending, asked: usize, waiting: usize) {
+    let hash = pending.hash;
+    let age_secs = pending.since.elapsed().as_secs();
+    let attempts = pending.attempts;
+    if asked == 0 {
+        tracing::error!(
+            %hash,
+            age_secs,
+            attempts,
+            waiting,
+            "block submission unanswered: no node could be asked, as every one is quarantined; retrying"
+        );
+    } else {
+        tracing::error!(
+            %hash,
+            age_secs,
+            attempts,
+            waiting,
+            nodes = asked,
+            "block submission unanswered by every node; resubmitting until one answers"
+        );
     }
 }
 
@@ -357,7 +446,7 @@ fn log_answer(
             "unanswered"
         }
     };
-    crate::metrics::node_submission(node, label, latency.as_secs_f64());
+    metrics::node_submission(node, label, latency.as_secs_f64());
 }
 
 /// Writes through a temporary file, so a crash never leaves a partial block for resubmission to read, and
@@ -375,9 +464,11 @@ fn write_atomically(path: &Path, contents: &str) -> std::io::Result<()> {
 mod tests {
     use bitcoin::{Amount, hashes::Hash};
     use rusqlite::OptionalExtension;
+    use tracing::Level;
 
     use super::*;
     use crate::{
+        log::testing::{Captured, capture},
         mining::pool::tests::id,
         node::{fake::FakeNode, fleet::NodeStatus},
         store::DATABASE,
@@ -709,6 +800,111 @@ mod tests {
             ("submitted".into(), Some("accepted".into()))
         );
         assert_eq!(harness.others[0].submitted(), [block(1).hex]);
+    }
+
+    const UNANSWERED: &str = "block submission unanswered";
+
+    /// Waits for a line without letting the paused clock run ahead of the store's thread.
+    async fn logged(log: &Captured, text: &str) {
+        while log.lines(Level::INFO, text).is_empty() {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unanswered_block_is_an_error_repeated_once_a_minute_until_a_node_answers() {
+        let log = capture();
+        let harness = Harness::new("repeats");
+        harness
+            .node
+            .set_failure(Some(NodeError::Refused("down".into())));
+        let blocks = harness.spawn();
+        for n in [1, 2] {
+            blocks.send(block(n)).unwrap();
+        }
+        while log.lines(Level::ERROR, UNANSWERED).len() < 2 {
+            tokio::task::yield_now().await;
+        }
+        let first = &log.lines(Level::ERROR, UNANSWERED)[0];
+        let hash = block(1).hash;
+        assert!(
+            first.contains(&format!(
+                "hash={hash} age_secs=0 attempts=1 waiting=1 nodes=1"
+            )),
+            "{first}"
+        );
+        assert!(!log.text().contains("CRITICAL"));
+
+        tokio::time::sleep(Duration::from_millis(150_500)).await;
+        let lines = log.lines(Level::ERROR, UNANSWERED);
+        assert_eq!(
+            lines.len(),
+            4,
+            "one for each block, then two repeats: {lines:?}"
+        );
+        for (line, minute) in lines[2..].iter().zip([1, 2]) {
+            assert!(line.contains(&format!("hash={hash}")), "the oldest: {line}");
+            assert!(line.contains("waiting=2"), "{line}");
+            assert!(
+                line.contains(&format!("age_secs={}", 60 * minute)),
+                "{line}"
+            );
+        }
+
+        harness.node.set_submit_answer(Some("duplicate"));
+        harness.node.set_failure(None);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        logged(&log, "block resubmitted").await;
+        let back = &log.lines(Level::INFO, "block resubmitted")[0];
+        assert!(
+            back.contains(&format!("hash={hash} answer=\"duplicate\"")),
+            "{back}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_block_no_node_could_be_asked_about_says_so() {
+        let log = capture();
+        let harness = Harness::fleet("nobody", 2);
+        harness.status.send_modify(|status| {
+            for node in &mut status.nodes {
+                node.standing = Standing::Quarantined;
+            }
+        });
+        let blocks = harness.spawn();
+        blocks.send(block(1)).unwrap();
+        logged(&log, UNANSWERED).await;
+        let [line] = &log.lines(Level::ERROR, UNANSWERED)[..] else {
+            panic!("{}", log.text());
+        };
+        assert!(line.contains("no node could be asked"), "{line}");
+        assert!(harness.node.submitted().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_block_left_by_an_earlier_run_is_as_old_as_its_find() {
+        let log = capture();
+        let harness = Harness::new("age");
+        harness
+            .node
+            .set_failure(Some(NodeError::Refused("down".into())));
+        let (found, lost) = (block(1), block(2));
+        std::fs::write(harness.dir.join(format!("{}.hex", found.hash)), &found.hex).unwrap();
+        let at = telemetry::unix(SystemTime::now()) - 7_200;
+        for row in [found, lost.clone()] {
+            let insert = harness.store.commit(move |t| blocks::insert(t, &row, at));
+            insert.await.unwrap();
+        }
+        let _blocks = harness.spawn();
+        logged(&log, UNANSWERED).await;
+        let line = &log.lines(Level::ERROR, UNANSWERED)[0];
+        let age: u64 = line.split("age_secs=").nth(1).unwrap()[..4]
+            .parse()
+            .unwrap();
+        assert!((7_200..7_210).contains(&age), "{line}");
+        // The one whose hex is gone is named with the file that is missing.
+        let gone = &log.lines(Level::ERROR, "cannot resubmit an unanswered block")[0];
+        assert!(gone.contains(&format!("{}.hex", lost.hash)), "{gone}");
     }
 
     #[tokio::test]

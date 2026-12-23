@@ -146,6 +146,7 @@ No series carries a worker or an address label; per-worker figures are the porta
 | `haysher_share_response_seconds` | `pool`, `transport` | Histogram: from a share read to its answer written. |
 | `haysher_block_submission_seconds` | | Histogram: from a found block's submission to the first node's success. |
 | `haysher_node_submission_seconds` | `node`, `answer` | Histogram: each node's answer to a found block, `success`, `reject`, or `unanswered`. |
+| `haysher_blocks_unanswered` | | Found blocks no node has answered for, sent again until one does. |
 | `haysher_journal_commit_seconds` | | Histogram: how long a share journal commit took. |
 | `haysher_journal_failed` | | 1 once a journal commit failed: pooled and hybrid shares are refused until a restart. |
 | `haysher_journal_unsynced_seconds` | | How long the oldest journal commit not yet synced to disk has waited. |
@@ -194,6 +195,10 @@ worth knowing:
 * `SV2 authority key`: the key Stratum V2 miners pin, logged at each start.
 * `ready`: every listener is bound.
 * `block recorded as found`: a node accepted a block, with its hash and the node's answer.
+* `block submission unanswered`: no node took a found block yet. The pool sends it again each second and repeats
+  the line each minute; bring a node back, since another miner's block may take its place meanwhile.
+* `CRITICAL: a node rejected a block the pool found`, with the node's reason.
+* `the payout wallet holds less than miners are owed and the fee reserve`: with the sats held and due.
 * `a task panicked`: a bug in the pool, with its place in the code. In a miner's session it ends that session
   alone. In a task the pool cannot work without, the pool stops with an error, for systemd to start it again.
 * `the pool stopped`: the error that ended the pool, which standard error shows too.

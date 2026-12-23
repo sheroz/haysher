@@ -11,7 +11,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::Mutex,
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
 use tracing::{Level, Metadata, Subscriber};
@@ -26,6 +26,8 @@ const DEFAULT_FILTER: &str = "info,zeromq=error";
 const JOURNAL_STREAM: &str = "JOURNAL_STREAM";
 const PREFIX: &str = "haysher-";
 const SUFFIX: &str = ".log";
+/// How long apart the lines about one failure that lasts are.
+const REPEAT: Duration = Duration::from_secs(60);
 
 /// Reports a fault of the log itself on standard error. `eprintln!` panics where that is closed, and the panic
 /// hook would then wait for the log this thread holds.
@@ -34,6 +36,18 @@ macro_rules! report {
         let _ = writeln!(io::stderr(), $($text)*);
     }};
 }
+
+/// Logs at info if the first argument holds, else at debug.
+macro_rules! info_if {
+    ($info:expr, $($event:tt)*) => {
+        if $info {
+            tracing::info!($($event)*);
+        } else {
+            tracing::debug!($($event)*);
+        }
+    };
+}
+pub(crate) use info_if;
 
 #[derive(Debug, thiserror::Error)]
 #[error("cannot open the log {}: {source}", path.display())]
@@ -383,12 +397,85 @@ fn date(days: u64) -> (u64, u64, u64) {
     (era * 400 + year + next, month, day)
 }
 
+/// A failure that a retry may repeat for hours: logged when it starts, at most once a minute with a count while
+/// it lasts, and when it ends. One that comes and goes is held to the same pace.
+#[derive(Debug)]
+pub struct Lasting {
+    /// How long apart its lines are at least.
+    every: Duration,
+    /// The first and the last failure of the current run, None once a try succeeds.
+    run: Option<(Instant, Instant)>,
+    /// Failures since the log last told of an end.
+    failures: u64,
+    /// When the last line about a failure was due.
+    logged: Option<Instant>,
+    /// Whether the log told of the current run, so that it tells of its end too.
+    told: bool,
+}
+
+/// A failure that ended, for the log.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub failures: u64,
+    pub lasted: Duration,
+}
+
+impl Default for Lasting {
+    fn default() -> Lasting {
+        Lasting::every(REPEAT)
+    }
+}
+
+impl Lasting {
+    /// One logged at most once in `every`, for a failure that a retry each minute would not reveal more of.
+    pub fn every(every: Duration) -> Lasting {
+        Lasting {
+            every,
+            run: None,
+            failures: 0,
+            logged: None,
+            told: false,
+        }
+    }
+
+    /// Counts a failure at `now`. Returns how many there were if this one is to be logged.
+    pub fn failed(&mut self, now: Instant) -> Option<u64> {
+        let (first, _) = self.run.unwrap_or((now, now));
+        self.run = Some((first, now));
+        self.failures += 1;
+        if self.logged.is_some_and(|at| now < at + self.every) {
+            return None;
+        }
+        self.logged = Some(now);
+        self.told = true;
+        Some(self.failures)
+    }
+
+    /// Counts a success. Returns what ended if the log told of it.
+    pub fn recovered(&mut self) -> Option<Ended> {
+        let (first, last) = self.run.take()?;
+        if !std::mem::take(&mut self.told) {
+            return None;
+        }
+        Some(Ended {
+            failures: std::mem::take(&mut self.failures),
+            lasted: last - first,
+        })
+    }
+}
+
 /// The log of a test, as the pool would write it.
 #[cfg(test)]
 pub mod testing {
-    use std::sync::Arc;
+    use std::sync::{Arc, LazyLock};
+
+    use tracing::Dispatch;
 
     use super::*;
+
+    /// A second subscriber beside a test's own. With one alone, a line that another test's thread reaches first
+    /// would be judged by that thread, which has none, and stay off for every thread.
+    static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(collecting(false).1));
 
     pub struct Captured {
         lines: Arc<Mutex<Vec<u8>>>,
@@ -399,6 +486,19 @@ pub mod testing {
         pub fn text(&self) -> String {
             String::from_utf8(self.lines.lock().unwrap().clone()).unwrap()
         }
+
+        /// The lines at `level` or above that hold `text`.
+        pub fn lines(&self, level: Level, text: &str) -> Vec<String> {
+            let shown = |line: &&str| {
+                let logged: Level = line.split_whitespace().nth(1).unwrap().parse().unwrap();
+                logged <= level && line.contains(text)
+            };
+            self.text()
+                .lines()
+                .filter(shown)
+                .map(str::to_owned)
+                .collect()
+        }
     }
 
     /// Collects what this thread logs from now on, until the value is dropped.
@@ -406,13 +506,18 @@ pub mod testing {
         capture_marked(false)
     }
 
-    pub(super) fn capture_marked(marked: bool) -> Captured {
+    fn collecting(marked: bool) -> (Arc<Mutex<Vec<u8>>>, impl Subscriber + Send + Sync) {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let writer = Writer {
             sink: Sink::Captured(lines.clone()),
             marked,
         };
-        let subscriber = subscriber(writer, false, EnvFilter::new("trace"));
+        (lines, subscriber(writer, false, EnvFilter::new("trace")))
+    }
+
+    pub(super) fn capture_marked(marked: bool) -> Captured {
+        LazyLock::force(&SECOND);
+        let (lines, subscriber) = collecting(marked);
         Captured {
             lines,
             _guard: tracing::subscriber::set_default(subscriber),
@@ -561,6 +666,32 @@ mod tests {
             drop(Files::open(dir.clone(), Some(1), noon() + DAY).unwrap());
             assert_eq!(logs(), ["haysher-2026-12-24.log"], "kept over a restart");
         }
+    }
+
+    #[test]
+    fn a_failure_that_lasts_is_told_once_a_minute_and_at_its_end() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut lasting = Lasting::default();
+        assert_eq!(lasting.recovered(), None, "nothing failed");
+        let told: Vec<(u64, u64)> = (0..=150)
+            .filter_map(|s| Some((s, lasting.failed(at(s))?)))
+            .collect();
+        assert_eq!(told, [(0, 1), (60, 61), (120, 121)]);
+        let ended = Ended {
+            failures: 151,
+            lasted: Duration::from_secs(150),
+        };
+        assert_eq!(lasting.recovered(), Some(ended));
+        assert_eq!(lasting.recovered(), None, "once");
+
+        // It comes and goes every second: a line a minute, and an end for each.
+        let (mut starts, mut ends) = (Vec::new(), 0);
+        for s in 200..320 {
+            starts.extend(lasting.failed(at(s)));
+            ends += u32::from(lasting.recovered().is_some());
+        }
+        assert_eq!((starts, ends), (vec![1, 60], 2));
     }
 
     #[test]
