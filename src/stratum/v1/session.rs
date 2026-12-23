@@ -155,7 +155,7 @@ pub async fn run(stream: TcpStream, peer: SocketAddr, pool: Arc<Pool>, context: 
     let authorize_timeout = session.context.authorize_timeout;
     let authorize_deadline = tokio::time::sleep(authorize_timeout);
     tokio::pin!(authorize_deadline);
-    tracing::info!(%peer, pool = %session.pool.id, transport = %TRANSPORT, "V1 connection");
+    tracing::info!("V1 connection");
     let Close(reason) = loop {
         let result = tokio::select! {
             line = lines.next() => match line {
@@ -177,7 +177,10 @@ pub async fn run(stream: TcpStream, peer: SocketAddr, pool: Arc<Pool>, context: 
             break close;
         }
     };
-    tracing::info!(%peer, pool = %session.pool.id, transport = %TRANSPORT, %reason, "V1 disconnected");
+    let handle = session
+        .worker
+        .map(|(_, worker)| tracing::field::display(worker.handle));
+    tracing::info!(handle, %reason, "V1 disconnected");
 }
 
 impl Session {
@@ -221,9 +224,8 @@ impl Session {
                         logged,
                     }) => {
                         tracing::warn!(
-                            peer = %self.peer,
-                            pool = %self.pool.id,
-                            username = username::redacted(request.param(0).as_str().unwrap_or_default()),
+                            username =
+                                username::redacted(request.param(0).as_str().unwrap_or_default()),
                             reason = logged,
                             "V1 authorization refused"
                         );
@@ -354,7 +356,6 @@ impl Session {
         let logged = self.authorizations <= LOGGED_AUTHORIZATIONS;
         if self.authorizations == LOGGED_AUTHORIZATIONS + 1 {
             tracing::info!(
-                peer = %self.peer,
                 logged = LOGGED_AUTHORIZATIONS,
                 "the connection's further V1 authorizations are logged at debug"
             );
@@ -364,8 +365,6 @@ impl Session {
             address = %worker.username.address,
             worker = %worker.username.worker,
             handle = %worker.handle,
-            pool = %self.pool.id,
-            transport = %TRANSPORT,
             "V1 authorized"
         );
         if let Some(fixed) = self.fixed {
@@ -598,8 +597,6 @@ impl Session {
                 self.context.admission.send_away(self.peer.ip(), now);
                 crate::metrics::connection_sent_away(&self.pool.id, TRANSPORT);
                 tracing::warn!(
-                    peer = %self.peer,
-                    pool = %self.pool.id,
                     rate,
                     ceiling,
                     "V1 connection over the hashrate ceiling: sent away"

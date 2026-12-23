@@ -18,6 +18,7 @@ def test_total_loss_holds_the_miner_and_resumes_on_the_new_tip(
 
     fresh_node.stop()
     wait_until(lambda: "node refused the connection" in pool.logs(), 30, "the outage logged")
+    wait_until(lambda: "ZMQ hashblock not connected" in pool.logs(), 10, "the lost subscription logged")
     assert miner.client.alive()
     # Nothing has shown the tip stale, so its jobs are still worked.
     assert miner.submit(miner.share()) is True

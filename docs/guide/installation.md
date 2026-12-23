@@ -120,8 +120,9 @@ and the default data directory `data/<network>`, are read against the working di
 `data_dir` to an absolute path on a server.
 
 It logs to standard output, or to daily files with [`[log]`](configuration.md#log). Without
-`RUST_LOG` the level is `info`, with the ZMQ library's reconnect warnings silenced; setting
-`RUST_LOG`, such as `RUST_LOG=debug`, replaces both.
+`RUST_LOG` the level is `info`, with the ZMQ library's reconnect warnings silenced. `RUST_LOG` replaces both,
+so for more of the pool's own lines set `RUST_LOG=info,zeromq=error,haysher=debug`: a bare `debug` adds the
+HTTP client's, which are most of them.
 
 At startup the pool logs, in order:
 

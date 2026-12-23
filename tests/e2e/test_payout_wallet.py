@@ -2,6 +2,9 @@
 miners' outputs, and `haysher reserve credit` credits the fee reserve up to what the wallet can spend beside
 what miners are owed."""
 
+import contextlib
+import sqlite3
+
 import tomli_w
 
 from chain import RpcError, sats
@@ -76,8 +79,21 @@ def test_the_fee_reserve_takes_credits_up_to_what_the_wallet_can_back(
     last = pool.credit_reserve(1_000)
     assert last.returncode == 0, last.stderr
     assert f"it holds {headroom} sats" in last.stdout
+    assert "fee reserve credited sats=1000" in last.stderr
     credits = pool.rows("SELECT sats FROM ledger WHERE kind = 'credit' ORDER BY id")
     assert [row["sats"] for row in credits] == [headroom - 1_000, 1_000]
+
+    # A commit that fails after the credit was written into it: an error, and no word of a credit.
+    with contextlib.closing(sqlite3.connect(pool.data_dir / "haysher.sqlite3")) as db:
+        db.executescript(
+            "CREATE TABLE refused (block TEXT REFERENCES blocks (hash) DEFERRABLE INITIALLY DEFERRED);"
+            "CREATE TRIGGER refuse AFTER INSERT ON ledger BEGIN INSERT INTO refused VALUES ('none'); END;"
+        )
+    fresh_node.fund_payouts(1)
+    failed = pool.credit_reserve(1_000)
+    assert failed.returncode != 0 and "FOREIGN KEY constraint failed" in failed.stderr
+    assert "credited" not in failed.stdout + failed.stderr
+    assert pool.rows("SELECT sats FROM ledger WHERE kind = 'credit' ORDER BY id") == credits
 
     unconfigured = {key: value for key, value in pool.config.items() if key != "payouts"}
     path = tmp_path / "no-payouts.toml"

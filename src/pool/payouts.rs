@@ -19,7 +19,7 @@ use std::{
 };
 
 use bitcoin::{
-    Address, Amount, OutPoint, Transaction, address::NetworkUnchecked, consensus::encode,
+    Address, Amount, OutPoint, Transaction, Txid, address::NetworkUnchecked, consensus::encode,
 };
 use rusqlite::{OptionalExtension, params};
 use tokio::{
@@ -45,8 +45,9 @@ use crate::{
 /// then a reorg that takes the transaction out leaves the batch reserved, its balances and inputs held, and
 /// the worker sends the same bytes again.
 pub const CONFIRMATIONS: i64 = 6;
-/// How often the log repeats that the wallet is short. Only the operator can end that, and an alert tells of it.
-const SHORT_REPEAT: Duration = Duration::from_secs(3600);
+/// How often the log repeats a fault only the operator can end, which an alert tells of: a short wallet, or a
+/// batch in conflict.
+const REPEAT: Duration = Duration::from_secs(3600);
 
 /// An address a batch pays: its available balance in each pool, together in one output.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,7 +322,8 @@ pub enum Standing {
     Deferred(String),
     /// Paused for reconciliation: a block whose allocations were reserved or paid left the chain.
     Paused,
-    /// Halted by startup reconciliation until a start finds no mismatch.
+    /// Halted by startup reconciliation until a start finds no mismatch, or while a transaction conflicting
+    /// with a batch's own is confirmed.
     Halted,
     /// A batch is reserved and waits for the operator to unlock the payout wallet to sign it.
     Locked,
@@ -344,6 +346,7 @@ pub fn spawn(
         change,
         standing,
         locked: AtomicBool::new(false),
+        paused: AtomicBool::new(false),
     };
     task::spawn("payout worker", run(worker));
     receiver
@@ -357,6 +360,8 @@ struct Worker {
     standing: watch::Sender<Standing>,
     /// Whether a batch waited for the wallet's unlock at the last interval, so the wait is logged once.
     locked: AtomicBool,
+    /// Whether payouts were paused at the last interval, so a pause and its end are each logged once.
+    paused: AtomicBool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -365,6 +370,107 @@ enum Error {
     Node(#[from] NodeError),
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// Sending the batch again cannot succeed, and its balances may have been paid by the other transaction.
+    #[error("a transaction conflicting with the batch's own confirmed")]
+    Conflict,
+}
+
+/// An interval's work cut short, for the log.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+struct Stopped {
+    /// What the worker was doing.
+    step: &'static str,
+    /// The batch it was taking forward, if it had come to one, which holds up those after it.
+    batch: Option<(i64, Txid)>,
+    error: Box<Error>,
+}
+
+/// Names the step an error stopped the worker at.
+trait At<T> {
+    fn at(self, step: &'static str) -> Result<T, Stopped>;
+}
+
+impl<T, E: Into<Error>> At<T> for Result<T, E> {
+    fn at(self, step: &'static str) -> Result<T, Stopped> {
+        self.map_err(|e| Stopped {
+            step,
+            batch: None,
+            error: Box::new(e.into()),
+        })
+    }
+}
+
+/// The intervals in a row at which payouts stopped short, for the log.
+struct Stops {
+    /// How many since the last that ran through.
+    in_a_row: u64,
+    failing: Lasting,
+    conflicting: Lasting,
+}
+
+impl Stops {
+    /// At this many in a row, a failure is unlikely to pass by itself.
+    const LASTING: u64 = 3;
+
+    fn new() -> Self {
+        Stops {
+            in_a_row: 0,
+            failing: Lasting::default(),
+            conflicting: Lasting::every(REPEAT),
+        }
+    }
+
+    /// Logs an interval that `stopped` cut short at `now`: as a warning, and as an error from the third in a
+    /// row, which is logged whatever the pace of the others.
+    fn stopped(&mut self, stopped: &Stopped, now: Instant) {
+        let now = now.into_std();
+        let (batch, txid) = stopped.batch.unzip();
+        let txid = txid.map(tracing::field::display);
+        if matches!(*stopped.error, Error::Conflict) {
+            if self.conflicting.failed(now).is_some() {
+                tracing::error!(
+                    batch,
+                    txid,
+                    "CRITICAL: a payout batch conflicts with a confirmed transaction; it is not sent again, and \
+                     payouts wait for the operator"
+                );
+            }
+            return;
+        }
+        self.in_a_row += 1;
+        let (step, failures) = (stopped.step, self.in_a_row);
+        let due = self.failing.failed(now).is_some();
+        if failures == Self::LASTING || due && failures > Self::LASTING {
+            tracing::error!(
+                batch,
+                txid,
+                step,
+                failures,
+                "payouts wait for the next interval: {stopped}"
+            );
+        } else if due {
+            tracing::warn!(
+                batch,
+                txid,
+                step,
+                failures,
+                "payouts wait for the next interval: {stopped}"
+            );
+        }
+    }
+
+    /// Logs the end of what [`Stops::stopped`] told of, once an interval ran through.
+    fn ran(&mut self) {
+        let failures = std::mem::take(&mut self.in_a_row);
+        let failed = self.failing.recovered().is_some() || failures >= Self::LASTING;
+        // Afresh, so that a new conflict within the hour is logged at once.
+        let conflicted = self.conflicting.recovered().is_some();
+        self.conflicting = Lasting::every(REPEAT);
+        if conflicted || failed {
+            tracing::info!(failures, "payouts carry on");
+        }
+    }
 }
 
 async fn run(worker: Worker) {
@@ -385,7 +491,11 @@ async fn run(worker: Worker) {
                 return;
             }
             Err(e) => {
-                tracing::warn!("payout reconciliation waits for the next interval: {e}");
+                let step = e.step;
+                tracing::warn!(
+                    step,
+                    "payout reconciliation waits for the next interval: {e}"
+                );
                 tokio::time::sleep(interval).await;
             }
         }
@@ -395,11 +505,24 @@ async fn run(worker: Worker) {
     tracing::info!("payouts reconciled with the wallet and the chain");
     let mut ticks = tokio::time::interval_at(Instant::now() + interval, interval);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut short = Lasting::every(SHORT_REPEAT);
+    let mut short = Lasting::every(REPEAT);
+    let mut stops = Stops::new();
     loop {
         ticks.tick().await;
-        if let Err(e) = worker.tick().await {
-            tracing::warn!("payouts wait for the next interval: {e}");
+        match worker.tick().await {
+            Ok(true) => {
+                metrics::set_payouts_halted(false);
+                stops.ran();
+            }
+            Ok(false) => {}
+            Err(e) => {
+                if matches!(*e.error, Error::Conflict) {
+                    // As a start would halt them, but for a reorg that takes the other transaction out.
+                    metrics::set_payouts_halted(true);
+                    worker.standing.send_replace(Standing::Halted);
+                }
+                stops.stopped(&e, Instant::now());
+            }
         }
         match worker.cover().await {
             Ok((held, due)) => report_cover(&mut short, held, due, Instant::now()),
@@ -424,7 +547,7 @@ fn report_cover(short: &mut Lasting, held: Amount, due: Amount, now: Instant) {
         }
     } else if short.recovered().is_some() {
         // Afresh, so that a wallet short again within the hour is logged at once.
-        *short = Lasting::every(SHORT_REPEAT);
+        *short = Lasting::every(REPEAT);
         tracing::info!(
             held_sats,
             due_sats,
@@ -436,14 +559,16 @@ fn report_cover(short: &mut Lasting, held: Amount, due: Amount, now: Instant) {
 impl Worker {
     /// Locks the inputs of the batches not yet confirmed where the wallet lost or never took their locks,
     /// then returns each mismatch between the books, the wallet, and the chain.
-    async fn reconcile(&self) -> Result<Vec<String>, Error> {
-        let unsettled = self.store.commit(unsettled).await?;
+    async fn reconcile(&self) -> Result<Vec<String>, Stopped> {
+        let unsettled = self.store.commit(unsettled).await.at("read the batches")?;
         self.lock(&unsettled).await?;
         let (mut mismatches, books) = self
             .store
             .commit(|t| Ok((reconcile::audit(t)?, reconcile::books(t)?)))
-            .await?;
-        mismatches.extend(reconcile::compare(&books, &self.holdings().await?));
+            .await
+            .at("audit the books")?;
+        let holdings = self.holdings().await.at("read the wallet")?;
+        mismatches.extend(reconcile::compare(&books, &holdings));
         Ok(mismatches)
     }
 
@@ -462,18 +587,28 @@ impl Worker {
         Ok((holdings.held, reconcile::due(&books, &holdings)))
     }
 
-    /// Takes every unconfirmed batch forward, then reserves the next if one is due. Nothing runs while
-    /// payouts are paused.
-    async fn tick(&self) -> Result<(), Error> {
-        let paused = self.store.commit(ledger::paused).await?;
+    /// Takes every unconfirmed batch forward, then reserves the next if one is due. Returns false, with
+    /// nothing done, while payouts are paused.
+    async fn tick(&self) -> Result<bool, Stopped> {
+        let paused = self
+            .store
+            .commit(ledger::paused)
+            .await
+            .at("read the pauses")?;
         // Each interval, so a pause from a reorg while running, or one lifted, shows without a restart.
         metrics::set_payouts_paused(paused);
-        if paused {
-            tracing::debug!("payouts are paused");
-            self.standing.send_replace(Standing::Paused);
-            return Ok(());
+        match (self.paused.swap(paused, Ordering::Relaxed), paused) {
+            (false, true) => {
+                tracing::info!("payouts are paused: no batch is reserved or taken forward");
+            }
+            (true, false) => tracing::info!("payouts resumed"),
+            _ => {}
         }
-        let unsettled = self.store.commit(unsettled).await?;
+        if paused {
+            self.standing.send_replace(Standing::Paused);
+            return Ok(false);
+        }
+        let unsettled = self.store.commit(unsettled).await.at("read the batches")?;
         self.lock(&unsettled).await?;
         let mut waiting = false;
         for batch in unsettled {
@@ -481,7 +616,7 @@ impl Worker {
         }
         waiting |= self.next().await?;
         self.wait_for_unlock(waiting);
-        Ok(())
+        Ok(true)
     }
 
     /// Records whether a batch waits for the wallet's unlock, which outranks what [`Worker::next`] made of
@@ -502,14 +637,15 @@ impl Worker {
 
     /// Locks each input of `batches` that the wallet has neither locked nor spent, so no new batch is funded
     /// with it: after a node restart, say, or once a reorg drops a batch's transaction from the mempool.
-    async fn lock(&self, batches: &[Unsettled]) -> Result<(), Error> {
-        let locked: HashSet<OutPoint> = self.wallet.locked().await?.into_iter().collect();
+    async fn lock(&self, batches: &[Unsettled]) -> Result<(), Stopped> {
+        const STEP: &str = "lock the inputs";
+        let locked: HashSet<OutPoint> = self.wallet.locked().await.at(STEP)?.into_iter().collect();
         let inputs = batches
             .iter()
             .flat_map(|batch| &batch.funded.input)
             .map(|input| input.previous_output);
         for input in inputs.filter(|input| !locked.contains(input)) {
-            self.wallet.lock(input).await?;
+            self.wallet.lock(input).await.at(STEP)?;
         }
         Ok(())
     }
@@ -517,7 +653,16 @@ impl Worker {
     /// Takes a batch as far as it goes now: signs it, sends its one transaction until that is
     /// [`CONFIRMATIONS`] deep, and then confirms it. Returns whether it waits for the wallet's unlock to be
     /// signed.
-    async fn settle(&self, batch: Unsettled) -> Result<bool, Error> {
+    async fn settle(&self, batch: Unsettled) -> Result<bool, Stopped> {
+        // Signing keeps it, as every input is segwit.
+        let named = (batch.id, batch.funded.compute_txid());
+        self.advance(batch).await.map_err(|stopped| Stopped {
+            batch: Some(named),
+            ..stopped
+        })
+    }
+
+    async fn advance(&self, batch: Unsettled) -> Result<bool, Stopped> {
         let id = batch.id;
         let (tx, state) = match batch.tx {
             Some(tx) => (tx, batch.state),
@@ -525,32 +670,45 @@ impl Worker {
                 let tx = match self.wallet.sign(&batch.funded).await {
                     Ok(tx) => tx,
                     Err(SignError::Locked) => return Ok(true),
-                    Err(SignError::Node(e)) => return Err(e.into()),
+                    Err(SignError::Node(e)) => return Err(e).at("sign"),
                 };
                 let signed = tx.clone();
-                self.store.commit(move |t| sign(t, id, &signed)).await?;
+                self.store
+                    .commit(move |t| sign(t, id, &signed))
+                    .await
+                    .at("record the signature")?;
                 tracing::info!(batch = id, txid = %tx.compute_txid(), "payout batch signed");
                 failpoint::exit_if(failpoint::AFTER_SIGNING);
                 (tx, State::Signed)
             }
         };
         let txid = tx.compute_txid();
-        match self.wallet.confirmations(txid).await? {
+        match self
+            .wallet
+            .confirmations(txid)
+            .await
+            .at("read the confirmations")?
+        {
             Some(depth) if depth >= CONFIRMATIONS => {
-                if self.store.commit(move |t| confirm(t, id)).await? {
+                let confirmed = self.store.commit(move |t| confirm(t, id)).await;
+                if confirmed.at("record the confirmation")? {
                     tracing::info!(batch = id, %txid, "payout batch confirmed: its payees are paid");
                 }
                 return Ok(false);
             }
             Some(depth) if depth > 0 => {}
+            Some(depth) if depth < 0 => return Err(Error::Conflict).at("read the confirmations"),
             // Never sent, waiting in the mempool, or out of a block a reorg took away: the same bytes again.
             _ => {
-                self.wallet.send(&tx).await?;
+                self.wallet.send(&tx).await.at("send")?;
                 failpoint::exit_if(failpoint::AFTER_BROADCAST);
             }
         }
         if state == State::Signed {
-            self.store.commit(move |t| broadcast(t, id)).await?;
+            self.store
+                .commit(move |t| broadcast(t, id))
+                .await
+                .at("record the broadcast")?;
             tracing::info!(batch = id, %txid, "payout batch broadcast");
             backup::now();
         }
@@ -558,17 +716,18 @@ impl Worker {
     }
 
     /// Reserves the batch due, if any, and takes it forward. Returns whether it waits for the wallet's unlock.
-    async fn next(&self) -> Result<bool, Error> {
+    async fn next(&self) -> Result<bool, Stopped> {
         let (threshold, outputs) = (self.payouts.threshold, self.payouts.outputs_per_batch);
         let payees = self
             .store
             .commit(move |t| due(t, threshold, outputs))
-            .await?;
+            .await
+            .at("read the balances due")?;
         if payees.is_empty() {
             self.run_on();
             return Ok(false);
         }
-        let plan = match self.plan(payees).await? {
+        let plan = match self.plan(payees).await.at("fund a batch")? {
             Ok(plan) => plan,
             Err(deferral) => {
                 self.defer(deferral);
@@ -581,7 +740,8 @@ impl Worker {
             plan.payees.iter().map(Payee::sats).sum::<Amount>(),
             plan.fee,
         );
-        let id = match self.store.commit(move |t| reserve(t, &plan)).await? {
+        let reserved = self.store.commit(move |t| reserve(t, &plan)).await;
+        let id = match reserved.at("reserve a batch")? {
             Ok(id) => id,
             Err(deferral) => {
                 self.defer(deferral);
@@ -681,7 +841,7 @@ fn sat_per_kvb(sat_per_vb: f64) -> u64 {
 #[cfg(test)]
 mod tests {
     use bitcoin::{
-        BlockHash, Network, PubkeyHash, ScriptBuf, Sequence, TxIn, TxOut, Txid, Witness,
+        BlockHash, Network, PubkeyHash, ScriptBuf, Sequence, TxIn, TxOut, Witness,
         absolute::LockTime, hashes::Hash, transaction::Version,
     };
     use tracing::Level;
@@ -690,6 +850,7 @@ mod tests {
     use crate::{
         log::testing::capture,
         mining::pool::tests::id,
+        node::fake::hung,
         pool::blocks::{self, FoundBlock},
         store::DATABASE,
         stratum::Transport,
@@ -711,7 +872,7 @@ mod tests {
     fn a_wallet_that_falls_short_is_logged_then_hourly_and_once_it_covers_again() {
         let log = capture();
         let start = Instant::now();
-        let mut short = Lasting::every(SHORT_REPEAT);
+        let mut short = Lasting::every(REPEAT);
         let mut report = |minute: u64, held: u64| {
             let now = start + Duration::from_secs(60 * minute);
             let (held, due) = (Amount::from_sat(held), Amount::from_sat(1_000));
@@ -730,6 +891,73 @@ mod tests {
         assert_eq!(back().len(), 1);
         report(124, 999);
         assert_eq!(lost().len(), 4, "a new shortfall is logged at once");
+    }
+
+    #[test]
+    fn payouts_that_stop_short_name_the_batch_and_step_and_are_an_error_from_the_third_in_a_row() {
+        let log = capture();
+        let start = Instant::now();
+        let mut stops = Stops::new();
+        let sending = Stopped {
+            batch: Some((7, Txid::from_byte_array([1; 32]))),
+            ..Err::<(), _>(hung(10)).at("send").unwrap_err()
+        };
+        let all = |level| log.lines(level, "payouts wait for the next interval");
+        for second in 0..60 {
+            stops.stopped(&sending, start + Duration::from_secs(second));
+        }
+        let logged = all(Level::WARN);
+        let [warned, failed] = &logged[..] else {
+            panic!("{}", log.text())
+        };
+        assert!(warned.ends_with("failures=1"), "{warned}");
+        assert_eq!(all(Level::ERROR), std::slice::from_ref(failed));
+        let txid = "01".repeat(32);
+        let end = format!(
+            "next interval: node did not answer test within 10s batch=7 txid={txid} step=\"send\" failures=3"
+        );
+        assert!(failed.ends_with(&end), "{failed}");
+        stops.stopped(&sending, start + Duration::from_secs(60));
+        assert!(all(Level::ERROR)[1].ends_with("failures=61"), "a minute on");
+
+        stops.ran();
+        stops.ran();
+        let back = log.lines(Level::INFO, "payouts carry on");
+        assert_eq!(back.len(), 1);
+        assert!(back[0].ends_with("failures=61"));
+        let reading = Err::<(), _>(hung(10)).at("read the wallet").unwrap_err();
+        stops.stopped(&reading, start + Duration::from_secs(120));
+        assert_eq!(all(Level::ERROR).len(), 2);
+        stops.ran();
+        // Again within the minute: the third is logged all the same, and so is its end.
+        for second in 121..124 {
+            stops.stopped(&reading, start + Duration::from_secs(second));
+        }
+        assert_eq!(all(Level::ERROR).len(), 3);
+        stops.ran();
+        assert_eq!(log.lines(Level::INFO, "payouts carry on").len(), 3);
+        let logged = all(Level::WARN);
+        assert!(logged[3].ends_with("step=\"read the wallet\" failures=1"));
+    }
+
+    #[test]
+    fn a_batch_in_conflict_is_critical_once_an_hour() {
+        let log = capture();
+        let start = Instant::now();
+        let mut stops = Stops::new();
+        let conflict = Stopped {
+            batch: Some((7, Txid::from_byte_array([1; 32]))),
+            ..Err::<(), _>(Error::Conflict).at("send").unwrap_err()
+        };
+        for minute in 0..=60 {
+            stops.stopped(&conflict, start + Duration::from_secs(60 * minute));
+        }
+        let logged = log.lines(Level::ERROR, "CRITICAL: a payout batch conflicts");
+        assert_eq!(logged.len(), 2, "at 0 and 60 minutes");
+        assert!(logged[0].contains("batch=7 txid=0101"), "{}", logged[0]);
+        assert!(!log.text().contains("next interval"));
+        stops.ran();
+        assert_eq!(log.lines(Level::INFO, "payouts carry on").len(), 1);
     }
 
     /// Credits `address` with an available balance in `pool`, as a released allocation of a block of its own

@@ -104,7 +104,7 @@ pub async fn run(
     context: Arc<Context>,
     authority: Arc<Authority>,
 ) {
-    tracing::info!(%peer, pool = %pool.id, transport = %TRANSPORT, "V2 connection");
+    tracing::info!("V2 connection");
     // One deadline from accept to the first open channel, over the handshake too, so a connection that
     // stalls anywhere before mining cannot hold its task forever.
     let timeout = context.authorize_timeout;
@@ -117,7 +117,7 @@ pub async fn run(
     let (frames, writer) = match accepted {
         Ok(accepted) => accepted,
         Err(reason) => {
-            tracing::info!(%peer, pool = %pool.id, transport = %TRANSPORT, %reason, "V2 handshake failed");
+            tracing::info!(%reason, "V2 handshake failed");
             return;
         }
     };
@@ -140,7 +140,7 @@ pub async fn run(
         meter: Meter::new(Instant::now()),
     };
     let Close(reason) = session.run(frames, deadline).await;
-    tracing::info!(%peer, pool = %session.pool.id, transport = %TRANSPORT, %reason, "V2 disconnected");
+    tracing::info!(channels = session.channels.len(), %reason, "V2 disconnected");
 }
 
 impl Session {
@@ -182,9 +182,6 @@ impl Session {
     fn warn_if_untrusted(&self, e: &ReadError) {
         if !self.set_up && matches!(e, ReadError::Closed | ReadError::Io(_)) {
             tracing::warn!(
-                peer = %self.peer,
-                pool = %self.pool.id,
-                transport = %TRANSPORT,
                 "V2 miner closed the connection before SetupConnection: it may not trust the pool's \
                  authority key"
             );
@@ -237,8 +234,6 @@ impl Session {
         self.context.admission.send_away(self.peer.ip(), now);
         metrics::connection_sent_away(&self.pool.id, TRANSPORT);
         tracing::warn!(
-            peer = %self.peer,
-            pool = %self.pool.id,
             rate,
             ceiling,
             "V2 connection over the hashrate ceiling: sent away"
@@ -369,7 +364,6 @@ impl Session {
                 if self.channels.remove(&close.channel_id).is_some() {
                     log::info_if!(
                         close.channel_id <= LOGGED_CHANNELS,
-                        peer = %self.peer,
                         channel = close.channel_id,
                         "V2 channel closed"
                     );
@@ -379,7 +373,6 @@ impl Session {
             other => {
                 // Well-formed but nothing a miner sends to a pool: ignore it rather than guess.
                 tracing::debug!(
-                    peer = %self.peer,
                     message_type = format_args!("{:#04x}", other.message_type()),
                     "V2 message ignored"
                 );
@@ -395,9 +388,6 @@ impl Session {
         let vendor = message::text(&setup.vendor);
         let Some((error_code, flags)) = refusal else {
             tracing::info!(
-                peer = %self.peer,
-                pool = %self.pool.id,
-                transport = %TRANSPORT,
                 vendor,
                 flags = format_args!("{:#x}", setup.flags),
                 "V2 connection set up"
@@ -414,8 +404,6 @@ impl Session {
                 .await;
         };
         tracing::warn!(
-            peer = %self.peer,
-            pool = %self.pool.id,
             vendor,
             min_version = setup.min_version,
             max_version = setup.max_version,
@@ -450,9 +438,6 @@ impl Session {
             Ok(opened) => opened,
             Err(refusal) => {
                 tracing::warn!(
-                    peer = %self.peer,
-                    pool = %self.pool.id,
-                    transport = %TRANSPORT,
                     user_identity = username::redacted(&open.user_identity),
                     reason = refusal.reason,
                     error_code = %refusal.error_code,
@@ -475,7 +460,6 @@ impl Session {
         // Channel ids count up from 1, so an id is how many the connection has opened.
         if id == LOGGED_CHANNELS + 1 {
             tracing::info!(
-                peer = %self.peer,
                 logged = LOGGED_CHANNELS,
                 "the connection's further V2 channels are logged at debug"
             );
@@ -485,8 +469,6 @@ impl Session {
             address = %channel.worker.username.address,
             worker = %channel.worker.username.worker,
             handle = %channel.worker.handle,
-            pool = %self.pool.id,
-            transport = %TRANSPORT,
             channel = id,
             kind = %channel.kind.as_str(),
             "V2 channel opened"

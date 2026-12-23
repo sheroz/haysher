@@ -189,19 +189,44 @@ no line is dropped, but every file is kept unless `keep` says how many, so set i
 or watch the disk. `keep` bounds the number of files, not their size. If a line cannot be written, as on a full
 disk, the pool says so once on standard error and carries on.
 
-The level is `info` unless `RUST_LOG` sets another, such as `Environment=RUST_LOG=debug` in the unit. Lines
-worth knowing:
+The level is `info` unless `RUST_LOG` sets another. To see each share, job, and retry, set the pool's own level
+alone, `Environment=RUST_LOG=info,zeromq=error,haysher=debug` in the unit, and restart: a bare `debug` fills
+the log with the HTTP client's lines. Lines worth knowing:
 
 * `SV2 authority key`: the key Stratum V2 miners pin, logged at each start.
 * `ready`: every listener is bound.
 * `block recorded as found`: a node accepted a block, with its hash and the node's answer.
 * `block submission unanswered`: no node took a found block yet. The pool sends it again each second and repeats
   the line each minute; bring a node back, since another miner's block may take its place meanwhile.
-* `CRITICAL: a node rejected a block the pool found`, with the node's reason.
+* `ZMQ hashblock not connected`: the pool no longer hears of new blocks from that node at once, and relies on
+  the long poll until `ZMQ hashblock connected again`.
+* `no node may source templates; issuing no work`: miners stay connected and get no new jobs.
+* `payouts wait for the next interval`: with the step that failed, and the batch and txid if one was in hand,
+  which holds up those after it. It is a warning at first, and an error from the third interval in a row.
 * `the payout wallet holds less than miners are owed and the fee reserve`: with the sats held and due.
-* `a task panicked`: a bug in the pool, with its place in the code. In a miner's session it ends that session
-  alone. In a task the pool cannot work without, the pool stops with an error, for systemd to start it again.
 * `the pool stopped`: the error that ended the pool, which standard error shows too.
+
+A message that starts with `CRITICAL:` means that a block, a balance, or payouts need you at once. These are all
+of them:
+
+| After `CRITICAL:` | What it means | What to do |
+| --- | --- | --- |
+| `a node rejected a block the pool found` | The node named refused the block, for the `reason` given. | Look for `block recorded as found` with the same hash: if another node took the block, it counts, and the refusing node needs a look. If none did, the block is lost; the reason and its hex in `blocks/` say why. |
+| `block lost: the submitter stopped` | A block was found while the pool was stopping on a panic, and went to no node. | Report the panic logged before it. The block cannot be recovered. |
+| `a task panicked` | A bug in the pool, with its place in the code. In a miner's session it ends that session alone. In a task the pool cannot work without, the pool stops, for systemd to start it again. | Report it, with the lines before it. |
+| `a journal commit failed` | Shares cannot be recorded, so pooled and hybrid shares are refused until a restart. | Check the disk's space and health, then restart the pool. |
+| `a block whose allocations were reserved or paid left the chain; payouts paused` | Miners were paid from a block that no longer counts. | [When payouts pause](#when-payouts-pause). |
+| `payouts are paused until the operator resumes them` | Logged at each start while a pause stands, with its reason and block. | The same. |
+| `payouts halted until a start finds the books, the wallet, and the chain agree` | Startup reconciliation found the mismatches logged before it. | The same, under `halted`. |
+| `a payout batch conflicts with a confirmed transaction` | Another transaction spent the inputs of the batch named. | The same, under `halted`. |
+
+Every line of a miner's connection carries its peer address and port, pool, and transport. To follow one miner,
+find its handle, which ends its page's URL on the portal, take the peer from that line, and search for it:
+
+```sh
+journalctl -u haysher | grep 'handle=<handle>'                 # its connections, each with a peer
+journalctl -u haysher | grep -F 'peer=192.0.2.7:51234 '        # all one connection logged
+```
 
 Run by hand with [mainnet.sh](../../mainnet.sh), the log goes to the terminal and to a new file in
 `data/main/logs/` on each run.
@@ -246,7 +271,8 @@ With [`[backup]`](configuration.md#backup), the pool writes a snapshot of its da
 every `interval_secs`, and at once after a block with a pool output is allocated or a payout batch is
 broadcast. Each is a whole database, `haysher-<Unix milliseconds>.sqlite3` in `backups/` under the data
 directory, written under a hidden name and renamed into place, so a copy never takes half of one. The newest
-`keep` are kept. A snapshot that fails is logged, `cannot snapshot the database`, and counted in
+`keep` are kept. If an old one cannot be removed, `cannot remove old database snapshots` names it, and the
+disk fills in time. A snapshot that fails is logged, `cannot snapshot the database`, and counted in
 `haysher_backups_failed_total`; mining carries on.
 
 A snapshot on the pool's own disk is lost with it, so copy them to another host. Pull them from that host, so
@@ -330,6 +356,11 @@ same block leaves the chain again, payouts pause again.
 
 A `halted` state is different: the pool's books disagree with the wallet or the chain at startup. Find the
 cause in the log, fix it, and restart; the check runs again at every start.
+
+Payouts also halt while the pool runs if a transaction other than the pool's spends the inputs of a payout
+batch. The log names the batch and its txid, and `bitcoin-cli -rpcwallet=<wallet> gettransaction <txid>` lists
+the other transaction under `walletconflicts`. Only the payout wallet's key can have signed it, so first find
+out who else holds that key. The batch keeps the balances it was to pay, and the pool never pays them twice.
 
 ## Rotating the Authority Key
 

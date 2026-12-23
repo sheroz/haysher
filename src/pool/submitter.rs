@@ -63,7 +63,7 @@ fn read(outcome: Result<Option<String>, NodeError>) -> Result<Answer, NodeError>
             Ok(Answer::Success(reason))
         }
         Ok(Some(reason)) => Ok(Answer::Reject(reason)),
-        Err(NodeError::Rpc { code, message }) => {
+        Err(NodeError::Rpc { code, message, .. }) => {
             Ok(Answer::Reject(format!("RPC error {code}: {message}")))
         }
         Err(e) => Err(e),
@@ -266,8 +266,8 @@ impl<N: NodeClient> Submitter<N> {
         // A block with a pool output whose solution share was journaled first is allocated now, in a commit
         // of its own, so a failure here never costs the block's record.
         if block.pool_sats > Amount::ZERO {
-            match self.store.commit(pplns::allocate_ready).await {
-                Ok(allocated) if !allocated.is_empty() => backup::now(),
+            match pplns::allocate_recorded(&self.store).await {
+                Ok(allocated) if allocated > 0 => backup::now(),
                 Ok(_) => {}
                 Err(e) => tracing::error!(hash = %block.hash, "cannot allocate the block: {e}"),
             }
@@ -311,32 +311,35 @@ impl<N: NodeClient> Submitter<N> {
     async fn record(&self, hash: BlockHash, answer: Answer) {
         // Each node's answer is logged as it arrives, a reject as critical.
         let (result, rejected) = match answer {
-            Answer::Success(result) => {
-                tracing::info!(%hash, %result, "block recorded as found");
-                (result, false)
-            }
+            Answer::Success(result) => (result, false),
             Answer::Reject(reason) => {
                 tracing::error!(%hash, %reason, "every node that answered rejected the block");
                 (reason, true)
             }
         };
         // A refused block's allocations, if it has any yet, are reversed with the refusal.
+        let text = result.clone();
         let recorded = self
             .store
             .commit(move |t| {
-                blocks::record_answer(t, hash, &result, rejected)?;
-                if rejected {
-                    ledger::settle(t, hash, Stage::Void)?;
-                }
-                blocks::placed(t, hash)
+                blocks::record_answer(t, hash, &text, rejected)?;
+                let settled = rejected
+                    .then(|| ledger::settle(t, hash, Stage::Void))
+                    .transpose()?;
+                Ok((settled, blocks::placed(t, hash)?))
             })
             .await;
         match recorded {
-            // The next round starts once the answer is recorded, so the solution share, accepted before it,
-            // stays in the round it ends.
-            Ok(Some((height, found_at))) if !rejected => self.round.found(height, found_at),
-            Ok(_) => {}
-            Err(e) => tracing::error!(%hash, "cannot record the node's answer: {e}"),
+            Ok((Some(settled), _)) => settled.log(hash, Stage::Void),
+            Ok((None, placed)) => {
+                tracing::info!(%hash, %result, "block recorded as found");
+                // The next round starts once the answer is recorded, so the solution share, accepted before it,
+                // stays in the round it ends.
+                if let Some((height, found_at)) = placed {
+                    self.round.found(height, found_at);
+                }
+            }
+            Err(e) => tracing::error!(%hash, %result, "cannot record the node's answer: {e}"),
         }
         self.answered.notify_one();
     }
@@ -470,7 +473,10 @@ mod tests {
     use crate::{
         log::testing::{Captured, capture},
         mining::pool::tests::id,
-        node::{fake::FakeNode, fleet::NodeStatus},
+        node::{
+            fake::{FakeNode, hung},
+            fleet::NodeStatus,
+        },
         store::DATABASE,
         stratum::Transport,
     };
@@ -594,14 +600,14 @@ mod tests {
             );
         }
         let decode = NodeError::Rpc {
+            method: "submitblock",
             code: -22,
             message: "Block decode failed".into(),
         };
         assert!(matches!(read(Err(decode)), Ok(Answer::Reject(_))));
         let refused = NodeError::Refused("down".into());
         assert_eq!(read(Err(refused.clone())), Err(refused));
-        let hung = NodeError::Timeout(Duration::from_secs(10));
-        assert_eq!(read(Err(hung.clone())), Err(hung));
+        assert_eq!(read(Err(hung(10))), Err(hung(10)));
     }
 
     #[tokio::test]
@@ -660,12 +666,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_answer_whose_commit_fails_is_an_error_and_not_logged_as_recorded() {
+        let log = capture();
+        let harness = Harness::new("uncommitted");
+        harness.store.refuse_commits("UPDATE ON blocks").await;
+        let blocks = harness.spawn();
+        blocks.send(block(1)).unwrap();
+        harness.answered().await;
+        let failed = log.lines(Level::ERROR, "cannot record the node's answer");
+        assert_eq!(failed.len(), 1);
+        assert!(failed[0].contains("result=accepted"), "{failed:?}");
+        assert!(!log.text().contains("block recorded as found"));
+    }
+
+    #[tokio::test]
     async fn resubmits_an_unanswered_block_when_the_node_returns() {
         let harness = Harness::new("resubmit");
         let blocks = harness.spawn();
-        harness
-            .node
-            .set_failure(Some(NodeError::Timeout(Duration::from_secs(10))));
+        harness.node.set_failure(Some(hung(10)));
         blocks.send(block(1)).unwrap();
         // Recorded, with its hex on disk, while the node does not answer.
         assert_eq!(harness.row(block(1).hash).await, ("submitted".into(), None));

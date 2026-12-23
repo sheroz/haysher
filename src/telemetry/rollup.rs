@@ -37,7 +37,10 @@ async fn run(telemetry: Arc<Telemetry>, store: Store, period: u64, retention: Op
             let count = rows.len();
             match store.commit(move |t| write(t, boundary, &rows)).await {
                 Ok(()) => tracing::debug!(rows = count, "rollups written"),
-                Err(e) => tracing::error!("cannot write rollups: {e}"),
+                Err(e) => tracing::error!(
+                    rows = count,
+                    "cannot write rollups; these rows are lost, and their shares missing from the figures: {e}"
+                ),
             }
         }
         // The blocks found in the periods now written take their hashrates at the find, and those found before

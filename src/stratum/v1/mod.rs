@@ -5,6 +5,8 @@ mod session;
 
 use std::{net::SocketAddr, sync::Arc, time::Instant};
 
+use tracing::Instrument;
+
 use super::{Context, Listener, Transport};
 use crate::{mining::pool::Pool, task};
 
@@ -41,9 +43,11 @@ async fn accept(mut listener: Listener, pool: Arc<Pool>, context: Arc<Context>) 
         let _ = stream.set_nodelay(true);
         super::keep_alive(&stream, peer);
         let (pool, context) = (pool.clone(), context.clone());
-        tokio::spawn(async move {
+        let span = super::span(peer, &pool.id, TRANSPORT);
+        let session = async move {
             session::run(stream, peer, pool, context).await;
             drop(permit);
-        });
+        };
+        tokio::spawn(session.instrument(span));
     }
 }

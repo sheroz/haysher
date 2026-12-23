@@ -233,6 +233,7 @@ async fn credit_reserve(config: &Path, sats: Amount) -> Result<(), Error> {
     let reserve = store
         .commit(move |t| ledger::credit_reserve(t, sats, spendable))
         .await??;
+    tracing::info!(sats = sats.to_sat(), "fee reserve credited");
     println!(
         "fee reserve credited {} sats; it holds {} sats",
         sats.to_sat(),
@@ -481,18 +482,19 @@ async fn run(config: Config, started: SystemTime) -> Result<(), Error> {
         );
     }
     // Blocks whose solution was journaled but whose allocation was not, before a crash.
-    let allocated = store.commit(pplns::allocate_ready).await?;
-    if !allocated.is_empty() {
-        tracing::info!(
-            blocks = allocated.len(),
-            "allocated blocks left unallocated"
+    let allocated = pplns::allocate_recorded(&store).await?;
+    if allocated > 0 {
+        tracing::info!(blocks = allocated, "allocated blocks left unallocated");
+    }
+    let pauses = store.commit(ledger::pauses).await?;
+    for ledger::Pause { reason, block } in &pauses {
+        tracing::error!(
+            reason,
+            block,
+            "CRITICAL: payouts are paused until the operator resumes them"
         );
     }
-    let paused = store.commit(ledger::paused).await?;
-    if paused {
-        tracing::error!("CRITICAL: payouts are paused for reconciliation");
-    }
-    haysher::metrics::set_payouts_paused(paused);
+    haysher::metrics::set_payouts_paused(!pauses.is_empty());
     // Without [payouts], balances accrue and nothing is paid.
     let payout_terms = config.payouts.clone().map(|settings| {
         tracing::info!(

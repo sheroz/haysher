@@ -418,7 +418,7 @@ impl Selector {
     }
 
     fn publish_none(&mut self) {
-        if self.source.take().is_some() && self.names.len() > 1 {
+        if self.source.take().is_some() {
             tracing::warn!("no node may source templates; issuing no work");
         }
         self.published = None;
@@ -483,9 +483,16 @@ impl Selector {
 #[cfg(test)]
 mod tests {
     use bitcoin::hashes::Hash;
+    use tracing::Level;
 
     use super::*;
-    use crate::node::{NodeError, fake::FakeNode};
+    use crate::{
+        log::testing::capture,
+        node::{
+            NodeError,
+            fake::{self, FakeNode},
+        },
+    };
 
     const STUCK: Duration = Duration::from_secs(30);
     const RECOVERY: Duration = Duration::from_secs(60);
@@ -610,7 +617,7 @@ mod tests {
 
         let hung = Instant::now();
         h.nodes[0].set_delay(RPC_TIMEOUT);
-        h.nodes[0].set_failure(Some(NodeError::Timeout(RPC_TIMEOUT)));
+        h.nodes[0].set_failure(Some(fake::hung(RPC_TIMEOUT.as_secs())));
         h.sourced_by(1).await;
         let elapsed = hung.elapsed();
         assert!(
@@ -749,6 +756,18 @@ mod tests {
         h.sourced_by(0).await;
         assert!(back.elapsed() <= template::HEALTH_INTERVAL * 2);
         assert_eq!(h.standing(0), Standing::Fit, "no other node to defer to");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lone_node_going_down_logs_once_that_no_work_is_issued() {
+        let log = capture();
+        let mut h = fleet(1);
+        h.sourced_by(0).await;
+        h.nodes[0].set_failure(Some(NodeError::Refused("down".into())));
+        h.until("no work", |_, work| matches!(work, Work::None))
+            .await;
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(log.lines(Level::WARN, "issuing no work").len(), 1);
     }
 
     #[tokio::test(start_paused = true)]

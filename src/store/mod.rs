@@ -341,6 +341,20 @@ impl Store {
         answer.await.map_err(|_| StoreError::Stopped)?
     }
 
+    /// Has every commit fail that made a change `on` names, such as "INSERT ON ledger", though the change itself
+    /// went through.
+    #[cfg(test)]
+    pub async fn refuse_commits(&self, on: &'static str) {
+        self.commit(move |t| {
+            t.execute_batch(&format!(
+                "CREATE TABLE refused (block TEXT REFERENCES blocks (hash) DEFERRABLE INITIALLY DEFERRED); \
+                 CREATE TRIGGER refuse AFTER {on} BEGIN INSERT INTO refused VALUES ('none'); END;"
+            ))
+        })
+        .await
+        .unwrap();
+    }
+
     /// Runs `f` in a transaction on the writer thread without waiting for it, for a write nothing waits on.
     /// It is synced as [`Store::commit`] is. A failure is logged with `what`, the write's name.
     pub fn write<F>(&self, what: &'static str, f: F)

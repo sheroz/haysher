@@ -72,8 +72,10 @@ A full template parsed into a generic JSON value first would cost thousands of s
 client for one wallet's endpoint (`/wallet/<name>`), which the payout code uses on the primary.
 
 [zmq.rs](../../../src/node/zmq.rs) subscribes to the node's `hashblock` topic and publishes each block hash
-on the node's `tip_events` channel. It only wakes the template loop early. If the socket fails, it logs once,
-retries every five seconds, and the long poll carries on alone.
+on the node's `tip_events` channel. It only wakes the template loop early, so without it the long poll carries
+on alone. The library connects a lost socket again by itself, waiting up to 30 seconds between tries; the
+subscriber logs the loss as a warning and the return, each with the node and endpoint. A socket that cannot be
+opened at all is tried again every five seconds, and logged once a minute meanwhile.
 
 ## One Watcher per Node
 
@@ -231,5 +233,6 @@ a power loss has its hex beside it.
 
 [lifecycle.rs](../../../src/pool/lifecycle.rs) follows each found block's status (confirmed, mature,
 orphaned) with `getblockheader`. It asks the node the current work comes from, or the primary while none is
-selected, on each new tip and after each answer the submitter records. How that status moves balances is in
+selected, on each new tip and after each answer the submitter records. A check that fails is logged as a
+warning with the block's hash, and the next tip tries again. How that status moves balances is in
 [Accounting](accounting.md).

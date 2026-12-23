@@ -246,7 +246,7 @@ impl NodeHealth {
 fn outage(e: &NodeError) -> Outage {
     match e {
         NodeError::Refused(_) => Outage::Refused,
-        NodeError::Timeout(_) => Outage::Hung,
+        NodeError::Timeout { .. } => Outage::Hung,
         NodeError::Rpc { .. } | NodeError::Protocol(_) | NodeError::Credentials { .. } => {
             Outage::Failed
         }
@@ -279,7 +279,11 @@ mod tests {
     use tracing::Level;
 
     use super::*;
-    use crate::{config::PRIMARY, log::testing::capture, node::fake::FakeNode};
+    use crate::{
+        config::PRIMARY,
+        log::testing::capture,
+        node::fake::{FakeNode, hung},
+    };
 
     fn healthy() -> (FakeNode, NodeHealth) {
         let node = FakeNode::regtest();
@@ -370,7 +374,7 @@ mod tests {
                 NodeError::Refused("connection refused".into()),
                 Outage::Refused,
             ),
-            (NodeError::Timeout(Duration::from_secs(10)), Outage::Hung),
+            (hung(10), Outage::Hung),
         ] {
             let (node, mut health) = healthy();
             assert!(checked(&node, &mut health).await);
@@ -388,7 +392,7 @@ mod tests {
     async fn a_failed_template_call_is_an_outage() {
         let (node, mut health) = healthy();
         assert!(checked(&node, &mut health).await);
-        node.set_failure(Some(NodeError::Timeout(Duration::from_secs(120))));
+        node.set_failure(Some(hung(120)));
         let template = crate::node::NodeClient::getblocktemplate(&node, None).await;
         assert!(health.observe_call(&template));
         assert!(!health.may_issue_work());
@@ -407,7 +411,7 @@ mod tests {
             !health.check(&node).await,
             "the same outage again is no transition"
         );
-        node.set_failure(Some(NodeError::Timeout(Duration::from_secs(1))));
+        node.set_failure(Some(hung(1)));
         assert!(
             health.check(&node).await,
             "a hung node is a different outage"

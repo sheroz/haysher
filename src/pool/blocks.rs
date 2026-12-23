@@ -422,9 +422,11 @@ pub fn unanswered(transaction: &Transaction) -> rusqlite::Result<Vec<(BlockHash,
 }
 
 /// A block whose status follows the chain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tracked {
     pub hash: BlockHash,
+    pub height: u32,
+    pub pool: PoolId,
     pub status: Status,
     /// Whether its allocations are pending in the ledger, waiting for maturity.
     pub unreleased: bool,
@@ -434,7 +436,7 @@ pub struct Tracked {
 /// those deeper whose allocations are still pending.
 pub fn tracked(transaction: &Transaction, min_height: u32) -> rusqlite::Result<Vec<Tracked>> {
     let mut statement = transaction.prepare(
-        "SELECT hash, status, hash IN (SELECT block FROM unreleased) FROM blocks \
+        "SELECT hash, status, hash IN (SELECT block FROM unreleased), height, pool FROM blocks \
          WHERE result IS NOT NULL AND status != 'rejected' \
          AND (height >= ?1 OR hash IN (SELECT block FROM unreleased)) ORDER BY height",
     )?;
@@ -446,6 +448,8 @@ pub fn tracked(transaction: &Transaction, min_height: u32) -> rusqlite::Result<V
                 hash: hash(row, 0)?,
                 status,
                 unreleased: row.get(2)?,
+                height: row.get(3)?,
+                pool: row.get(4)?,
             })
         })?
         .collect()

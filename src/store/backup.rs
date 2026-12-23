@@ -48,35 +48,42 @@ pub fn spawn(database: PathBuf, settings: Backup) {
                 () = NOW.notified() => {}
             }
             let (database, dir, keep) = (database.clone(), settings.dir.clone(), settings.keep);
-            let taken = tokio::task::spawn_blocking(move || {
-                snapshot(&database, &dir, keep, SystemTime::now())
-            })
-            .await;
-            match taken {
-                Ok(Ok(path)) => {
-                    tracing::debug!(snapshot = %path.display(), "database snapshot written");
-                    metrics::backup_written(SystemTime::now());
-                }
-                Ok(Err(e)) => {
-                    tracing::error!("cannot snapshot the database: {e}");
-                    metrics::backup_failed();
-                }
-                Err(e) => {
-                    tracing::error!("cannot snapshot the database: {e}");
-                    metrics::backup_failed();
-                }
+            let taken = tokio::task::spawn_blocking(move || take(&database, &dir, keep)).await;
+            if let Err(e) = taken {
+                let dir = settings.dir.display();
+                tracing::error!(%dir, "cannot snapshot the database: {e}");
+                metrics::backup_failed();
             }
         }
     });
 }
 
-/// Writes a snapshot of `database` into `dir`, named for `at`, and removes the oldest beyond `keep`.
-pub fn snapshot(
-    database: &Path,
-    dir: &Path,
-    keep: usize,
-    at: SystemTime,
-) -> Result<PathBuf, BackupError> {
+/// Writes a snapshot of `database` into `dir` now and removes the oldest beyond `keep`, logging what fails. One
+/// that is written counts as such, whatever becomes of the old ones.
+fn take(database: &Path, dir: &Path, keep: usize) {
+    let shown = dir.display();
+    match snapshot(database, dir, SystemTime::now()) {
+        Ok(path) => {
+            tracing::debug!(snapshot = %path.display(), "database snapshot written");
+            metrics::backup_written(SystemTime::now());
+        }
+        Err(e) => {
+            tracing::error!(dir = %shown, "cannot snapshot the database: {e}");
+            metrics::backup_failed();
+            return;
+        }
+    }
+    if let Err((path, e)) = prune(dir, keep) {
+        tracing::error!(
+            path = %path.display(),
+            keep,
+            "cannot remove old database snapshots, which fill the disk in time: {e}"
+        );
+    }
+}
+
+/// Writes a snapshot of `database` into `dir`, named for `at`.
+fn snapshot(database: &Path, dir: &Path, at: SystemTime) -> Result<PathBuf, BackupError> {
     fs::create_dir_all(dir)?;
     let millis = at
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -90,15 +97,16 @@ pub fn snapshot(
     connection.execute("VACUUM INTO ?1", [temporary.to_string_lossy()])?;
     drop(connection);
     fs::rename(&temporary, &path)?;
-    prune(dir, keep)?;
     Ok(path)
 }
 
-/// Removes the oldest snapshots in `dir` beyond `keep`; any other file is left alone.
-fn prune(dir: &Path, keep: usize) -> io::Result<()> {
+/// Removes the oldest snapshots in `dir` beyond `keep`; any other file is left alone. Fails with the path that
+/// could not be read or removed.
+fn prune(dir: &Path, keep: usize) -> Result<(), (PathBuf, io::Error)> {
+    let unread = |e| (dir.to_owned(), e);
     let mut snapshots: Vec<(u128, PathBuf)> = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
+    for entry in fs::read_dir(dir).map_err(unread)? {
+        let path = entry.map_err(unread)?.path();
         let millis = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -115,7 +123,7 @@ fn prune(dir: &Path, keep: usize) -> io::Result<()> {
     snapshots.sort();
     let excess = snapshots.len().saturating_sub(keep);
     for (_, path) in &snapshots[..excess] {
-        fs::remove_file(path)?;
+        fs::remove_file(path).map_err(|e| (path.clone(), e))?;
     }
     Ok(())
 }
@@ -124,8 +132,13 @@ fn prune(dir: &Path, keep: usize) -> io::Result<()> {
 mod tests {
     use std::time::Duration;
 
+    use tracing::Level;
+
     use super::*;
-    use crate::store::{DATABASE, Store};
+    use crate::{
+        log::testing::capture,
+        store::{DATABASE, Store},
+    };
 
     fn fresh(name: &str) -> PathBuf {
         let dir =
@@ -164,7 +177,7 @@ mod tests {
             .await
             .unwrap();
         let backups = dir.join("backups");
-        let first = snapshot(&database, &backups, 2, at(1_000)).unwrap();
+        let first = snapshot(&database, &backups, at(1_000)).unwrap();
         assert_eq!(first, backups.join("haysher-1000.sqlite3"));
         let copy = Connection::open(&first).unwrap();
         let accepted: i64 = copy
@@ -180,8 +193,9 @@ mod tests {
         );
 
         fs::write(backups.join("notes.txt"), "kept").unwrap();
-        snapshot(&database, &backups, 2, at(2_000)).unwrap();
-        snapshot(&database, &backups, 2, at(3_000)).unwrap();
+        snapshot(&database, &backups, at(2_000)).unwrap();
+        snapshot(&database, &backups, at(3_000)).unwrap();
+        prune(&backups, 2).unwrap();
         assert_eq!(
             names(&backups),
             ["haysher-2000.sqlite3", "haysher-3000.sqlite3", "notes.txt"],
@@ -193,12 +207,34 @@ mod tests {
     fn a_failed_snapshot_leaves_no_file_behind_its_name() {
         let dir = fresh("failed");
         let backups = dir.join("backups");
-        assert!(snapshot(&dir.join("missing.sqlite3"), &backups, 2, at(1_000)).is_err());
+        assert!(snapshot(&dir.join("missing.sqlite3"), &backups, at(1_000)).is_err());
         assert!(
             names(&backups).iter().all(|name| !name.starts_with(PREFIX)),
             "{:?}",
             names(&backups)
         );
+    }
+
+    #[tokio::test]
+    async fn an_old_snapshot_that_cannot_be_removed_is_not_a_failed_snapshot() {
+        let log = capture();
+        let dir = fresh("unremovable");
+        let database = dir.join(DATABASE);
+        let _store = Store::open(&database).unwrap();
+        let backups = dir.join("backups");
+        // A directory under a snapshot's name, which no file removal takes.
+        let stuck = backups.join("haysher-1000.sqlite3");
+        fs::create_dir_all(&stuck).unwrap();
+        take(&database, &backups, 1);
+        assert_eq!(names(&backups).len(), 2, "the new one written");
+        let failed = log.lines(Level::ERROR, "");
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        assert!(failed[0].contains("cannot remove old database snapshots"));
+        assert!(failed[0].contains(&format!("path={}", stuck.display())));
+
+        take(&dir.join("missing.sqlite3"), &backups, 1);
+        let failed = log.lines(Level::ERROR, "cannot snapshot the database");
+        assert!(failed[0].contains(&format!("dir={}", backups.display())));
     }
 
     /// Waits until `dir` holds `count` snapshots.

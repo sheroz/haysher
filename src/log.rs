@@ -19,8 +19,8 @@ use tracing_subscriber::{EnvFilter, fmt::MakeWriter};
 
 use crate::config::Log;
 
-/// The filter without `RUST_LOG`. The zeromq crate warns at each reconnect to a node that is down, which the
-/// node's health logs once.
+/// The filter without `RUST_LOG`. The zeromq crate warns at each reconnect to a node that is down, while the
+/// subscriber (`node::zmq`) logs its loss and its return.
 const DEFAULT_FILTER: &str = "info,zeromq=error";
 /// What systemd sets to the device and inode of the journal's stream.
 const JOURNAL_STREAM: &str = "JOURNAL_STREAM";

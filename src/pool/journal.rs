@@ -168,8 +168,8 @@ async fn run(
         if blocks && journaled {
             let store = store.clone();
             tokio::spawn(async move {
-                match store.commit(pplns::allocate_ready).await {
-                    Ok(allocated) if !allocated.is_empty() => backup::now(),
+                match pplns::allocate_recorded(&store).await {
+                    Ok(allocated) if allocated > 0 => backup::now(),
                     Ok(_) => {}
                     Err(e) => tracing::error!("cannot allocate a block: {e}"),
                 }

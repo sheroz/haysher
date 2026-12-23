@@ -154,7 +154,7 @@ groups:
         noDataState: OK
         execErrState: Error
         annotations:
-          summary: Payouts are paused for reconciliation or halted at startup; the log says why.
+          summary: Payouts are paused or halted until the operator reconciles them; the log says why.
         data:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}

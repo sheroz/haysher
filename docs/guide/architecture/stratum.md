@@ -103,6 +103,10 @@ what follows a `#` and any option that is not a valid one, and the reason throug
 which leaves out the option at fault: a secret written after the options, or one holding a `+`, reads as one.
 The reply to a V1 miner names it.
 
+Each session runs in a span, so every line logged in it starts with the connection's peer, pool, and
+transport, such as `miner{peer=192.0.2.7:51234 pool=solo transport=V1}`. The worker's handle is on the lines
+that name the worker, and on a V1 disconnect.
+
 Text a client sends, such as its vendor name, is logged as a quoted string with its line breaks escaped, so
 no client can write a log line of its own.
 

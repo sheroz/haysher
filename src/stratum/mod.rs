@@ -55,6 +55,12 @@ const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const KEEPALIVE_PROBES: u32 = 3;
 
+/// The span of a connection's session, which every line logged in it carries. At the error level, so that a
+/// filter which shows warnings alone shows whose they are.
+fn span(peer: SocketAddr, pool: &PoolId, transport: Transport) -> tracing::Span {
+    tracing::error_span!("miner", %peer, %pool, %transport)
+}
+
 /// Turns on TCP keepalive for an accepted miner connection. A failure is logged and the connection kept.
 pub(crate) fn keep_alive(stream: &TcpStream, peer: SocketAddr) {
     let keepalive = socket2::TcpKeepalive::new()
@@ -340,10 +346,8 @@ impl Context {
             tracing::info!(
                 hash = %found.hash,
                 height = found.height,
-                pool = %found.pool,
                 worker = %found.worker,
                 handle = %found.handle,
-                transport = %found.transport,
                 "share is a block"
             );
             if self.blocks.send(found).is_err() {

@@ -254,7 +254,7 @@ impl<N: NodeClient> Watcher<N> {
                 }
                 // A long poll can outlast its timeout on a quiet chain; a health check tells whether the node is
                 // hung before the next one.
-                Err(NodeError::Timeout(_)) if polled.is_some() => self.check().await,
+                Err(NodeError::Timeout { .. }) if polled.is_some() => self.check().await,
                 // Mainnet's getblocktemplate refuses while the node has no peers. The health check's peer count
                 // shows that once, a soft fault; as an outage it would flap with every check. A node shutting
                 // down answers -9 too, which the next check's getblockchaininfo shows.
@@ -385,7 +385,10 @@ mod tests {
     use tracing::Level;
 
     use super::*;
-    use crate::{log::testing::capture, node::fake::FakeNode};
+    use crate::{
+        log::testing::capture,
+        node::fake::{FakeNode, hung},
+    };
 
     async fn next(work: &mut watch::Receiver<Work>) -> Work {
         tokio::time::timeout(Duration::from_secs(60), work.changed())
@@ -470,7 +473,7 @@ mod tests {
         let (node, mut work) = started();
         next_template(&mut work).await;
 
-        node.set_failure(Some(NodeError::Timeout(Duration::from_secs(10))));
+        node.set_failure(Some(hung(10)));
         assert!(matches!(next(&mut work).await, Work::None));
 
         node.set_template(on_new_tip(&node, 3));
@@ -489,6 +492,7 @@ mod tests {
         // Mainnet's getblocktemplate refuses while the node has no peers, which the peer count shows.
         node.set_peers(0);
         node.set_template_failure(Some(NodeError::Rpc {
+            method: "getblocktemplate",
             code: -9,
             message: "Bitcoin Core is not connected!".into(),
         }));
@@ -535,7 +539,7 @@ mod tests {
         let before = next_template(&mut work).await;
 
         // The long poll stays waiting while the health check finds the node hung, as a paused node's does.
-        node.set_health_failure(Some(NodeError::Timeout(Duration::from_secs(10))));
+        node.set_health_failure(Some(hung(10)));
         assert!(matches!(next(&mut work).await, Work::None));
 
         // Back, with no new template to end that long poll: a fresh call serves it.
@@ -553,6 +557,7 @@ mod tests {
         let (node, mut work) = started();
         next_template(&mut work).await;
         node.set_template_failure(Some(NodeError::Rpc {
+            method: "getblocktemplate",
             code: -1,
             message: "on purpose".into(),
         }));

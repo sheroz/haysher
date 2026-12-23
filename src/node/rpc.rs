@@ -50,7 +50,7 @@ impl RpcClient {
 
     pub(crate) async fn call<T: DeserializeOwned>(
         &self,
-        method: &str,
+        method: &'static str,
         params: Value,
         timeout: Duration,
     ) -> Result<T, NodeError> {
@@ -59,12 +59,12 @@ impl RpcClient {
             .http
             .execute(request)
             .await
-            .map_err(|e| transport_error(e, timeout))?;
+            .map_err(|e| transport_error(method, e, timeout))?;
         let status = response.status();
         let body = response
             .bytes()
             .await
-            .map_err(|e| transport_error(e, timeout))?;
+            .map_err(|e| transport_error(method, e, timeout))?;
         parse_response(method, status, &body)
     }
 
@@ -196,7 +196,7 @@ struct RpcError {
 /// Reads a JSON-RPC 2.0 body. bitcoind answers an RPC error with an error object and a failed
 /// authentication with a bare HTTP status.
 fn parse_response<T: DeserializeOwned>(
-    method: &str,
+    method: &'static str,
     status: StatusCode,
     body: &[u8],
 ) -> Result<T, NodeError> {
@@ -207,6 +207,7 @@ fn parse_response<T: DeserializeOwned>(
     })?;
     if let Some(error) = response.error {
         return Err(NodeError::Rpc {
+            method,
             code: error.code,
             message: error.message,
         });
@@ -215,9 +216,12 @@ fn parse_response<T: DeserializeOwned>(
         .map_err(|e| NodeError::Protocol(format!("{method}: cannot decode result: {e}")))
 }
 
-fn transport_error(e: reqwest::Error, timeout: Duration) -> NodeError {
+fn transport_error(method: &'static str, e: reqwest::Error, timeout: Duration) -> NodeError {
     if e.is_timeout() {
-        NodeError::Timeout(timeout)
+        NodeError::Timeout {
+            method,
+            after: timeout,
+        }
     } else if e.is_connect() {
         NodeError::Refused(error_chain(&e))
     } else {
@@ -393,6 +397,7 @@ mod tests {
         assert_eq!(
             result.unwrap_err(),
             NodeError::Rpc {
+                method: "test",
                 code: -8,
                 message: "bad".into()
             }
@@ -455,7 +460,18 @@ mod tests {
         let hung = client(silent_url, auth(), timeout)
             .getblockchaininfo()
             .await;
-        assert_eq!(hung.unwrap_err(), NodeError::Timeout(timeout));
+        let hung = hung.unwrap_err();
+        assert_eq!(
+            hung,
+            NodeError::Timeout {
+                method: "getblockchaininfo",
+                after: timeout
+            }
+        );
+        assert_eq!(
+            hung.to_string(),
+            "node did not answer getblockchaininfo within 200ms"
+        );
     }
 
     #[tokio::test]

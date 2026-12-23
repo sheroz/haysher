@@ -159,6 +159,52 @@ def lines(pool, text, level="INFO"):
     return [line for line in pool.logs().splitlines() if text in line and f" {level} " in line]
 
 
+def test_a_warning_says_whose_connection_it_is_where_warnings_alone_are_logged(pool_factory):
+    pool = pool_factory(env={"RUST_LOG": "warn"})
+    client = Sv1Client(pool.solo_v1_port)
+    client.subscribe()
+    assert client.request("mining.authorize", "nobody", "x")["error"]
+    [refused] = lines(pool, "V1 authorization refused", "WARN")
+    assert f"miner{{peer=127.0.0.1:{client.sock.getsockname()[1]} pool=solo transport=V1}}" in refused
+
+
+def test_every_line_of_a_connection_says_whose_it_is(pool_factory, miner_username):
+    pool = pool_factory(overrides=PINNED, env={"RUST_LOG": "haysher=debug"})
+    v1 = Sv1Miner(pool.solo_v1_port, miner_username)
+    share = v1.share()
+    assert v1.submit(share) is True
+    v1.rejection(share)
+    assert v1.client.request("mining.authorize", "nobody", "x")["error"]
+    port = v1.client.sock.getsockname()[1]
+    v1.client.close()
+    v2 = Sv2Miner(pool, pool.solo_v2_port, miner_username)
+    assert v2.submit()["errors"] == []
+    assert v2.submit(kind="duplicate")["errors"]
+    v2.close()
+    wait_until(lambda: lines(pool, "V2 disconnected"), 10, "the V2 disconnect")
+
+    sessions = {}
+    for line in pool.logs().splitlines():
+        if re.search(r"stratum::v[12]::(session|channel): ", line):
+            [(peer, transport)] = re.findall(r"miner\{peer=(\S+) pool=solo transport=(\S+)\}: haysher::stratum", line)
+            assert [line.count(f"{field}=") for field in ("peer", "pool", "transport")] == [1, 1, 1], line
+            sessions.setdefault((peer, transport), []).append(line)
+    texts = {
+        "V1": ["connection", "authorized", "job", "share accepted", "share rejected", "authorization refused"],
+        "V2-native": ["connection", "connection set up", "channel opened", "job", "share accepted", "share rejected"],
+    }
+    assert sorted(transport for _, transport in sessions) == sorted(texts), "one connection each"
+    for (_, transport), found in sessions.items():
+        for text in texts[transport]:
+            assert any(f": {transport[:2]} {text}" in line for line in found), text
+    assert (f"127.0.0.1:{port}", "V1") in sessions
+    [handle] = re.findall(r"V1 authorized.* handle=(\w+)", pool.logs())
+    [left] = lines(pool, "V1 disconnected")
+    assert f"handle={handle} reason=" in left
+    [left] = lines(pool, "V2 disconnected")
+    assert "channels=1 reason=" in left
+
+
 def test_one_v1_connection_logs_a_bounded_number_of_authorizations(pool_factory, miner_username):
     pool = pool_factory(env={"RUST_LOG": "haysher=debug"})
     client = Sv1Client(pool.solo_v1_port)

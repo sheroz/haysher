@@ -39,6 +39,20 @@ pub struct Settled {
     pub paused: bool,
 }
 
+impl Settled {
+    /// Logs what settling block `hash` at `stage` wrote, once its commit returned.
+    pub fn log(&self, hash: BlockHash, stage: Stage) {
+        if self.paused {
+            tracing::error!(
+                %hash,
+                "CRITICAL: a block whose allocations were reserved or paid left the chain; payouts paused"
+            );
+        } else if self.entries > 0 {
+            tracing::info!(%hash, ?stage, entries = self.entries, "block's allocations settled");
+        }
+    }
+}
+
 /// One allocation of a block, and where the ledger has it.
 struct Allocation {
     address: String,
@@ -122,14 +136,6 @@ pub fn settle(t: &Transaction, hash: BlockHash, stage: Stage) -> rusqlite::Resul
             [&block],
         )? > 0;
     }
-    if settled.paused {
-        tracing::error!(
-            %hash,
-            "CRITICAL: a block whose allocations were reserved or paid left the chain; payouts paused"
-        );
-    } else if settled.entries > 0 {
-        tracing::info!(%hash, ?stage, entries = settled.entries, "block's allocations settled");
-    }
     Ok(settled)
 }
 
@@ -148,6 +154,18 @@ pub struct Pause {
     pub reason: String,
     /// The block whose leaving the chain caused it, if one did.
     pub block: Option<String>,
+}
+
+/// Every pause not yet lifted, oldest first.
+pub fn pauses(t: &Transaction) -> rusqlite::Result<Vec<Pause>> {
+    t.prepare("SELECT reason, block FROM pauses WHERE lifted_at IS NULL ORDER BY id")?
+        .query_map([], |row| {
+            Ok(Pause {
+                reason: row.get(0)?,
+                block: row.get(1)?,
+            })
+        })?
+        .collect()
 }
 
 /// Lifts every pause not yet lifted, at `now`, once the operator has settled what caused it, and returns them.
@@ -206,7 +224,6 @@ pub fn credit_reserve(
         "INSERT INTO ledger (kind, sats) VALUES ('credit', ?1)",
         [sats.to_sat() as i64],
     )?;
-    tracing::info!(sats = sats.to_sat(), "fee reserve credited");
     Ok(Ok(reserve + sats))
 }
 

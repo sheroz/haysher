@@ -245,7 +245,7 @@ pub async fn install(bind: SocketAddr) -> Result<Endpoint, MetricsError> {
     metrics::describe_gauge!(
         PAYOUTS_HALTED,
         "1 while payouts are halted because startup reconciliation found the books, the payout wallet, or \
-         the chain disagree; the log says where"
+         the chain disagree, or a batch conflicts with a confirmed transaction; the log says where"
     );
     metrics::describe_gauge!(
         PAYOUTS_LOCKED,

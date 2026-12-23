@@ -179,28 +179,37 @@ def test_a_batch_meeting_a_locked_wallet_waits_reserved_through_a_restart_until_
         assert payments(fresh_node, address) == {batch["txid"]}
 
 
-class SlowSend:
-    """An RPC proxy to the node that passes the first sendrawtransaction on at once but answers it only after
-    `delay` seconds: the node has the transaction, and the pool, past its RPC timeout, has heard nothing."""
+class SendProxy:
+    """An RPC proxy to the node that counts each sendrawtransaction, and answers it with an RPC error while
+    `refusing` is set. Else it passes the first on at once but answers it only after `delay` seconds: the node has
+    the transaction, and the pool, past its RPC timeout, has heard nothing."""
 
-    def __init__(self, node, delay):
+    def __init__(self, node, delay=0):
         target = f"http://127.0.0.1:{node.rpc_port}"
         self.held = threading.Event()
-        held = self.held
+        self.refusing = threading.Event()
+        self.sends = 0
+        held, proxy = self.held, self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 headers = {"Authorization": self.headers["Authorization"], "Content-Type": "application/json"}
                 request = urllib.request.Request(target + self.path, body, headers)
-                try:
-                    with urllib.request.urlopen(request, timeout=300) as response:
-                        status, reply = response.status, response.read()
-                except urllib.error.HTTPError as e:
-                    status, reply = e.code, e.read()
-                if json.loads(body)["method"] == "sendrawtransaction" and not held.is_set():
-                    held.set()
-                    time.sleep(delay)
+                sending = json.loads(body)["method"] == "sendrawtransaction"
+                proxy.sends += sending
+                if sending and proxy.refusing.is_set():
+                    error = {"code": -26, "message": "refused on purpose"}
+                    status, reply = 500, json.dumps({"jsonrpc": "2.0", "error": error, "id": 0}).encode()
+                else:
+                    try:
+                        with urllib.request.urlopen(request, timeout=300) as response:
+                            status, reply = response.status, response.read()
+                    except urllib.error.HTTPError as e:
+                        status, reply = e.code, e.read()
+                    if sending and not held.is_set():
+                        held.set()
+                        time.sleep(delay)
                 try:
                     self.send_response(status)
                     self.send_header("Content-Type", "application/json")
@@ -227,7 +236,7 @@ class SlowSend:
 def test_a_crash_before_or_after_signing_or_broadcast_and_an_rpc_timeout_each_end_in_one_payment(
     pool_factory, fresh_node, solution_forcer, fault
 ):
-    proxy = SlowSend(fresh_node, delay=3) if fault == "timeout" else None
+    proxy = SendProxy(fresh_node, delay=3) if fault == "timeout" else None
     try:
         if proxy:
             overrides = {"node": {"rpc_url": proxy.url, "rpc_timeout_secs": 1.0}}
@@ -261,6 +270,56 @@ def test_a_crash_before_or_after_signing_or_broadcast_and_an_rpc_timeout_each_en
     finally:
         if proxy:
             proxy.close()
+
+
+def logged(pool, text, level):
+    """The pool's log lines at `level` that hold `text`."""
+    return [line for line in pool.logs().splitlines() if text in line and f" {level} " in line]
+
+
+def test_a_send_that_keeps_failing_names_its_batch_and_becomes_an_error_and_a_conflict_ends_the_sending(
+    pool_factory, fresh_node, solution_forcer
+):
+    chain, payouts = fresh_node.chain, fresh_node.wallet(PAYOUT_WALLET)
+    proxy = SendProxy(fresh_node)
+    try:
+        proxy.refusing.set()
+        pool = start(pool_factory, fresh_node, overrides={"node": {"rpc_url": proxy.url}})
+        earn(pool, fresh_node, solution_forcer, "pooled", finder=0)
+        mature(pool, fresh_node)
+        waits = "payouts wait for the next interval: sendrawtransaction: RPC error -26: refused on purpose"
+        wait_until(lambda: logged(pool, waits, "ERROR"), 30, "the third failure in a row")
+        [batch] = batches(pool)
+        assert batch["state"] == "signed"
+        [first], [third] = logged(pool, waits, "WARN"), logged(pool, waits, "ERROR")
+        named = f'batch={batch["id"]} txid={batch["txid"]} step="send" failures='
+        assert first.endswith(f"{named}1") and third.endswith(f"{named}3")
+
+        proxy.refusing.clear()
+        broadcast(pool)
+        wait_until(lambda: logged(pool, "payouts carry on", "INFO"), 10, "the end of the failure")
+        assert metric(pool, "haysher_payouts_halted") == 0
+
+        # Another transaction spends the batch's inputs, and confirms.
+        inputs = pool.rows("SELECT txid, vout FROM batch_inputs")
+        value = sum(chain.call("gettxout", row["txid"], row["vout"], False)["value"] for row in inputs)
+        outputs = {fresh_node.funder_address(): f"{value - 1:.8f}"}
+        raw = chain.call("createrawtransaction", inputs, outputs)
+        signed = payouts.call("signrawtransactionwithwallet", raw)
+        assert signed["complete"], signed
+        chain.call("generateblock", fresh_node.funder_address(), [signed["hex"]])
+        assert payouts.call("gettransaction", batch["txid"])["confirmations"] == -1
+        wait_until(lambda: metric(pool, "haysher_payouts_halted") == 1, 10, "payouts halted")
+        wait_until(lambda: health(pool) == ("degraded", "halted"), 10, "halted on the health check")
+        sends = proxy.sends
+        time.sleep(2)
+        assert proxy.sends == sends, "never sent again"
+        [conflict] = logged(pool, "CRITICAL", "ERROR")
+        assert "CRITICAL: a payout batch conflicts with a confirmed transaction" in conflict
+        assert f"batch={batch['id']} txid={batch['txid']}" in conflict
+        assert [row["state"] for row in batches(pool)] == ["broadcast"], "left for the operator"
+    finally:
+        proxy.close()
 
 
 def test_a_payout_reorged_out_stays_reserved_until_it_confirms_again_its_inputs_never_respent(
@@ -323,6 +382,11 @@ def test_a_paid_block_leaving_the_chain_pauses_payouts_and_reverses_nothing(
         row = balances(pool)[(address, "pooled")]
         assert (row["available"], row["reserved"], row["paid"]) == (0, 0, amount)
         assert "CRITICAL: a block whose allocations were reserved or paid left the chain" in pool.logs()
+        [left] = logged(pool, "block status changed: it left the chain", "WARN")
+        assert f"hash={block_hash}" in left and "pool=pooled" in left
+        wait_until(lambda: logged(pool, "payouts are paused", "INFO"), 10, "the worker's pause")
+        time.sleep(1)
+        assert len(logged(pool, "payouts are paused", "INFO")) == 1, "not at each interval"
         # Miners still get work, but the payouts wait for the operator.
         checked = wait_until(
             lambda: (h := pool.portal.api("/api/v1/health")).json["checks"]["payouts"] == "paused" and h,
@@ -336,6 +400,8 @@ def test_a_paid_block_leaving_the_chain_pauses_payouts_and_reverses_nothing(
     # The block back, and the pool restarted, payouts stay paused for the operator: a new balance goes unpaid.
     pool.restart()
     assert metric(pool, "haysher_payouts_paused") == 1
+    [paused] = logged(pool, "CRITICAL: payouts are paused until the operator resumes them", "ERROR")
+    assert 'reason="a block whose allocations' in paused and f'block="{block_hash}"' in paused
     wait_until(lambda: pool.portal.api("/api/v1/health").json["status"] == "degraded", 10, "still degraded")
     earn(pool, fresh_node, solution_forcer, "pooled", finder=1)
     mature(pool, fresh_node)
