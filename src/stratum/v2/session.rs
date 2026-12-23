@@ -26,7 +26,7 @@ use mining_sv2::{
     ERROR_CODE_UPDATE_CHANNEL_INVALID_CHANNEL_ID, OpenMiningChannelErrorOwned,
     SubmitSharesErrorOwned, UpdateChannelErrorOwned,
 };
-use parsers_sv2::{AnyMessageOwned, CommonMessagesOwned, MiningOwned};
+use parsers_sv2::{AnyMessageOwned, CommonMessagesOwned, IsSv2Message, MiningOwned};
 use tokio::{net::TcpStream, sync::watch};
 
 use super::{
@@ -39,7 +39,7 @@ use super::{
 use crate::{
     failpoint,
     geo::Country,
-    metrics,
+    log, metrics,
     mining::pool::Pool,
     node::template::Work,
     stratum::{Context, Rejection, admission::Meter, username},
@@ -58,6 +58,11 @@ const MAX_CHANNELS: usize = 64;
 const MAX_BURST: usize = 64;
 /// Refused channel opens a connection may ask for before it is closed. Each is logged.
 const MAX_REFUSED_OPENS: u32 = 16;
+/// Refused SetupConnection messages a connection may send before it is closed. Each is logged.
+const MAX_REFUSED_SETUPS: u32 = 16;
+/// Channels a connection may have logged at info as they open and close; those after go to debug. A connection
+/// may open and close channels without end, and an honest one opens no more than it can hold.
+const LOGGED_CHANNELS: u32 = MAX_CHANNELS as u32;
 /// Submits naming no open channel a connection may send before it is closed.
 const MAX_UNKNOWN_CHANNEL_SUBMITS: u32 = 16;
 /// The error code of a share refused because the journal failed: not one of SV2's own, which
@@ -86,6 +91,7 @@ struct Session {
     opened: bool,
     last_channel_id: u32,
     refused_opens: u32,
+    refused_setups: u32,
     unknown_channel_submits: u32,
     /// The hashrate the connection's accepted shares show, over all its channels, for `[admission]`.
     meter: Meter,
@@ -98,7 +104,7 @@ pub async fn run(
     context: Arc<Context>,
     authority: Arc<Authority>,
 ) {
-    tracing::info!(%peer, pool = %pool.id, transport = %TRANSPORT, "V2 connection");
+    tracing::info!("V2 connection");
     // One deadline from accept to the first open channel, over the handshake too, so a connection that
     // stalls anywhere before mining cannot hold its task forever.
     let timeout = context.authorize_timeout;
@@ -111,7 +117,7 @@ pub async fn run(
     let (frames, writer) = match accepted {
         Ok(accepted) => accepted,
         Err(reason) => {
-            tracing::info!(%peer, pool = %pool.id, transport = %TRANSPORT, %reason, "V2 handshake failed");
+            tracing::info!(%reason, "V2 handshake failed");
             return;
         }
     };
@@ -129,11 +135,12 @@ pub async fn run(
         opened: false,
         last_channel_id: 0,
         refused_opens: 0,
+        refused_setups: 0,
         unknown_channel_submits: 0,
         meter: Meter::new(Instant::now()),
     };
     let Close(reason) = session.run(frames, deadline).await;
-    tracing::info!(%peer, pool = %session.pool.id, transport = %TRANSPORT, %reason, "V2 disconnected");
+    tracing::info!(channels = session.channels.len(), %reason, "V2 disconnected");
 }
 
 impl Session {
@@ -175,9 +182,6 @@ impl Session {
     fn warn_if_untrusted(&self, e: &ReadError) {
         if !self.set_up && matches!(e, ReadError::Closed | ReadError::Io(_)) {
             tracing::warn!(
-                peer = %self.peer,
-                pool = %self.pool.id,
-                transport = %TRANSPORT,
                 "V2 miner closed the connection before SetupConnection: it may not trust the pool's \
                  authority key"
             );
@@ -230,8 +234,6 @@ impl Session {
         self.context.admission.send_away(self.peer.ip(), now);
         metrics::connection_sent_away(&self.pool.id, TRANSPORT);
         tracing::warn!(
-            peer = %self.peer,
-            pool = %self.pool.id,
             rate,
             ceiling,
             "V2 connection over the hashrate ceiling: sent away"
@@ -246,20 +248,31 @@ impl Session {
     ) -> Result<(), Close> {
         let message =
             message::parse(&mut frame).map_err(|e| Close(format!("malformed message: {e}")))?;
-        // A channel open carries the user identity, which may hold a fleet secret.
+        let message_type = message.message_type();
+        // A channel open carries the user identity, which may hold a fleet secret, and so may a message of a
+        // protocol the pool does not speak. The others are logged as text the formatter escapes.
         match &message {
             AnyMessageOwned::Mining(
                 MiningOwned::OpenStandardMiningChannel(_)
                 | MiningOwned::OpenExtendedMiningChannel(_),
             ) => tracing::trace!("V2 received a channel open"),
-            _ => tracing::trace!(%message, "V2 received"),
+            AnyMessageOwned::Common(_) | AnyMessageOwned::Mining(_) => {
+                tracing::trace!(content = message.to_string(), "V2 received")
+            }
+            _ => tracing::trace!(
+                message_type = format_args!("{message_type:#04x}"),
+                "V2 received"
+            ),
         }
         if !self.set_up {
             return match message {
                 AnyMessageOwned::Common(CommonMessagesOwned::SetupConnection(setup)) => {
                     self.setup(&setup).await
                 }
-                other => Err(Close(format!("{other} before SetupConnection"))),
+                // Its type alone: a channel open's text holds the user identity.
+                _ => Err(Close(format!(
+                    "message type {message_type:#04x} before SetupConnection"
+                ))),
             };
         }
         match message {
@@ -349,13 +362,20 @@ impl Session {
             }
             AnyMessageOwned::Mining(MiningOwned::CloseChannel(close)) => {
                 if self.channels.remove(&close.channel_id).is_some() {
-                    tracing::info!(peer = %self.peer, channel = close.channel_id, "V2 channel closed");
+                    log::info_if!(
+                        close.channel_id <= LOGGED_CHANNELS,
+                        channel = close.channel_id,
+                        "V2 channel closed"
+                    );
                 }
                 Ok(())
             }
             other => {
                 // Well-formed but nothing a miner sends to a pool: ignore it rather than guess.
-                tracing::debug!(peer = %self.peer, %other, "V2 message ignored");
+                tracing::debug!(
+                    message_type = format_args!("{:#04x}", other.message_type()),
+                    "V2 message ignored"
+                );
                 Ok(())
             }
         }
@@ -368,10 +388,7 @@ impl Session {
         let vendor = message::text(&setup.vendor);
         let Some((error_code, flags)) = refusal else {
             tracing::info!(
-                peer = %self.peer,
-                pool = %self.pool.id,
-                transport = %TRANSPORT,
-                %vendor,
+                vendor,
                 flags = format_args!("{:#x}", setup.flags),
                 "V2 connection set up"
             );
@@ -387,15 +404,17 @@ impl Session {
                 .await;
         };
         tracing::warn!(
-            peer = %self.peer,
-            pool = %self.pool.id,
-            %vendor,
+            vendor,
             min_version = setup.min_version,
             max_version = setup.max_version,
             flags = format_args!("{:#x}", setup.flags),
             %error_code,
             "V2 SetupConnection refused"
         );
+        self.refused_setups += 1;
+        if self.refused_setups > MAX_REFUSED_SETUPS {
+            return Err(Close("too many refused SetupConnection messages".into()));
+        }
         self.send_common(CommonMessagesOwned::SetupConnectionError(
             SetupConnectionErrorOwned {
                 flags,
@@ -419,11 +438,8 @@ impl Session {
             Ok(opened) => opened,
             Err(refusal) => {
                 tracing::warn!(
-                    peer = %self.peer,
-                    pool = %self.pool.id,
-                    transport = %TRANSPORT,
                     user_identity = username::redacted(&open.user_identity),
-                    reason = %refusal.reason,
+                    reason = refusal.reason,
                     error_code = %refusal.error_code,
                     "V2 channel open refused"
                 );
@@ -441,12 +457,18 @@ impl Session {
                     .await;
             }
         };
-        tracing::info!(
+        // Channel ids count up from 1, so an id is how many the connection has opened.
+        if id == LOGGED_CHANNELS + 1 {
+            tracing::info!(
+                logged = LOGGED_CHANNELS,
+                "the connection's further V2 channels are logged at debug"
+            );
+        }
+        log::info_if!(
+            id <= LOGGED_CHANNELS,
             address = %channel.worker.username.address,
             worker = %channel.worker.username.worker,
             handle = %channel.worker.handle,
-            pool = %self.pool.id,
-            transport = %TRANSPORT,
             channel = id,
             kind = %channel.kind.as_str(),
             "V2 channel opened"

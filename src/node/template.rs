@@ -14,7 +14,10 @@ use tokio::{
 };
 
 use super::{BlockTemplate, NodeClient, NodeError, NodeHealth, fleet, health::State};
-use crate::config::{Network, NodeChecks, PRIMARY};
+use crate::{
+    config::{Network, NodeChecks, PRIMARY},
+    task,
+};
 
 /// How long an unusable node waits before the next template call, unless a new block wakes it first.
 const RETRY: Duration = Duration::from_secs(1);
@@ -120,8 +123,8 @@ pub(super) fn watch<N: NodeClient>(
         best: watch::Sender::new(None),
         changed,
     });
-    tokio::spawn(watcher.clone().check_health());
-    tokio::spawn(watcher.poll_templates());
+    task::spawn("node health", watcher.clone().check_health());
+    task::spawn("node templates", watcher.poll_templates());
     (receiver, state)
 }
 
@@ -236,6 +239,7 @@ impl<N: NodeClient> Watcher<N> {
             };
             match result {
                 Ok(sourced) => {
+                    self.health.lock().unwrap().observe_template();
                     longpollid = Some(sourced.block.longpollid.clone());
                     prevhash = Some(sourced.block.previousblockhash);
                     self.view.send_if_modified(|view| {
@@ -250,7 +254,7 @@ impl<N: NodeClient> Watcher<N> {
                 }
                 // A long poll can outlast its timeout on a quiet chain; a health check tells whether the node is
                 // hung before the next one.
-                Err(NodeError::Timeout(_)) if polled.is_some() => self.check().await,
+                Err(NodeError::Timeout { .. }) if polled.is_some() => self.check().await,
                 // Mainnet's getblocktemplate refuses while the node has no peers. The health check's peer count
                 // shows that once, a soft fault; as an outage it would flap with every check. A node shutting
                 // down answers -9 too, which the next check's getblockchaininfo shows.
@@ -335,7 +339,7 @@ impl<N: NodeClient> Watcher<N> {
     fn fail(&self, e: NodeError) {
         let state = {
             let mut health = self.health.lock().unwrap();
-            health.observe_call::<()>(&Err(e));
+            health.observe_template_failure(&e, Instant::now().into_std());
             health.state().clone()
         };
         self.view.send_modify(|view| {
@@ -378,9 +382,13 @@ async fn new_tip(
 #[cfg(test)]
 mod tests {
     use bitcoin::hashes::Hash;
+    use tracing::Level;
 
     use super::*;
-    use crate::node::fake::FakeNode;
+    use crate::{
+        log::testing::capture,
+        node::fake::{FakeNode, hung},
+    };
 
     async fn next(work: &mut watch::Receiver<Work>) -> Work {
         tokio::time::timeout(Duration::from_secs(60), work.changed())
@@ -465,7 +473,7 @@ mod tests {
         let (node, mut work) = started();
         next_template(&mut work).await;
 
-        node.set_failure(Some(NodeError::Timeout(Duration::from_secs(10))));
+        node.set_failure(Some(hung(10)));
         assert!(matches!(next(&mut work).await, Work::None));
 
         node.set_template(on_new_tip(&node, 3));
@@ -484,6 +492,7 @@ mod tests {
         // Mainnet's getblocktemplate refuses while the node has no peers, which the peer count shows.
         node.set_peers(0);
         node.set_template_failure(Some(NodeError::Rpc {
+            method: "getblocktemplate",
             code: -9,
             message: "Bitcoin Core is not connected!".into(),
         }));
@@ -530,7 +539,7 @@ mod tests {
         let before = next_template(&mut work).await;
 
         // The long poll stays waiting while the health check finds the node hung, as a paused node's does.
-        node.set_health_failure(Some(NodeError::Timeout(Duration::from_secs(10))));
+        node.set_health_failure(Some(hung(10)));
         assert!(matches!(next(&mut work).await, Work::None));
 
         // Back, with no new template to end that long poll: a fresh call serves it.
@@ -539,6 +548,38 @@ mod tests {
         assert_eq!(
             template.block.previousblockhash,
             before.block.previousblockhash
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn templates_that_keep_failing_are_logged_once_a_minute_until_one_arrives() {
+        let log = capture();
+        let (node, mut work) = started();
+        next_template(&mut work).await;
+        node.set_template_failure(Some(NodeError::Rpc {
+            method: "getblocktemplate",
+            code: -1,
+            message: "on purpose".into(),
+        }));
+        assert!(matches!(next(&mut work).await, Work::None));
+        tokio::time::sleep(Duration::from_secs(150)).await;
+        let failed = log.lines(Level::WARN, "node call failed");
+        assert_eq!(failed.len(), 3, "{failed:?}");
+        assert!(failed[0].contains("failures=1 ") || failed[0].ends_with("failures=1"));
+        assert_eq!(
+            log.lines(Level::INFO, "node healthy").len(),
+            1,
+            "at the start"
+        );
+
+        node.set_template_failure(None);
+        next_template(&mut work).await;
+        let healthy = log.lines(Level::INFO, "node healthy");
+        assert_eq!(healthy.len(), 2, "{healthy:?}");
+        assert!(healthy[1].contains("failures="));
+        assert!(
+            !log.lines(Level::DEBUG, "while its templates fail")
+                .is_empty()
         );
     }
 

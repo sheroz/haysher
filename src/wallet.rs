@@ -254,7 +254,7 @@ impl Wallet {
 
     async fn call<T: serde::de::DeserializeOwned>(
         &self,
-        method: &str,
+        method: &'static str,
         params: Value,
     ) -> Result<T, NodeError> {
         self.rpc.call(method, params, self.rpc.timeout()).await

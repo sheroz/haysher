@@ -96,9 +96,19 @@ address, a worker name, nor a secret holds one, while a part such as `12.5` hold
   through.
 
 The secret is used to derive the fleet's handles and is kept nowhere else. Its `Debug` form prints
-`Secret(..)`. A V1 session never logs the raw `mining.authorize` line, and a V2 session never logs a
-channel open's raw user identity, at any level. A success logs the address and worker; a refusal logs the
-username through `redacted`, which blanks everything after the `#` up to the options.
+`Secret(..)`. No session logs a raw username, at any level: at `trace` a V1 session logs a request's method
+and id, and the parameters after the username for a submit alone, and a V2 session logs that a channel open
+came. A success logs the address and worker. A refusal logs the username through `redacted`, which blanks
+what follows a `#` and any option that is not a valid one, and the reason through `UsernameError::logged`,
+which leaves out the option at fault: a secret written after the options, or one holding a `+`, reads as one.
+The reply to a V1 miner names it.
+
+Each session runs in a span, so every line logged in it starts with the connection's peer, pool, and
+transport, such as `miner{peer=192.0.2.7:51234 pool=solo transport=V1}`. The worker's handle is on the lines
+that name the worker, and on a V1 disconnect.
+
+Text a client sends, such as its vendor name, is logged as a quoted string with its line breaks escaped, so
+no client can write a log line of its own.
 
 ## Stratum V1
 
@@ -182,7 +192,7 @@ mining cannot hold its task.
 * **`SetupConnection`** must come first, and only once. The session accepts the mining protocol at version
   2 with the flags `REQUIRES_STANDARD_JOBS` and `REQUIRES_VERSION_ROLLING`. It refuses
   `REQUIRES_WORK_SELECTION`, since job declaration is not supported, and any unknown flag, naming them in
-  the error; a refusal keeps the socket open for another attempt.
+  the error; a refusal keeps the socket open for another attempt, up to 16 of them.
 * **Channels.** A connection may hold up to 64, each with its own extranonce prefix. Channel ids count up
   from 1 and are not reused within a connection. `CloseChannel` drops a channel and releases its prefix.
 * **Bursts.** The session handles every frame already read, up to 64, then sends one `SubmitSharesSuccess`
@@ -252,9 +262,15 @@ Each session bounds what a misbehaving client can cost, and closes the connectio
 | --- | --- | --- |
 | Input size | 16 KiB per line | 16 KiB per encrypted frame |
 | Time to start mining | `authorize_timeout_secs` to authorize | The same, from accept to the first open channel |
-| Refused attempts | 16 refused authorizations | 16 refused channel opens |
+| Refused attempts | 16 refused authorizations | 16 refused `SetupConnection` messages, and 16 refused channel opens |
 | Shares for nothing | 16 submits from an unauthorized worker | 16 submits to no open channel |
 | Protocol errors | Malformed JSON closes at once | A malformed frame or message, or a message before `SetupConnection`, closes at once |
 
-Refused authorizations and opens are bounded because each is logged; without a bound a hostile client
-could fill the log.
+Refused attempts are bounded because each is logged; without a bound a hostile client could fill the log.
+Accepted ones are not refused past a number, since a proxy may need many, but a connection has only its first
+16 V1 authorizations, or its first 64 V2 channels as they open and close, logged at `info`. One line then says
+that the rest are logged at `debug`.
+
+A listener that cannot accept connections, most likely for want of file descriptors, tries again every 100 ms.
+It logs an error when that starts, at most one a minute with a count while it lasts, and a line when it accepts
+again.

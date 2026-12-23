@@ -26,6 +26,7 @@ use crate::{
     mining::pool::PoolId,
     pool::pplns,
     store::{Store, StoreError, backup},
+    task,
     telemetry::handle::Handle,
 };
 
@@ -87,7 +88,10 @@ impl Journal {
         let (entries, queue) = mpsc::unbounded_channel();
         let failed = Arc::new(AtomicBool::new(false));
         metrics::set_journal_failed(false);
-        tokio::spawn(run(store, Arc::new(policies), queue, failed.clone()));
+        task::spawn(
+            "share journal",
+            run(store, Arc::new(policies), queue, failed.clone()),
+        );
         Journal { entries, failed }
     }
 
@@ -164,8 +168,8 @@ async fn run(
         if blocks && journaled {
             let store = store.clone();
             tokio::spawn(async move {
-                match store.commit(pplns::allocate_ready).await {
-                    Ok(allocated) if !allocated.is_empty() => backup::now(),
+                match pplns::allocate_recorded(&store).await {
+                    Ok(allocated) if allocated > 0 => backup::now(),
                     Ok(_) => {}
                     Err(e) => tracing::error!("cannot allocate a block: {e}"),
                 }
@@ -183,6 +187,7 @@ async fn commit(
 ) -> Vec<Result<u64, Refusal>> {
     let count = entries.len();
     let start = Instant::now();
+    failpoint::panic_if(failpoint::JOURNAL_PANICS);
     let result = if failpoint::fires(failpoint::JOURNAL_COMMIT_FAILS) {
         Err(format!("failpoint {}", failpoint::JOURNAL_COMMIT_FAILS))
     } else {

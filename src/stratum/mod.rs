@@ -11,16 +11,20 @@ use std::{
     fmt,
     net::SocketAddr,
     sync::Arc,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use bitcoin::{Amount, BlockHash, ScriptBuf, Target, hashes::Hash};
-use tokio::sync::{mpsc, watch};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::{mpsc, watch},
+};
 
 use self::username::Username;
 use crate::{
     config,
     geo::{Country, Geo},
+    log::Lasting,
     metrics,
     mining::{
         block,
@@ -51,14 +55,82 @@ const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const KEEPALIVE_PROBES: u32 = 3;
 
+/// The span of a connection's session, which every line logged in it carries. At the error level, so that a
+/// filter which shows warnings alone shows whose they are.
+fn span(peer: SocketAddr, pool: &PoolId, transport: Transport) -> tracing::Span {
+    tracing::error_span!("miner", %peer, %pool, %transport)
+}
+
 /// Turns on TCP keepalive for an accepted miner connection. A failure is logged and the connection kept.
-pub(crate) fn keep_alive(stream: &tokio::net::TcpStream, peer: SocketAddr) {
+pub(crate) fn keep_alive(stream: &TcpStream, peer: SocketAddr) {
     let keepalive = socket2::TcpKeepalive::new()
         .with_time(KEEPALIVE_IDLE)
         .with_interval(KEEPALIVE_INTERVAL)
         .with_retries(KEEPALIVE_PROBES);
     if let Err(e) = socket2::SockRef::from(stream).set_tcp_keepalive(&keepalive) {
         tracing::warn!(%peer, "TCP keepalive not set: {e}");
+    }
+}
+
+/// How long a listener that cannot accept waits before it tries again.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
+/// A pool's listener for one protocol.
+pub(crate) struct Listener {
+    listener: TcpListener,
+    pub bind: SocketAddr,
+    pool: Arc<Pool>,
+    transport: Transport,
+    failing: Lasting,
+}
+
+impl Listener {
+    pub async fn bind(
+        bind: SocketAddr,
+        pool: Arc<Pool>,
+        transport: Transport,
+    ) -> std::io::Result<Listener> {
+        let listener = TcpListener::bind(bind).await?;
+        Ok(Listener {
+            bind: listener.local_addr()?,
+            listener,
+            pool,
+            transport,
+            failing: Lasting::default(),
+        })
+    }
+
+    /// Waits for the next connection, through any failure to take one.
+    pub async fn accept(&mut self) -> (TcpStream, SocketAddr) {
+        loop {
+            let failure = match self.listener.accept().await {
+                Ok(accepted) => {
+                    if let Some(ended) = self.failing.recovered() {
+                        tracing::info!(
+                            pool = %self.pool.id,
+                            transport = %self.transport,
+                            bind = %self.bind,
+                            failures = ended.failures,
+                            seconds = ended.lasted.as_secs(),
+                            "accepting connections again"
+                        );
+                    }
+                    return accepted;
+                }
+                Err(e) => e,
+            };
+            if let Some(failures) = self.failing.failed(Instant::now()) {
+                tracing::error!(
+                    pool = %self.pool.id,
+                    transport = %self.transport,
+                    bind = %self.bind,
+                    failures,
+                    "cannot accept connections: {failure}"
+                );
+            }
+            // Out of file descriptors, most likely: back off rather than spin.
+            tokio::time::sleep(ACCEPT_RETRY).await;
+        }
     }
 }
 
@@ -274,10 +346,8 @@ impl Context {
             tracing::info!(
                 hash = %found.hash,
                 height = found.height,
-                pool = %found.pool,
                 worker = %found.worker,
                 handle = %found.handle,
-                transport = %found.transport,
                 "share is a block"
             );
             if self.blocks.send(found).is_err() {

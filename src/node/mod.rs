@@ -67,7 +67,7 @@ impl Bitcoind {
     pub fn start(node: &config::Node) -> Self {
         Bitcoind {
             rpc: RpcClient::new(node),
-            tips: zmq::spawn(node.zmq_hashblock.clone()),
+            tips: zmq::spawn(node.name.clone(), node.zmq_hashblock.clone()),
         }
     }
 }
@@ -173,10 +173,17 @@ pub struct TemplateTransaction {
 pub enum NodeError {
     #[error("node refused the connection: {0}")]
     Refused(String),
-    #[error("node did not answer within {0:?}")]
-    Timeout(Duration),
-    #[error("RPC error {code}: {message}")]
-    Rpc { code: i64, message: String },
+    #[error("node did not answer {method} within {after:?}")]
+    Timeout {
+        method: &'static str,
+        after: Duration,
+    },
+    #[error("{method}: RPC error {code}: {message}")]
+    Rpc {
+        method: &'static str,
+        code: i64,
+        message: String,
+    },
     #[error("unexpected node response: {0}")]
     Protocol(String),
     /// The cookie or password file cannot be read.

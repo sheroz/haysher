@@ -411,17 +411,22 @@ pub fn placed(connection: &Connection, hash: BlockHash) -> rusqlite::Result<Opti
         .optional()
 }
 
-/// The blocks the node never answered for, oldest first.
-pub fn unanswered(transaction: &Transaction) -> rusqlite::Result<Vec<BlockHash>> {
-    let mut statement = transaction
-        .prepare("SELECT hash FROM blocks WHERE result IS NULL ORDER BY found_at, hash")?;
-    statement.query_map([], |row| hash(row, 0))?.collect()
+/// The blocks the node never answered for, oldest first, each with the Unix time it was found.
+pub fn unanswered(transaction: &Transaction) -> rusqlite::Result<Vec<(BlockHash, u64)>> {
+    let mut statement = transaction.prepare(
+        "SELECT hash, found_at FROM blocks WHERE result IS NULL ORDER BY found_at, hash",
+    )?;
+    statement
+        .query_map([], |row| Ok((hash(row, 0)?, row.get::<_, i64>(1)? as u64)))?
+        .collect()
 }
 
 /// A block whose status follows the chain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tracked {
     pub hash: BlockHash,
+    pub height: u32,
+    pub pool: PoolId,
     pub status: Status,
     /// Whether its allocations are pending in the ledger, waiting for maturity.
     pub unreleased: bool,
@@ -431,7 +436,7 @@ pub struct Tracked {
 /// those deeper whose allocations are still pending.
 pub fn tracked(transaction: &Transaction, min_height: u32) -> rusqlite::Result<Vec<Tracked>> {
     let mut statement = transaction.prepare(
-        "SELECT hash, status, hash IN (SELECT block FROM unreleased) FROM blocks \
+        "SELECT hash, status, hash IN (SELECT block FROM unreleased), height, pool FROM blocks \
          WHERE result IS NOT NULL AND status != 'rejected' \
          AND (height >= ?1 OR hash IN (SELECT block FROM unreleased)) ORDER BY height",
     )?;
@@ -443,6 +448,8 @@ pub fn tracked(transaction: &Transaction, min_height: u32) -> rusqlite::Result<V
                 hash: hash(row, 0)?,
                 status,
                 unreleased: row.get(2)?,
+                height: row.get(3)?,
+                pool: row.get(4)?,
             })
         })?
         .collect()
@@ -636,7 +643,9 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(store.commit(unanswered).await.unwrap(), [hashes.2]);
+        let unanswered = store.commit(unanswered).await.unwrap();
+        assert_eq!(unanswered.len(), 1);
+        assert_eq!(unanswered[0].0, hashes.2);
         let tracked = |min_height| {
             store.commit(move |t| {
                 Ok(tracked(t, min_height)?

@@ -1,11 +1,13 @@
 //! Whether a node may source templates, from getblockchaininfo and the outcome of every call to it (a node on
 //! another chain is quarantined, and a hard fault takes it out). The selector (`fleet.rs`) weighs the nodes against each other.
 
+use std::time::Instant;
+
 use bitcoin::CompactTarget;
 use tokio::sync::watch;
 
 use super::{BlockchainInfo, NodeClient, NodeError};
-use crate::config::Network;
+use crate::{config::Network, log::Lasting};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -38,6 +40,14 @@ pub struct NodeHealth {
     state: State,
     /// The state, published for the portal's health check.
     published: watch::Sender<State>,
+    /// Whether the last template call failed. The next health check may still find the node healthy, which is no
+    /// recovery: the log tells of one once a template arrives.
+    template_failed: bool,
+    template_failures: Lasting,
+    /// Whether the log told of `state`.
+    told: bool,
+    /// Whether the log's last word on the node was a fault.
+    faulty: bool,
 }
 
 impl NodeHealth {
@@ -49,6 +59,10 @@ impl NodeHealth {
             bits,
             state: State::Starting,
             published: watch::Sender::new(State::Starting),
+            template_failed: false,
+            template_failures: Lasting::default(),
+            told: true,
+            faulty: false,
         }
     }
 
@@ -126,34 +140,98 @@ impl NodeHealth {
         }
     }
 
+    /// Feeds a failed template call, at `now`.
+    pub fn observe_template_failure(&mut self, e: &NodeError, now: Instant) {
+        self.template_failed = true;
+        let failures = self.template_failures.failed(now);
+        self.change(
+            State::Outage(outage(e)),
+            Some(e),
+            failures.is_some(),
+            failures,
+        );
+    }
+
+    /// Feeds a template that arrived, which ends a run of failed calls.
+    pub fn observe_template(&mut self) {
+        if !std::mem::take(&mut self.template_failed) {
+            return;
+        }
+        let ended = self.template_failures.recovered();
+        if self.state != State::Healthy {
+            return;
+        }
+        self.told = true;
+        if std::mem::take(&mut self.faulty) {
+            let failures = ended.map(|ended| ended.failures);
+            tracing::info!(node = self.name, failures, "node healthy");
+        }
+    }
+
     fn observe_error(&mut self, e: &NodeError) -> bool {
-        let outage = match e {
-            NodeError::Refused(_) => Outage::Refused,
-            NodeError::Timeout(_) => Outage::Hung,
-            NodeError::Rpc { .. } | NodeError::Protocol(_) | NodeError::Credentials { .. } => {
-                Outage::Failed
-            }
-        };
-        self.set(State::Outage(outage), Some(e))
+        self.set(State::Outage(outage(e)), Some(e))
     }
 
     fn set(&mut self, next: State, cause: Option<&NodeError>) -> bool {
-        if self.state == next || matches!(self.state, State::WrongChain { .. }) {
+        let tell = next != State::Healthy || !self.template_failed;
+        self.change(next, cause, tell, None)
+    }
+
+    /// Moves to `next`, and logs it: above debug if `tell`, once for each stay in a state. `failures` is how
+    /// many template calls failed, when one did.
+    fn change(
+        &mut self,
+        next: State,
+        cause: Option<&NodeError>,
+        tell: bool,
+        failures: Option<u64>,
+    ) -> bool {
+        if matches!(self.state, State::WrongChain { .. }) {
             return false;
         }
+        let changed = self.state != next;
+        if changed {
+            self.told = false;
+        }
+        if tell && !self.told {
+            self.tell(&next, cause, failures);
+        } else if changed {
+            tracing::debug!(
+                node = self.name,
+                state = next.label(),
+                "node state changed while its templates fail: {}",
+                describe(cause)
+            );
+        }
+        if changed {
+            crate::metrics::set_node_state(&self.name, next.label());
+            self.published.send_replace(next.clone());
+            self.state = next;
+        }
+        changed
+    }
+
+    fn tell(&mut self, next: &State, cause: Option<&NodeError>, failures: Option<u64>) {
+        self.told = true;
+        self.faulty = *next != State::Healthy;
         let node = &self.name;
-        match &next {
+        match next {
             State::Starting => {}
             State::Healthy => tracing::info!(node, "node healthy"),
             State::InIbd => tracing::warn!(node, "node in initial block download"),
             State::Outage(Outage::Refused) => {
-                tracing::warn!(node, "node refused the connection: {}", describe(cause))
+                tracing::warn!(
+                    node,
+                    failures,
+                    "node refused the connection: {}",
+                    describe(cause)
+                )
             }
             State::Outage(Outage::Hung) => {
-                tracing::warn!(node, "node hung: {}", describe(cause))
+                tracing::warn!(node, failures, "node hung: {}", describe(cause))
             }
             State::Outage(Outage::Failed) => {
-                tracing::warn!(node, "node call failed: {}", describe(cause))
+                tracing::warn!(node, failures, "node call failed: {}", describe(cause))
             }
             State::WrongChain { chain } => tracing::error!(
                 node,
@@ -162,10 +240,16 @@ impl NodeHealth {
                 self.expected()
             ),
         }
-        crate::metrics::set_node_state(&self.name, next.label());
-        self.published.send_replace(next.clone());
-        self.state = next;
-        true
+    }
+}
+
+fn outage(e: &NodeError) -> Outage {
+    match e {
+        NodeError::Refused(_) => Outage::Refused,
+        NodeError::Timeout { .. } => Outage::Hung,
+        NodeError::Rpc { .. } | NodeError::Protocol(_) | NodeError::Credentials { .. } => {
+            Outage::Failed
+        }
     }
 }
 
@@ -192,8 +276,14 @@ fn describe(cause: Option<&NodeError>) -> String {
 mod tests {
     use std::time::Duration;
 
+    use tracing::Level;
+
     use super::*;
-    use crate::{config::PRIMARY, node::fake::FakeNode};
+    use crate::{
+        config::PRIMARY,
+        log::testing::capture,
+        node::fake::{FakeNode, hung},
+    };
 
     fn healthy() -> (FakeNode, NodeHealth) {
         let node = FakeNode::regtest();
@@ -284,7 +374,7 @@ mod tests {
                 NodeError::Refused("connection refused".into()),
                 Outage::Refused,
             ),
-            (NodeError::Timeout(Duration::from_secs(10)), Outage::Hung),
+            (hung(10), Outage::Hung),
         ] {
             let (node, mut health) = healthy();
             assert!(checked(&node, &mut health).await);
@@ -302,7 +392,7 @@ mod tests {
     async fn a_failed_template_call_is_an_outage() {
         let (node, mut health) = healthy();
         assert!(checked(&node, &mut health).await);
-        node.set_failure(Some(NodeError::Timeout(Duration::from_secs(120))));
+        node.set_failure(Some(hung(120)));
         let template = crate::node::NodeClient::getblocktemplate(&node, None).await;
         assert!(health.observe_call(&template));
         assert!(!health.may_issue_work());
@@ -321,10 +411,34 @@ mod tests {
             !health.check(&node).await,
             "the same outage again is no transition"
         );
-        node.set_failure(Some(NodeError::Timeout(Duration::from_secs(1))));
+        node.set_failure(Some(hung(1)));
         assert!(
             health.check(&node).await,
             "a hung node is a different outage"
         );
+    }
+
+    /// A second outage within a minute of the first, which the failed template call sees before the health check
+    /// does: the check still logs it, since the call's own line was held back.
+    #[tokio::test]
+    async fn an_outage_is_logged_though_a_template_call_saw_it_first() {
+        let log = capture();
+        let (node, mut health) = healthy();
+        checked(&node, &mut health).await;
+        let start = Instant::now();
+        for second in [0, 20] {
+            let refused = NodeError::Refused("on purpose".into());
+            health.observe_template_failure(&refused, start + Duration::from_secs(second));
+            node.set_failure(Some(refused));
+            assert!(!checked(&node, &mut health).await);
+            node.set_failure(None);
+            assert!(checked(&node, &mut health).await);
+            health.observe_template();
+        }
+        assert_eq!(
+            log.lines(Level::WARN, "node refused the connection").len(),
+            2
+        );
+        assert_eq!(log.lines(Level::INFO, "node healthy").len(), 3);
     }
 }

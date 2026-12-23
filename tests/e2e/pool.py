@@ -1,5 +1,6 @@
 """The pool under test: the release binary, run on the host with a generated config."""
 
+import base64
 import contextlib
 import copy
 import os
@@ -64,9 +65,14 @@ class Pool:
     config's `payouts` section is removed unless overridden, when the override starts from it: payouts run
     only where a test sets them up. `env` adds environment variables, such as a failpoint, for each start until it is changed."""
 
+    # Every pool a test made, for the check of its log once the test ends.
+    made = []
+
     def __init__(self, binary, node, workdir, base="regtest", overrides=None, env=None):
+        self.made.append(self)
         self.binary = binary
         self.env = env or {}
+        self.tokens = []
         workdir.mkdir(parents=True, exist_ok=True)
         self.config_path = workdir / "haysher.toml"
         self.log_path = workdir / "haysher.log"
@@ -155,6 +161,11 @@ class Pool:
             self.process.kill()
             self.process.wait()
 
+    def stop(self):
+        """Stops the pool as systemd does, and returns its exit code."""
+        self.process.terminate()
+        return self.process.wait(timeout=10)
+
     def restart(self):
         self.kill()
         self.start()
@@ -200,6 +211,14 @@ class Pool:
     def logs(self):
         return self.log_path.read_text() if self.log_path.exists() else ""
 
+    def secrets(self):
+        """What no log may hold: the tokens issued, the keys in the data directory, and the RPC credentials as
+        they are sent. The regtest password itself is a word every line may hold."""
+        node = self.config["node"]
+        rpc = f"{node['rpc_user']}:{node['rpc_password']}" if "rpc_user" in node else ""
+        keys = [path.read_text().strip() for path in self.data_dir.glob("*.key")]
+        return [s for s in [*self.tokens, *keys, base64.b64encode(rpc.encode()).decode()] if s]
+
     def issue_token(self, address):
         """Runs `haysher token issue` for `address` and returns the balance token it prints."""
         issued = subprocess.run(
@@ -208,7 +227,10 @@ class Pool:
             text=True,
         )
         assert issued.returncode == 0, issued.stderr
-        return re.search(rf"balance token for {address}: ([0-9a-f]{{64}})$", issued.stdout, re.M)[1]
+        token = re.search(rf"balance token for {address}: ([0-9a-f]{{64}})$", issued.stdout, re.M)[1]
+        self.tokens.append(token)
+        assert token not in issued.stderr, "the command's log holds the token"
+        return token
 
     def credit_reserve(self, sats, config=None):
         """Runs `haysher reserve credit` against the pool's config, or `config`, and returns the process."""

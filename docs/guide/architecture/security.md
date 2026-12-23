@@ -68,9 +68,12 @@ The portal names miners by opaque handles, and the code keeps these rules
   address, so its owner can check it; no stream, list, or worker resource does. The stats and blocks lists
   show an open fleet's address shortened to its first 6 and last 4 characters (a blocks list only for a block
   that paid it), none for a private fleet, and none at all with `[portal] public_addresses = false`.
-* Nothing logs a portal request, and errors never echo a username, password, token, or address. A V1
-  session never logs the raw `mining.authorize` line, nor a V2 session a channel's raw user identity; a
-  refused username is logged with its secret blanked.
+* Nothing logs a portal request, and errors never echo a username, password, token, or address. No
+  Stratum session logs a raw username at any level. A refused one is logged with its secret blanked, and
+  so is any invalid option in it, which may be a misplaced secret ([Stratum](stratum.md)). Text a client
+  sends is escaped, so it cannot forge a log line.
+* A config that does not parse is reported by line and key, without the source line or a value of the wrong
+  type, either of which may be an RPC password.
 * No metric has a per-worker label.
 * With `[geo]`, a connection's country is looked up once, and the database stores no peer address.
 

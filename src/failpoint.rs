@@ -1,5 +1,5 @@
-//! Failpoints for the crash-recovery tests: named points where the process stops,
-//! or a commit fails, when the HAYSHER_FAILPOINT environment variable selects them. Without it every point is
+//! Failpoints for the crash-recovery tests: named points where the process stops, a commit fails, or a task
+//! panics, when the HAYSHER_FAILPOINT environment variable selects them. Without it every point is
 //! inert. They are compiled into the release binary, so the e2e suite tests the artifact it ships.
 //!
 //! The variable holds a name, which fires at the point's first pass, or `name:n`, which fires at its n-th.
@@ -25,6 +25,10 @@ pub const AFTER_RESERVATION: &str = "after-reservation";
 pub const AFTER_SIGNING: &str = "after-signing";
 /// The process exits once the node took a payout batch's transaction, before the broadcast is recorded.
 pub const AFTER_BROADCAST: &str = "after-broadcast";
+/// The journal's task panics at a commit.
+pub const JOURNAL_PANICS: &str = "journal-panics";
+/// A V1 session panics at a share.
+pub const SESSION_PANICS: &str = "session-panics";
 
 /// The selected failpoint, its pass to fire at, and the passes so far.
 struct Selected {
@@ -67,6 +71,12 @@ pub fn exit_if(name: &str) {
         tracing::error!(failpoint = name, "failpoint: exiting");
         std::process::exit(101);
     }
+}
+
+/// Panics if `name` fires, as if the caller had.
+#[track_caller]
+pub fn panic_if(name: &str) {
+    assert!(!fires(name), "failpoint: {name}");
 }
 
 #[cfg(test)]

@@ -56,6 +56,8 @@ pub struct Config {
     pub stats: Stats,
     /// The database's snapshots, which other hosts pull; None without `[backup]`.
     pub backup: Option<Backup>,
+    /// Where the running pool logs.
+    pub log: Log,
     /// The fixed-target test chain the node serves; None without `[test_chain]`.
     pub test_chain: Option<TestChain>,
     /// What every Stratum connection is admitted under; no limit without `[admission]`.
@@ -114,6 +116,15 @@ pub struct TestChain {
     pub difficulty: f64,
     /// Whether usernames and lookups take mainnet addresses too, paid the same output script.
     pub mainnet_addresses: bool,
+}
+
+/// Where the running pool logs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Log {
+    /// Standard output, which systemd keeps in the journal.
+    Stdout,
+    /// A file a day in `dir`, of which the last `keep` stay; without it, every one does.
+    File { dir: PathBuf, keep: Option<usize> },
 }
 
 /// The database's snapshots: one every `interval`, and one at once after a block
@@ -601,8 +612,9 @@ pub enum ConfigError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum InvalidConfig {
-    #[error(transparent)]
-    Toml(#[from] toml::de::Error),
+    /// See [`toml_error`].
+    #[error("{0}")]
+    Toml(String),
     #[error("{key}: {reason}")]
     Value { key: &'static str, reason: String },
 }
@@ -668,11 +680,47 @@ fn check_password_file(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Where `text` is not a config, and why, without the value at fault. The error's own display prints the source
+/// line, and its message quotes a value of the wrong type, either of which can be an RPC password.
+fn toml_error(text: &str, e: &toml::de::Error) -> String {
+    let message = e.message();
+    let reason = match message.split_once(':') {
+        Some((kind @ ("invalid type" | "invalid value"), rest)) => {
+            match rest.rsplit_once(", expected ") {
+                Some((_, expected)) => format!("{kind}, expected {expected}"),
+                None => kind.to_owned(),
+            }
+        }
+        _ => message.to_owned(),
+    };
+    let Some(start) = e.span().map(|span| span.start.min(text.len())) else {
+        return reason;
+    };
+    let before = &text.as_bytes()[..start];
+    let number = before.iter().filter(|&&byte| byte == b'\n').count() + 1;
+    let key = text
+        .lines()
+        .nth(number - 1)
+        .and_then(|line| line.split_once('='))
+        .map(|(key, _)| key.trim())
+        .filter(|key| {
+            !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        });
+    match key {
+        Some(key) => format!("line {number}: {key}: {reason}"),
+        None => format!("line {number}: {reason}"),
+    }
+}
+
 impl FromStr for Config {
     type Err = InvalidConfig;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let raw: RawConfig = toml::from_str(text)?;
+        let raw: RawConfig =
+            toml::from_str(text).map_err(|e| InvalidConfig::Toml(toml_error(text, &e)))?;
         let network = raw.network;
 
         let test_chain = raw
@@ -814,6 +862,8 @@ impl FromStr for Config {
             .map(|backup| self::backup(backup, &data_dir))
             .transpose()?;
 
+        let log = log(raw.log, &data_dir)?;
+
         let payouts = raw
             .payouts
             .map(|payouts| self::payouts(payouts, network))
@@ -883,6 +933,7 @@ impl FromStr for Config {
             },
             stats: stats(raw.stats)?,
             backup,
+            log,
             test_chain,
             admission,
             retention,
@@ -1078,6 +1129,41 @@ fn backup(raw: RawBackup, data_dir: &Path) -> Result<Backup, InvalidConfig> {
     })
 }
 
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLog {
+    #[serde(default)]
+    output: LogOutput,
+    /// Relative to the data directory; `logs` in it by default.
+    dir: Option<PathBuf>,
+    keep: Option<usize>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LogOutput {
+    #[default]
+    Stdout,
+    File,
+}
+
+fn log(raw: RawLog, data_dir: &Path) -> Result<Log, InvalidConfig> {
+    match raw.output {
+        LogOutput::Stdout if raw.dir.is_some() => {
+            Err(invalid("log.dir", "needs output = \"file\""))
+        }
+        LogOutput::Stdout if raw.keep.is_some() => {
+            Err(invalid("log.keep", "needs output = \"file\""))
+        }
+        LogOutput::Stdout => Ok(Log::Stdout),
+        LogOutput::File if raw.keep == Some(0) => Err(invalid("log.keep", "must be 1 or more")),
+        LogOutput::File => Ok(Log::File {
+            dir: data_dir.join(raw.dir.unwrap_or_else(|| "logs".into())),
+            keep: raw.keep,
+        }),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
@@ -1109,6 +1195,8 @@ struct RawConfig {
     #[serde(default)]
     stats: Stats,
     backup: Option<RawBackup>,
+    #[serde(default)]
+    log: RawLog,
     test_chain: Option<RawTestChain>,
     admission: Option<RawAdmission>,
     retention: Option<RawRetention>,
@@ -3009,11 +3097,49 @@ mod tests {
         config.insert("network".into(), "testnet".into());
         match parse(&config) {
             Err(InvalidConfig::Toml(e)) => {
-                let message = e.to_string();
-                assert!(message.contains("network = \"testnet\""), "{message}");
-                assert!(message.contains("unknown variant"), "{message}");
+                assert!(e.contains(": network: unknown variant `testnet`"), "{e}");
             }
             other => panic!("expected a TOML error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_invalid_file_is_located_without_its_values() {
+        let regtest = include_str!("../config/regtest.toml");
+        let password = "rpc_password = \"haysher\"";
+        assert!(regtest.contains(password));
+        let line = 1 + regtest[..regtest.find(password).unwrap()]
+            .matches('\n')
+            .count();
+        for (broken, reason) in [
+            (
+                "rpc_pasword = \"S3cret\"",
+                "rpc_pasword: unknown field `rpc_pasword`",
+            ),
+            (
+                "rpc_password = 918273645",
+                "rpc_password: invalid type, expected a string",
+            ),
+            (
+                "rpc_password = [\"S3cret\"]",
+                "rpc_password: invalid type, expected a string",
+            ),
+            ("rpc_password = \"S3cret", "rpc_password: "),
+            ("rpc_password = S3cret", "rpc_password: "),
+            ("rpc_password \"S3cret=\"", ""),
+        ] {
+            let error = match regtest.replacen(password, broken, 1).parse::<Config>() {
+                Err(InvalidConfig::Toml(e)) => e,
+                other => panic!("expected a TOML error for {broken}, got {other:?}"),
+            };
+            assert!(
+                error.starts_with(&format!("line {line}: {reason}")),
+                "{error}"
+            );
+            assert!(
+                !error.contains("S3cret") && !error.contains("918273645"),
+                "{error}"
+            );
         }
     }
 
@@ -3868,6 +3994,38 @@ mod tests {
             );
             assert_eq!(rejected_key(parse(&config)), format!("stats.{key}"));
         }
+    }
+
+    #[test]
+    fn the_log_goes_to_standard_output_unless_told_otherwise() {
+        let mut config = table("regtest.toml");
+        assert_eq!(parse(&config).unwrap().log, Log::Stdout);
+        config.insert("log".into(), toml::Value::Table(toml::Table::new()));
+        assert_eq!(parse(&config).unwrap().log, Log::Stdout);
+        for (key, value) in [("dir", "logs".into()), ("keep", 14.into())] {
+            let mut config = config.clone();
+            section(&mut config, "log").insert(key.into(), value);
+            assert_eq!(rejected_key(parse(&config)), format!("log.{key}"));
+        }
+
+        section(&mut config, "log").insert("output".into(), "file".into());
+        let parsed = parse(&config).unwrap();
+        let dir = parsed.data_dir.join("logs");
+        assert_eq!(parsed.log, Log::File { dir, keep: None });
+        let log = section(&mut config, "log");
+        log.insert("dir".into(), "/var/log/haysher".into());
+        log.insert("keep".into(), 14.into());
+        assert_eq!(
+            parse(&config).unwrap().log,
+            Log::File {
+                dir: "/var/log/haysher".into(),
+                keep: Some(14),
+            }
+        );
+        section(&mut config, "log").insert("keep".into(), 0.into());
+        assert_eq!(rejected_key(parse(&config)), "log.keep");
+        section(&mut config, "log").insert("output".into(), "syslog".into());
+        assert!(parse(&config).is_err());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! Solo blocks need only the status; nothing is paid. A pooled or hybrid block's allocations are settled
 //! in the ledger in the same commit as its status, and released at maturity plus the buffer.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use bitcoin::BlockHash;
 use tokio::sync::{Notify, watch};
@@ -20,6 +20,7 @@ use crate::{
         template::Work,
     },
     store::Store,
+    task,
 };
 
 /// Blocks after a coinbase before its outputs may be spent (consensus's COINBASE_MATURITY). Like Bitcoin
@@ -52,7 +53,10 @@ pub fn spawn<N: NodeClient>(
     answered: Arc<Notify>,
     buffer: u32,
 ) {
-    tokio::spawn(run(nodes, status, store, work, answered, buffer));
+    task::spawn(
+        "block lifecycle",
+        run(nodes, status, store, work, answered, buffer),
+    );
 }
 
 /// The node the work comes from, or the primary while none is selected.
@@ -71,6 +75,7 @@ async fn run<N: NodeClient>(
 ) {
     // The prevhash and height of the tip the last template built on.
     let mut tip: Option<(BlockHash, u32)> = None;
+    let mut unknown = HashSet::new();
     loop {
         let reconcile = tokio::select! {
             changed = work.changed() => {
@@ -93,14 +98,27 @@ async fn run<N: NodeClient>(
             _ = answered.notified() => tip.is_some(),
         };
         if let (true, Some((_, height))) = (reconcile, tip) {
-            self::reconcile(selected(&nodes, &status), &store, height, buffer).await;
+            self::reconcile(
+                selected(&nodes, &status),
+                &store,
+                height,
+                buffer,
+                &mut unknown,
+            )
+            .await;
         }
     }
 }
 
 /// Brings each tracked block's status, and its allocations' stage, in line with the node's chain at
-/// `tip_height`.
-async fn reconcile(node: &impl NodeClient, store: &Store, tip_height: u32, buffer: u32) {
+/// `tip_height`. A block the node does not know goes into `unknown`, so that it is logged once.
+async fn reconcile(
+    node: &impl NodeClient,
+    store: &Store,
+    tip_height: u32,
+    buffer: u32,
+    unknown: &mut HashSet<BlockHash>,
+) {
     let min_height = tip_height.saturating_sub(DEPTH);
     let tracked = match store.commit(move |t| blocks::tracked(t, min_height)).await {
         Ok(tracked) => tracked,
@@ -113,10 +131,22 @@ async fn reconcile(node: &impl NodeClient, store: &Store, tip_height: u32, buffe
         let (hash, current) = (block.hash, block.status);
         let confirmations = match node.getblockheader(hash).await {
             Ok(Some(header)) => header.confirmations,
-            // The node never saw it, as after a regtest chain was started afresh: leave it be.
-            Ok(None) => continue,
+            // The node never saw it, as after a regtest chain was started afresh: leave it be. At the tip it may
+            // only not have heard of it yet, when another node was the first to accept it.
+            Ok(None) => {
+                if block.height < tip_height && unknown.insert(hash) {
+                    tracing::warn!(
+                        %hash,
+                        height = block.height,
+                        pool = %block.pool,
+                        status = %block.status.as_str(),
+                        "the node does not know a block the pool found; its status stays as it is"
+                    );
+                }
+                continue;
+            }
             Err(e) => {
-                tracing::debug!("block reconciliation stopped until the next tip change: {e}");
+                tracing::warn!(%hash, "block status check failed until the next tip change: {e}");
                 return;
             }
         };
@@ -132,14 +162,14 @@ async fn reconcile(node: &impl NodeClient, store: &Store, tip_height: u32, buffe
         });
         match settled.await {
             Ok(settled) => {
-                if next != current {
-                    tracing::info!(
-                        %hash,
-                        from = %current.as_str(),
-                        to = %next.as_str(),
-                        "block status changed"
-                    );
+                let (from, to) = (current.as_str(), next.as_str());
+                if next == Status::Orphaned && current != next {
+                    let (height, pool) = (block.height, &block.pool);
+                    tracing::warn!(%hash, height, %pool, %from, %to, "block status changed: it left the chain");
+                } else if current != next {
+                    tracing::info!(%hash, %from, %to, "block status changed");
                 }
+                settled.log(hash, stage);
                 if settled.paused {
                     metrics::set_payouts_paused(true);
                 }
@@ -152,11 +182,16 @@ async fn reconcile(node: &impl NodeClient, store: &Store, tip_height: u32, buffe
 #[cfg(test)]
 mod tests {
     use bitcoin::{Amount, hashes::Hash};
+    use tracing::Level;
 
     use super::*;
     use crate::{
+        log::testing::capture,
         mining::pool::tests::id,
-        node::{BlockHeaderInfo, fake::FakeNode},
+        node::{
+            BlockHeaderInfo,
+            fake::{FakeNode, hung},
+        },
         pool::blocks::FoundBlock,
         store::DATABASE,
         stratum::Transport,
@@ -212,7 +247,7 @@ mod tests {
         node.set_header(hash(2), header(1));
         node.set_header(hash(3), header(-1));
 
-        reconcile(&node, &store, 105, 0).await;
+        reconcile(&node, &store, 105, 0, &mut HashSet::new()).await;
         let mut statuses: Vec<_> = store
             .commit(|t| blocks::tracked(t, 0))
             .await
@@ -231,6 +266,62 @@ mod tests {
             ],
             "the node does not know block 4"
         );
+    }
+
+    #[tokio::test]
+    async fn a_block_off_the_chain_unknown_or_unchecked_is_a_warning() {
+        let log = capture();
+        let store = store("warnings");
+        let node = FakeNode::regtest();
+        store
+            .commit(|t| (1..=2).try_for_each(|n| accepted(t, n, "solo")))
+            .await
+            .unwrap();
+        node.set_header(hash(1), header(-1));
+        let mut unknown = HashSet::new();
+        // Block 2, at height 102, may be news to the node while its tip is there.
+        reconcile(&node, &store, 102, 0, &mut unknown).await;
+        let [left] = &log.lines(Level::WARN, "it left the chain")[..] else {
+            panic!("{}", log.text())
+        };
+        for field in [
+            &*format!("hash={}", hash(1)),
+            "height=101",
+            "pool=solo",
+            "from=submitted",
+        ] {
+            assert!(left.contains(field), "{field}: {left}");
+        }
+        assert_eq!(log.lines(Level::WARN, "").len(), 1);
+        for tip in [103, 104] {
+            reconcile(&node, &store, tip, 0, &mut unknown).await;
+        }
+        let missing = log.lines(Level::WARN, "does not know a block");
+        assert_eq!(missing.len(), 1, "once: {missing:?}");
+        assert!(missing[0].contains(&hash(2).to_string()));
+
+        node.set_failure(Some(hung(10)));
+        reconcile(&node, &store, 105, 0, &mut unknown).await;
+        let failed = log.lines(Level::WARN, "block status check failed");
+        assert_eq!(failed.len(), 1);
+        assert!(failed[0].contains(&hash(1).to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_status_whose_commit_fails_is_an_error_and_not_logged_as_changed() {
+        let log = capture();
+        let store = store("uncommitted");
+        let node = FakeNode::regtest();
+        store.commit(|t| accepted(t, 1, "solo")).await.unwrap();
+        store.refuse_commits("UPDATE ON blocks").await;
+        node.set_header(hash(1), header(-1));
+        reconcile(&node, &store, 105, 0, &mut HashSet::new()).await;
+        assert_eq!(
+            log.lines(Level::ERROR, "cannot record the block's status")
+                .len(),
+            1
+        );
+        assert!(!log.text().contains("block status changed"));
     }
 
     #[tokio::test]
@@ -264,11 +355,12 @@ mod tests {
 
         // Mature, and the buffer of 2 not yet past; then past, with the tip far beyond the depth followed.
         node.set_header(hash(1), header(102));
-        reconcile(&node, &store, 202, 2).await;
+        let mut unknown = HashSet::new();
+        reconcile(&node, &store, 202, 2, &mut unknown).await;
         assert_eq!(entries().await.unwrap(), ["pending"]);
         node.set_header(hash(1), header(103));
         for tip in [1_000, 1_001] {
-            reconcile(&node, &store, tip, 2).await;
+            reconcile(&node, &store, tip, 2, &mut unknown).await;
             assert_eq!(entries().await.unwrap(), ["pending", "available"]);
         }
         let tracked = store.commit(|t| blocks::tracked(t, 0)).await.unwrap();
@@ -276,6 +368,8 @@ mod tests {
             tracked,
             [blocks::Tracked {
                 hash: hash(1),
+                height: 101,
+                pool: id("pooled"),
                 status: Status::Mature,
                 unreleased: false,
             }]

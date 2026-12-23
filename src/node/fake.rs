@@ -10,6 +10,14 @@ use super::{
     recorded::{self, REGTEST_GETBLOCKCHAININFO, REGTEST_GETBLOCKTEMPLATE, REGTEST_GETNETWORKINFO},
 };
 
+/// A call the node left unanswered for `secs` seconds.
+pub fn hung(secs: u64) -> NodeError {
+    NodeError::Timeout {
+        method: "test",
+        after: Duration::from_secs(secs),
+    }
+}
+
 pub struct FakeNode {
     state: Mutex<State>,
     changed: Notify,
@@ -224,7 +232,10 @@ impl NodeClient for FakeNode {
         let hang = self.state.lock().unwrap().submit_hang;
         if let Some(hang) = hang {
             tokio::time::sleep(hang).await;
-            return Err(NodeError::Timeout(hang));
+            return Err(NodeError::Timeout {
+                method: "submitblock",
+                after: hang,
+            });
         }
         let mut state = self.state.lock().unwrap();
         if let Some(failure) = &state.failure {

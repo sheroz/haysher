@@ -224,7 +224,9 @@ a status without its money.
 
 Blocks more than 200 below the tip are no longer asked about, which keeps a fast regtest chain from
 querying thousands of blocks per tip change. A block whose allocations are still pending is followed
-however deep it is (the `unreleased` view). A block the node no longer knows at all is left as it is.
+however deep it is (the `unreleased` view). A block the node no longer knows at all is left as it is, and
+logged once as a warning when the tip has passed its height. A block that leaves the chain is logged as a
+warning too, with its height and pool.
 Each status change uses the selected node's view; which node that is, and how nodes are chosen, is in
 [nodes](nodes.md).
 
@@ -280,6 +282,16 @@ The batch is confirmed at `CONFIRMATIONS` (6). Until then, a reorg that drops th
 batch reserved, its balances and inputs held, and the worker sends the same bytes again. On each interval
 and at startup, the worker relocks any input of an unconfirmed batch that the wallet lost or never took the
 lock for, as after a node restart.
+
+An interval that fails is logged with the batch, its txid, the step, and the RPC method: as a warning, and as
+an error from the third failure in a row. A batch that fails holds up those after it, and no new one is
+reserved until it gets through.
+
+If another transaction that spends the batch's inputs confirms, sending the batch again cannot succeed, so the
+worker stops. It logs the batch as `CRITICAL`, once an hour while it lasts, and payouts are `halted`: the
+batch keeps its balances and inputs, and nothing else is paid. Only the payout wallet's key can sign such a
+transaction, so the operator has to find out who made it and what it paid. The worker looks again at each
+interval and carries on if a reorg takes that transaction out, but a restart halts payouts at reconciliation.
 
 Signing keeps the txid, since every input the wallet holds is segwit; reconciliation relies on this to
 find a reserved batch's transaction by its funded txid.
@@ -337,7 +349,9 @@ database backup that lags the wallet fails these checks, so a restore needs no s
 safe: a batch the backup forgot is a transaction the wallet sent that no batch made.
 
 While running, each interval also compares what the wallet holds with what the books expect and reports it
-as `haysher_wallet_covers_liabilities`; that check reports only and halts nothing.
+as `haysher_wallet_covers_liabilities`; that check reports only and halts nothing. The log has an error with the
+sats held and due when the wallet falls short, again each hour while it stays so, and a line when it covers them
+again.
 
 ## Balance Tokens
 
@@ -360,5 +374,6 @@ portal takes it as a bearer token on `GET /api/v1/balance`, so it never appears 
 | Block orphaned after its balances were reserved or paid | Credits stand; payouts pause until the operator runs `haysher payouts resume` |
 | Crash or timeout during a batch | The same signed transaction is sent again; never a second payment |
 | Batch transaction reorged out | Batch stays unconfirmed, inputs relocked, same bytes resent |
+| A transaction conflicting with a batch's confirms | Batch not sent again, its balances held; payouts halted |
 | Payout wallet locked | Batch waits reserved until the wallet is unlocked |
 | Books disagree with wallet or chain at startup | Payouts halted until a start finds them in agreement |

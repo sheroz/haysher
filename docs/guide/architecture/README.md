@@ -40,7 +40,7 @@ The binary's subcommands, from [main.rs](../../../src/main.rs):
 `serve` starts the parts in an order that keeps each one's inputs ready before anything uses them:
 
 1. The config is read and checked as a whole ([config.rs](../../../src/config.rs)). A rejected value names
-   its key, and nothing else starts.
+   its key, and nothing else starts. Then the log is set up as `[log]` says ([log.rs](../../../src/log.rs)).
 2. The metrics endpoint opens ([metrics.rs](../../../src/metrics.rs)), then the data directory and the
    database: one writer and one reader ([store/](../../../src/store/)). With `[backup]`, the snapshot task
    starts.
@@ -59,6 +59,10 @@ The binary's subcommands, from [main.rs](../../../src/main.rs):
 9. Each pool's Stratum listeners open, V1 and V2 as the pool configures them.
 10. With `[group]`, polling of the group's members starts; then the portal listener opens.
 11. The metrics endpoint reports `haysher_ready 1`, and the process waits for its stop signal.
+
+A panic in a task the pool cannot work without, such as the share journal or the submitter, stops the process
+with an error, so that its supervisor starts it again ([task.rs](../../../src/task.rs)). One in a miner's
+session, or in a task beside the mining, such as the country database's, ends that task alone.
 
 ## How Work and Money Flow
 
@@ -130,6 +134,8 @@ memory, and the store's writer is the only code that writes the database.
 | [portal/](../../../src/portal/), [geo.rs](../../../src/geo.rs), [group.rs](../../../src/group.rs) | The API, the site, the country database, the group | [Portal](portal.md) |
 | [secret.rs](../../../src/secret.rs) | Key files in the data directory | [Security](security.md) |
 | [metrics.rs](../../../src/metrics.rs) | The Prometheus endpoint | this page |
+| [log.rs](../../../src/log.rs) | The log's set-up: standard output or daily files, and the panic hook | [Operations](../operations.md#logs) |
+| [task.rs](../../../src/task.rs) | The background tasks whose panic stops the pool | this page |
 | [failpoint.rs](../../../src/failpoint.rs) | Crash points for the recovery tests | this page |
 
 ## Metrics
@@ -149,5 +155,5 @@ Stratum clients, and the portal in a browser. [tests/data/](../../../tests/data/
 node fixtures.
 
 [failpoint.rs](../../../src/failpoint.rs) gives the crash-recovery tests named points where the process
-stops, or a commit fails, chosen by the `HAYSHER_FAILPOINT` environment variable. Without it every
-point is inert. They are compiled into the release binary, so the tests exercise the artifact that ships.
+stops, a commit fails, or a task panics, chosen by the `HAYSHER_FAILPOINT` environment variable. Without it
+every point is inert. They are compiled into the release binary, so the tests exercise the artifact that ships.

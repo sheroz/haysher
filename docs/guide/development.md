@@ -151,7 +151,7 @@ jq -r '.version as $v | .figures[]? | select(.fan_out_p99_ms) | "\($v) \(.fan_ou
 * A test that fails under `-n` but passes alone is likely timing on a loaded machine; one that fails alone
   is a real failure.
 * [failpoint.rs](../../src/failpoint.rs) gives the crash-recovery tests points where the release binary
-  stops or a commit fails, chosen by `HAYSHER_FAILPOINT`.
+  stops, a commit fails, or a task panics, chosen by `HAYSHER_FAILPOINT`.
 
 Builds and parallel runs load every core; on a laptop, watch its temperature and use fewer build jobs
 (`E2E_JOBS=2 tests/e2e/run.sh`, or `CARGO_BUILD_JOBS` for cargo alone) or workers if it runs hot.

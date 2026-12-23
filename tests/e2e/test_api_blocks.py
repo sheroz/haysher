@@ -104,18 +104,27 @@ def test_a_rejected_block(pool_factory, fresh_node, miner_username, solution_for
     assert block(pool, block_hash)["blocks_to_maturity"] is None
 
 
+def mined_on(pool, block_hash):
+    """Waits until the pool's work builds on the block just found, so that the next miner's job does too. On the
+    tip before it, that job would turn stale, or find a block of the same height, which no list can order."""
+    height = wait_until(lambda: (b := pool.block(block_hash)).get("result") and b["height"], 10, "the block answered")
+    wait_until(
+        lambda: pool.portal.api("/api/v1/pool").json["chain"]["tip_height"] == height, 10, "work on the found block"
+    )
+
+
 def test_each_list_holds_its_own_and_only_the_fleets_names_finders(pool, regtest_cluster, solution_forcer):
     address = regtest_cluster.miner_address(0)
     named = Sv1Miner(pool.pooled_v1_port, f"{address}.rig")
     named_handle = logged_handle(pool, "V1 authorized")
     _, first = solution_forcer(named)
     named.client.close()
-    wait_until(lambda: pool.block(first).get("result"), 10, "the first block answered")
+    mined_on(pool, first)
     bare = Sv1Miner(pool.pooled_v1_port, address)
     bare_handle = logged_handle(pool, "V1 authorized")
     _, second = solution_forcer(bare)
     bare.client.close()
-    wait_until(lambda: pool.block(second).get("result"), 10, "the second block answered")
+    mined_on(pool, second)
     stranger = Sv1Miner(pool.solo_v1_port, f"{regtest_cluster.miner_address(1)}.rig")
     _, third = solution_forcer(stranger)
     stranger.client.close()

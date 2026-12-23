@@ -20,8 +20,11 @@ use std::collections::{BTreeMap, HashMap};
 use bitcoin::{BlockHash, CompactTarget, Target};
 use rusqlite::{Connection, Transaction, params};
 
-use super::ledger::{self, Stage};
-use crate::mining::pool::PoolId;
+use super::ledger::{self, Settled, Stage};
+use crate::{
+    mining::pool::PoolId,
+    store::{Store, StoreError},
+};
 
 /// A journaled share, as the window walks it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,6 +267,39 @@ struct Ready {
     off_chain: bool,
 }
 
+/// A block now allocated, for the log.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Allocated {
+    hash: BlockHash,
+    pool: PoolId,
+    cutoff: u64,
+    /// The oldest share of its window.
+    first: u64,
+    sats: u64,
+    addresses: usize,
+    stage: Stage,
+    settled: Settled,
+}
+
+/// Runs [`allocate_ready`] in a commit of its own, and logs what it allocated once that is written. Returns
+/// how many blocks that was.
+pub async fn allocate_recorded(store: &Store) -> Result<usize, StoreError> {
+    let allocated = store.commit(allocate_ready).await?;
+    for block in &allocated {
+        tracing::info!(
+            hash = %block.hash,
+            pool = %block.pool,
+            cutoff = block.cutoff,
+            first = block.first,
+            sats = block.sats,
+            addresses = block.addresses,
+            "block allocated"
+        );
+        block.settled.log(block.hash, block.stage);
+    }
+    Ok(allocated.len())
+}
+
 /// Gives a window cutoff to every block with a pool output whose solution share was never journaled: found
 /// while the journal could not write, or just before a crash, so its miner was never told the share was
 /// accepted. Called at startup only, before the journal opens, when no such share can still arrive. The
@@ -288,7 +324,7 @@ pub fn cut_off_unjournaled(t: &Transaction) -> rusqlite::Result<Vec<String>> {
 /// and that has no snapshot yet, crediting each allocation pending in the ledger: called in the commit that
 /// completes either half, and at startup, so a crash between them loses no allocation. Returns the blocks
 /// allocated.
-pub fn allocate_ready(t: &Transaction) -> rusqlite::Result<Vec<BlockHash>> {
+pub fn allocate_ready(t: &Transaction) -> rusqlite::Result<Vec<Allocated>> {
     let ready: Vec<Ready> = t
         .prepare_cached(
             "SELECT b.hash, j.pool, b.cutoff, b.pool_sats, j.bits, p.window_multiplier, p.window_min_work, \
@@ -314,20 +350,30 @@ pub fn allocate_ready(t: &Transaction) -> rusqlite::Result<Vec<BlockHash>> {
         .collect::<rusqlite::Result<_>>()?;
     let mut allocated = Vec::with_capacity(ready.len());
     for block in ready {
-        snapshot(t, &block)?;
+        let (first, addresses) = snapshot(t, &block)?;
         let hash = block.hash.parse().expect("a stored block hash");
         let stage = if block.off_chain {
             Stage::Void
         } else {
             Stage::Pending
         };
-        ledger::settle(t, hash, stage)?;
-        allocated.push(hash);
+        allocated.push(Allocated {
+            hash,
+            pool: block.pool,
+            cutoff: block.cutoff,
+            first,
+            sats: block.amount,
+            addresses,
+            stage,
+            settled: ledger::settle(t, hash, stage)?,
+        });
     }
     Ok(allocated)
 }
 
-fn snapshot(t: &Transaction, block: &Ready) -> rusqlite::Result<()> {
+/// Records the window `block` takes and its allocations. Returns the window's oldest share, and how many
+/// addresses it pays.
+fn snapshot(t: &Transaction, block: &Ready) -> rusqlite::Result<(u64, usize)> {
     let size = size(block.multiplier, block.min_work, block.bits);
     let mut statement = t.prepare_cached(
         "SELECT sequence, address, target, miner_sats, pool_sats FROM journal \
@@ -381,16 +427,7 @@ fn snapshot(t: &Transaction, block: &Ready) -> rusqlite::Result<()> {
             params![block.hash, block.pool, address, *sats as i64],
         )?;
     }
-    tracing::info!(
-        hash = block.hash,
-        pool = %block.pool,
-        cutoff = block.cutoff,
-        first = window.first,
-        sats = block.amount,
-        addresses = allocations.len(),
-        "block allocated"
-    );
-    Ok(())
+    Ok((window.first, allocations.len()))
 }
 
 #[cfg(test)]
@@ -666,10 +703,12 @@ mod tests {
 
     mod stored {
         use bitcoin::{Amount, hashes::Hash};
+        use tracing::Level;
 
         use super::*;
         use crate::{
             config::Window,
+            log::testing::capture,
             mining::pool::tests::id,
             pool::{
                 blocks::{self, FoundBlock},
@@ -809,6 +848,41 @@ mod tests {
             assert_eq!(store.commit(allocate_ready).await.unwrap(), []);
             assert_eq!(allocations(&store, 5).await[1], (POOLED.into(), 333));
             assert_eq!(allocations(&store, 6).await, pooled);
+        }
+
+        #[tokio::test]
+        async fn an_allocation_is_logged_once_its_commit_is_written_and_not_if_that_fails() {
+            let log = capture();
+            let (store, journal) = open("uncommitted").await;
+            let easy = Target::from_be_bytes([0xff; 32]);
+            // Journaled as no block's, so that the journal does not allocate it itself.
+            journal
+                .record(entry(1, "pooled", POOLED, easy, false))
+                .await
+                .unwrap();
+            let block = found(1, "pooled", 1_000);
+            store
+                .commit(move |t| {
+                    blocks::insert(t, &block, 0)?;
+                    t.execute("UPDATE blocks SET cutoff = 1", []).map(drop)
+                })
+                .await
+                .unwrap();
+            store.refuse_commits("INSERT ON snapshots").await;
+            assert!(allocate_recorded(&store).await.is_err());
+            assert!(!log.text().contains("alloca"), "{}", log.text());
+
+            store
+                .commit(|t| t.execute_batch("DROP TRIGGER refuse"))
+                .await
+                .unwrap();
+            assert_eq!(allocate_recorded(&store).await.unwrap(), 1);
+            let allocated = log.lines(Level::INFO, "block allocated");
+            assert!(
+                allocated[0].ends_with("sats=1000 addresses=1"),
+                "{allocated:?}"
+            );
+            assert_eq!(log.lines(Level::INFO, "allocations settled").len(), 1);
         }
 
         #[tokio::test]

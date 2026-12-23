@@ -26,10 +26,17 @@ def submissions(pool, block_hash):
     ]
 
 
+def unanswered(pool):
+    """The metric of found blocks no node has answered for, there from the start."""
+    [value] = [line.split()[1] for line in pool.metrics().splitlines() if line.startswith("haysher_blocks_unanswered ")]
+    return float(value)
+
+
 def test_a_forced_block_is_accepted_recorded_once_and_split_exactly(
     pool, miner, regtest_cluster, solution_forcer
 ):
     chain = regtest_cluster.chain
+    assert unanswered(pool) == 0
     params, block_hash = solution_forcer(miner)
     wait_until(lambda: chain.tip()[1] == block_hash, 10, "the block at the tip")
     wait_until(lambda: pool.block(block_hash).get("result") == "accepted", 10, "its answer recorded")
@@ -68,6 +75,7 @@ def test_a_block_the_node_already_has_is_a_duplicate_and_success(
         wait_until(
             lambda: "block submission unanswered" in pool.logs(), 10, "the unanswered submission"
         )
+        wait_until(lambda: unanswered(pool) == 1, 10, "the block counted as unanswered")
     finally:
         # Stopped before the node returns, so this run never resubmits.
         pool.kill()
@@ -87,6 +95,9 @@ def test_a_block_the_node_already_has_is_a_duplicate_and_success(
     )
     assert pool.block(block_hash)["status"] != "rejected"
     assert "CRITICAL" not in pool.logs()
+    wait_until(lambda: unanswered(pool) == 0, 10, "no block unanswered")
+    [resubmitted] = [line for line in pool.logs().splitlines() if "block resubmitted" in line]
+    assert block_hash in resubmitted and 'answer="duplicate"' in resubmitted
 
 
 def test_a_genuine_reject_is_critical_and_leaves_the_tip(

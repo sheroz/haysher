@@ -47,8 +47,9 @@ each commit to the write-ahead log without syncing it; the store syncs the log i
 
 A synced commit flushes the whole log, so it also makes every journal commit before it durable. While any
 journal commit is unsynced, the writer syncs within `SYNC_AFTER`, half a second, of the first one, even if no
-other commit comes. A failed sync is logged and tried again after another interval. The age of the oldest
-unsynced journal commit is the `haysher_journal_unsynced_seconds` metric.
+other commit comes. A failed sync is tried again after another interval; it is logged when that starts, once a
+minute with a count while it lasts, and when a sync works again. The age of the oldest unsynced journal commit
+is the `haysher_journal_unsynced_seconds` metric.
 
 This gives two levels of safety:
 
