@@ -14,7 +14,10 @@ use super::{
     health::{Outage, State},
     template::{self, Sourced, Template, View, Work},
 };
-use crate::config::{Network, NodeChecks};
+use crate::{
+    config::{Network, NodeChecks},
+    task,
+};
 
 /// A node of the fleet.
 pub struct Member<N> {
@@ -147,7 +150,7 @@ pub fn spawn<N: NodeClient>(
         published: None,
         disagreement: Vec::new(),
     };
-    tokio::spawn(selector.run());
+    task::spawn("node selector", selector.run());
     Fleet {
         members: members.into(),
         work: work_receiver,

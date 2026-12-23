@@ -26,7 +26,7 @@ use mining_sv2::{
     ERROR_CODE_UPDATE_CHANNEL_INVALID_CHANNEL_ID, OpenMiningChannelErrorOwned,
     SubmitSharesErrorOwned, UpdateChannelErrorOwned,
 };
-use parsers_sv2::{AnyMessageOwned, CommonMessagesOwned, MiningOwned};
+use parsers_sv2::{AnyMessageOwned, CommonMessagesOwned, IsSv2Message, MiningOwned};
 use tokio::{net::TcpStream, sync::watch};
 
 use super::{
@@ -246,20 +246,31 @@ impl Session {
     ) -> Result<(), Close> {
         let message =
             message::parse(&mut frame).map_err(|e| Close(format!("malformed message: {e}")))?;
-        // A channel open carries the user identity, which may hold a fleet secret.
+        let message_type = message.message_type();
+        // A channel open carries the user identity, which may hold a fleet secret, and so may a message of a
+        // protocol the pool does not speak. The others are logged as text the formatter escapes.
         match &message {
             AnyMessageOwned::Mining(
                 MiningOwned::OpenStandardMiningChannel(_)
                 | MiningOwned::OpenExtendedMiningChannel(_),
             ) => tracing::trace!("V2 received a channel open"),
-            _ => tracing::trace!(%message, "V2 received"),
+            AnyMessageOwned::Common(_) | AnyMessageOwned::Mining(_) => {
+                tracing::trace!(content = message.to_string(), "V2 received")
+            }
+            _ => tracing::trace!(
+                message_type = format_args!("{message_type:#04x}"),
+                "V2 received"
+            ),
         }
         if !self.set_up {
             return match message {
                 AnyMessageOwned::Common(CommonMessagesOwned::SetupConnection(setup)) => {
                     self.setup(&setup).await
                 }
-                other => Err(Close(format!("{other} before SetupConnection"))),
+                // Its type alone: a channel open's text holds the user identity.
+                _ => Err(Close(format!(
+                    "message type {message_type:#04x} before SetupConnection"
+                ))),
             };
         }
         match message {
@@ -355,7 +366,11 @@ impl Session {
             }
             other => {
                 // Well-formed but nothing a miner sends to a pool: ignore it rather than guess.
-                tracing::debug!(peer = %self.peer, %other, "V2 message ignored");
+                tracing::debug!(
+                    peer = %self.peer,
+                    message_type = format_args!("{:#04x}", other.message_type()),
+                    "V2 message ignored"
+                );
                 Ok(())
             }
         }
@@ -371,7 +386,7 @@ impl Session {
                 peer = %self.peer,
                 pool = %self.pool.id,
                 transport = %TRANSPORT,
-                %vendor,
+                vendor,
                 flags = format_args!("{:#x}", setup.flags),
                 "V2 connection set up"
             );
@@ -389,7 +404,7 @@ impl Session {
         tracing::warn!(
             peer = %self.peer,
             pool = %self.pool.id,
-            %vendor,
+            vendor,
             min_version = setup.min_version,
             max_version = setup.max_version,
             flags = format_args!("{:#x}", setup.flags),
@@ -423,7 +438,7 @@ impl Session {
                     pool = %self.pool.id,
                     transport = %TRANSPORT,
                     user_identity = username::redacted(&open.user_identity),
-                    reason = %refusal.reason,
+                    reason = refusal.reason,
                     error_code = %refusal.error_code,
                     "V2 channel open refused"
                 );

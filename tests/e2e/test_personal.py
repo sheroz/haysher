@@ -21,12 +21,13 @@ from clients.sv1 import Sv1Client, Sv1Miner, stratum_prevhash
 from clients.sv2 import Sv2Client
 from wait import wait_until
 
+# The reason a V1 miner is given, and the one logged, which leaves out the miner's own text.
 REFUSED = [
-    ("+", "an empty option"),
-    ("+50%", 'option "50%"'),
-    ("+12.34567", 'part "12.34567"'),
-    ("+50+name+0.5btc", "a part is given twice"),
-    ("+name+name", "name is given twice"),
+    ("+", "an empty option", "an empty option"),
+    ("+50%", 'option "50%"', "an option is neither a part"),
+    ("+12.34567", 'part "12.34567"', "a part is out of range or too precise"),
+    ("+50+name+0.5btc", "a part is given twice", "a part is given twice"),
+    ("+name+name", "name is given twice", "name is given twice"),
 ]
 
 
@@ -34,8 +35,10 @@ def handles(pool, event):
     return re.findall(rf"{event}.*handle=([a-z2-7]{{16}})", pool.logs())
 
 
-@pytest.mark.parametrize("suffix,reason", REFUSED, ids=[suffix for suffix, _ in REFUSED])
-def test_a_malformed_suffix_is_refused_over_v1_and_v2_with_its_reason(pool, miner_username, suffix, reason):
+@pytest.mark.parametrize("suffix,reason,logged", REFUSED, ids=[suffix for suffix, _, _ in REFUSED])
+def test_a_malformed_suffix_is_refused_over_v1_and_v2_with_its_reason(
+    pool, miner_username, suffix, reason, logged
+):
     client = Sv1Client(pool.hybrid_v1_port)
     client.subscribe()
     response = client.request("mining.authorize", f"{miner_username}{suffix}", "x")
@@ -50,7 +53,7 @@ def test_a_malformed_suffix_is_refused_over_v1_and_v2_with_its_reason(pool, mine
     reply = v2.open_extended(f"{miner_username}{suffix}")
     assert reply == {"event": "channel_error", "error_code": "unknown-user"}
     [refused] = [line for line in pool.logs().splitlines() if "V2 channel open refused" in line]
-    assert reason in refused
+    assert logged in refused
     assert v2.alive()
     v2.close()
 

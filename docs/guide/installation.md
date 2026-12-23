@@ -119,8 +119,9 @@ It validates the whole config first, and a refused value names its key. Relative
 and the default data directory `data/<network>`, are read against the working directory, so set
 `data_dir` to an absolute path on a server.
 
-It logs to standard output. Without `RUST_LOG` the level is `info`, with the ZMQ library's reconnect
-warnings silenced; setting `RUST_LOG`, such as `RUST_LOG=debug`, replaces both.
+It logs to standard output, or to daily files with [`[log]`](configuration.md#log). Without
+`RUST_LOG` the level is `info`, with the ZMQ library's reconnect warnings silenced; setting
+`RUST_LOG`, such as `RUST_LOG=debug`, replaces both.
 
 At startup the pool logs, in order:
 

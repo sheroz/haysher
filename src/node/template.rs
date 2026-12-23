@@ -14,7 +14,10 @@ use tokio::{
 };
 
 use super::{BlockTemplate, NodeClient, NodeError, NodeHealth, fleet, health::State};
-use crate::config::{Network, NodeChecks, PRIMARY};
+use crate::{
+    config::{Network, NodeChecks, PRIMARY},
+    task,
+};
 
 /// How long an unusable node waits before the next template call, unless a new block wakes it first.
 const RETRY: Duration = Duration::from_secs(1);
@@ -120,8 +123,8 @@ pub(super) fn watch<N: NodeClient>(
         best: watch::Sender::new(None),
         changed,
     });
-    tokio::spawn(watcher.clone().check_health());
-    tokio::spawn(watcher.poll_templates());
+    task::spawn("node health", watcher.clone().check_health());
+    task::spawn("node templates", watcher.poll_templates());
     (receiver, state)
 }
 

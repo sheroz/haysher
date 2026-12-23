@@ -51,6 +51,25 @@ const MAX_REFUSED_AUTHORIZATIONS: u32 = 16;
 /// Why a session ended.
 struct Close(String);
 
+/// Why an authorization was refused: the error and the reason the miner is given, and the reason as logged,
+/// which leaves out any text of the miner's that may hold a fleet secret.
+struct Refused {
+    error: StratumError,
+    reason: String,
+    logged: String,
+}
+
+impl Refused {
+    fn new(error: StratumError, reason: impl Into<String>) -> Refused {
+        let reason = reason.into();
+        Refused {
+            error,
+            logged: reason.clone(),
+            reason,
+        }
+    }
+}
+
 /// A job as this session issued it, with the target assigned alongside it.
 struct IssuedJob {
     id: String,
@@ -164,15 +183,26 @@ impl Session {
         read: Instant,
         work: &mut tokio::sync::watch::Receiver<Work>,
     ) -> Result<(), Close> {
-        // An authorize carries the username and password, which may hold a fleet secret.
-        if line.contains("mining.authorize") {
-            tracing::trace!("V1 received mining.authorize");
-        } else {
-            tracing::trace!(line, "V1 received");
+        let request: Request = serde_json::from_str(line).map_err(|e| {
+            Close(match e.classify() {
+                // Its text quotes the value found, which may hold a fleet secret.
+                serde_json::error::Category::Data => "malformed JSON: not a request".into(),
+                _ => format!("malformed JSON: {e}"),
+            })
+        })?;
+        let method = request.method.as_str();
+        // The params may hold a fleet secret: an authorize's username and password, a submit's username, and
+        // whatever an unknown method carries. Only a submit's are logged, from after the username.
+        match method {
+            "mining.submit" => tracing::trace!(
+                method,
+                id = %request.id,
+                params = %json!(request.params.as_array().and_then(|params| params.get(1..))),
+                "V1 received"
+            ),
+            _ => tracing::trace!(method, id = %request.id, "V1 received"),
         }
-        let request: Request =
-            serde_json::from_str(line).map_err(|e| Close(format!("malformed JSON: {e}")))?;
-        match request.method.as_str() {
+        match method {
             "mining.subscribe" => {
                 let reply = self.subscribe(&request);
                 self.send(reply).await
@@ -180,12 +210,16 @@ impl Session {
             "mining.authorize" => {
                 let reply = match self.authorize(&request) {
                     Ok(()) => message::result(&request.id, json!(true)),
-                    Err((error, reason)) => {
+                    Err(Refused {
+                        error,
+                        reason,
+                        logged,
+                    }) => {
                         tracing::warn!(
                             peer = %self.peer,
                             pool = %self.pool.id,
                             username = username::redacted(request.param(0).as_str().unwrap_or_default()),
-                            %reason,
+                            reason = logged,
                             "V1 authorization refused"
                         );
                         self.refused_authorizations += 1;
@@ -264,24 +298,23 @@ impl Session {
     }
 
     /// Authorizes the worker and starts vardiff. On refusal, returns the error and its reason.
-    fn authorize(&mut self, request: &Request) -> Result<(), (StratumError, String)> {
+    fn authorize(&mut self, request: &Request) -> Result<(), Refused> {
         if !self.subscribed {
-            return Err((StratumError::NotSubscribed, "Not subscribed".into()));
+            return Err(Refused::new(StratumError::NotSubscribed, "Not subscribed"));
         }
         let Some(name) = request.param(0).as_str() else {
-            return Err((StratumError::Unauthorized, "No username".into()));
+            return Err(Refused::new(StratumError::Unauthorized, "No username"));
         };
         let password = request.param(1).as_str().unwrap_or_default();
         let username = username::parse(name, self.context.addresses)
             .and_then(|username| username.with_password(password))
-            .map_err(|e| {
-                (
-                    StratumError::Unauthorized,
-                    format!("Unauthorized worker: {e}"),
-                )
+            .map_err(|e| Refused {
+                error: StratumError::Unauthorized,
+                reason: format!("Unauthorized worker: {e}"),
+                logged: format!("Unauthorized worker: {}", e.logged()),
             })?;
         let unauthorized = |reason: String| {
-            (
+            Refused::new(
                 StratumError::Unauthorized,
                 format!("Unauthorized worker: {reason}"),
             )
@@ -501,6 +534,7 @@ impl Session {
         // The id this session gave the job, as a number for the journal.
         let job_number = u64::from_str_radix(&issued.id, 16).expect("a hex job id");
         let (job, target, difficulty) = (issued.job.clone(), issued.target, issued.difficulty);
+        failpoint::panic_if(failpoint::SESSION_PANICS);
         match context
             .credit(worker, &job, job_number, target, &checked)
             .await
@@ -644,7 +678,8 @@ fn password_difficulty(password: &str) -> Result<Requested, String> {
         (Some(_), None) if start => Err("give d= or fixed-d=, not both".into()),
         (Some(text), None) => difficulty(&Value::String(text.into()))
             .map(Requested::Fixed)
-            .ok_or_else(|| format!("fixed-d={text} is not a positive number")),
+            // The reason is logged, and the text may be a password in the wrong place.
+            .ok_or_else(|| "fixed-d= is not a positive number".into()),
         (None, _) => Ok(parts
             .iter()
             .find_map(|part| part.strip_prefix("d="))
@@ -682,9 +717,9 @@ mod tests {
             Ok(Requested::Fixed(10_000.0))
         );
         for (password, reason) in [
-            ("fixed-d=0", "fixed-d=0 is not a positive number"),
-            ("fixed-d=abc", "fixed-d=abc is not a positive number"),
-            ("fixed-d=inf", "fixed-d=inf is not a positive number"),
+            ("fixed-d=0", "fixed-d= is not a positive number"),
+            ("fixed-d=abc", "fixed-d= is not a positive number"),
+            ("fixed-d=inf", "fixed-d= is not a positive number"),
             ("fixed-d=1,fixed-d=1", "fixed-d= is given twice"),
             ("d=512,fixed-d=1000", "give d= or fixed-d=, not both"),
         ] {

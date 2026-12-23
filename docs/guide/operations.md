@@ -165,13 +165,28 @@ endpoint's output.
 
 ## Logs
 
-The pool logs to standard output, so under systemd the journal holds the log:
+The pool logs to standard output unless [`[log]`](configuration.md#log) says otherwise, so under systemd the
+journal holds the log, each line with its level:
 
 ```sh
 journalctl -u haysher -f            # follow it
 journalctl -u haysher -n 200        # the last 200 lines
 journalctl -u haysher --since today
+journalctl -u haysher -p warning    # warnings and errors alone
 ```
+
+With `output = "file"`, the pool writes a file for each UTC day instead, in `logs/` in the data directory, and
+the journal gets one line that names the folder, and the error if the pool stops with one:
+
+```sh
+tail -F /opt/haysher/data/logs/haysher-$(date -u +%F).log
+grep -hE ' (WARN|ERROR) ' /opt/haysher/data/logs/haysher-*.log
+```
+
+The journal limits its own size, and drops lines of a service that logs too many at once. The files do neither:
+no line is dropped, but every file is kept unless `keep` says how many, so set it, `keep = 14` for two weeks,
+or watch the disk. `keep` bounds the number of files, not their size. If a line cannot be written, as on a full
+disk, the pool says so once on standard error and carries on.
 
 The level is `info` unless `RUST_LOG` sets another, such as `Environment=RUST_LOG=debug` in the unit. Lines
 worth knowing:
@@ -179,6 +194,9 @@ worth knowing:
 * `SV2 authority key`: the key Stratum V2 miners pin, logged at each start.
 * `ready`: every listener is bound.
 * `block recorded as found`: a node accepted a block, with its hash and the node's answer.
+* `a task panicked`: a bug in the pool, with its place in the code. In a miner's session it ends that session
+  alone. In a task the pool cannot work without, the pool stops with an error, for systemd to start it again.
+* `the pool stopped`: the error that ended the pool, which standard error shows too.
 
 Run by hand with [mainnet.sh](../../mainnet.sh), the log goes to the terminal and to a new file in
 `data/main/logs/` on each run.

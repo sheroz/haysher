@@ -173,15 +173,40 @@ impl Username {
     }
 }
 
-/// `username` as sent, with any secret after a `#` blanked out, for a log line.
-pub fn redacted(username: &str) -> String {
-    match username.split_once('#') {
-        Some((identity, rest)) => {
-            let options = rest.find('+').map_or("", |i| &rest[i..]);
-            format!("{identity}#…{options}")
+impl UsernameError {
+    /// The error for a log line, without the option it quotes to the miner: a secret written after an option,
+    /// or one holding a `+`, is read as part of an option.
+    pub fn logged(&self) -> String {
+        match self {
+            UsernameError::Option(_) => {
+                "an option is neither a part, such as 50, 12.5, 0.5btc, or 50000sats, nor name"
+                    .into()
+            }
+            UsernameError::Part(..) => "a part is out of range or too precise".into(),
+            other => other.to_string(),
         }
-        None => username.to_owned(),
     }
+}
+
+/// `username` as sent, for a log line: any secret after a `#` is blanked out, and so is any option that is
+/// not one, since it may hold a secret, or the rest of one, written in the wrong place.
+pub fn redacted(username: &str) -> String {
+    let (identity, mut rest) =
+        username.split_at(username.find(['#', '+']).unwrap_or(username.len()));
+    let mut shown = identity.to_owned();
+    while let Some(marker) = rest.chars().next() {
+        let text = &rest[1..];
+        let end = text.find(['#', '+']).unwrap_or(text.len());
+        let option = &text[..end];
+        shown.push(marker);
+        if marker == '+' && (option.is_empty() || option == "name" || part(option).is_ok()) {
+            shown.push_str(option);
+        } else {
+            shown.push('…');
+        }
+        rest = &text[end..];
+    }
+    shown
 }
 
 /// The options of a suffix, the text after the first `+`: each one after a `+`, in any order, each at most once.
@@ -463,6 +488,36 @@ mod tests {
         assert_eq!(redacted("bc1q.rig#S3cret!+50+name"), "bc1q.rig#…+50+name");
         assert_eq!(redacted("bc1q.rig#S3cret!"), "bc1q.rig#…");
         assert_eq!(redacted("bc1q.rig+50"), "bc1q.rig+50");
+        assert_eq!(redacted("bc1q.rig+50+name+"), "bc1q.rig+50+name+");
+    }
+
+    #[test]
+    fn a_misplaced_secret_reaches_no_log_line() {
+        let regtest = address("regtest");
+        for (suffix, shown) in [
+            ("#correct+S3cret!", "#…+…"),
+            ("+50#S3cret!!", "+50#…"),
+            ("+name#S3cret!!", "+name#…"),
+            ("+S3cret!!", "+…"),
+            ("#S3cret!!#S3cret!!", "#…#…"),
+            ("+50#S3cret!!+0.5btc", "+50#…+0.5btc"),
+            ("+12.34567#S3cret!!", "+…#…"),
+            ("#péS3cret!+é", "#…+…"),
+        ] {
+            let username = format!("{regtest}.rig{suffix}");
+            assert_eq!(redacted(&username), format!("{regtest}.rig{shown}"));
+            if let Err(e) = parse(&username, Network::Regtest) {
+                assert!(!e.logged().contains("S3cret"), "{suffix}: {}", e.logged());
+            }
+        }
+        // An all-digit tail of a secret reads as a part out of range.
+        let numeric = parse(&format!("{regtest}.rig#correct+12345678"), Network::Regtest);
+        let e = numeric.unwrap_err();
+        assert!(
+            e.to_string().contains("12345678"),
+            "the miner is told which"
+        );
+        assert!(!e.logged().contains("12345678"), "{}", e.logged());
     }
 
     #[test]

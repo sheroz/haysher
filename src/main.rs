@@ -1,5 +1,4 @@
 use std::{
-    io::IsTerminal,
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
@@ -11,6 +10,7 @@ use clap::{Parser, Subcommand};
 use haysher::{
     config::{Config, ConfigError},
     geo::{Geo, GeoError},
+    log::{self, LogError},
     metrics::MetricsError,
     mining::{extranonce::ExtranonceAllocator, job::JobCache},
     node::{Bitcoind, NodeClient, NodeError, first, fleet},
@@ -33,6 +33,7 @@ use haysher::{
             authority::{self, Authority},
         },
     },
+    task,
     telemetry::{
         self, Telemetry,
         fleet::Fleets,
@@ -45,7 +46,6 @@ use haysher::{
     wallet::Wallet,
 };
 use tokio::sync::Notify;
-use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
 #[command(version = haysher::VERSION, about = "Solo and pooled Bitcoin mining engine")]
@@ -137,6 +137,8 @@ enum Error {
     #[error(transparent)]
     Config(#[from] ConfigError),
     #[error(transparent)]
+    Log(#[from] LogError),
+    #[error(transparent)]
     Metrics(#[from] MetricsError),
     #[error("cannot create data directory {}: {source}", path.display())]
     DataDir {
@@ -158,6 +160,8 @@ enum Error {
     },
     #[error("cannot wait for the shutdown signal: {0}")]
     Signal(std::io::Error),
+    #[error("a background task panicked: {0}")]
+    TaskPanicked(&'static str),
     #[error("payouts are not configured: the config has no [payouts] section")]
     NoPayouts,
     #[error("cannot read the payout wallet {wallet}: {source}")]
@@ -173,17 +177,12 @@ enum Error {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            // The zeromq crate warns at each reconnect to a node that is down, which its health logs once.
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("info,zeromq=error")),
-        )
-        .with_writer(std::io::stdout)
-        .with_ansi(std::io::stdout().is_terminal())
-        .init();
-
-    let result = match Cli::parse().command {
+    let command = Cli::parse().command;
+    // The pool sets its log up from its config. The others print their result, and log apart from it.
+    if !matches!(command, Command::Serve { .. }) {
+        log::init_command();
+    }
+    let result = match command {
         Command::Serve { config } => serve(&config).await,
         Command::Reserve {
             command: ReserveCommand::Credit { sats, config },
@@ -199,10 +198,21 @@ async fn main() -> ExitCode {
         } => resume_payouts(&config).await,
     };
     if let Err(e) = result {
-        eprintln!("error: {e}");
+        log::fatal(&e.to_string());
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// Runs the pool until it is told to stop, or cannot go on. The config says where the log goes, so it is read
+/// first.
+async fn serve(config: &Path) -> Result<(), Error> {
+    let started = SystemTime::now();
+    let config = Config::load(config)?;
+    log::init(&config.log)?;
+    run(config, started)
+        .await
+        .inspect_err(|e| tracing::error!(reason = %e, "the pool stopped"))
 }
 
 async fn credit_reserve(config: &Path, sats: Amount) -> Result<(), Error> {
@@ -307,10 +317,8 @@ async fn issue_token(config: &Path, address: &str) -> Result<(), Error> {
     Ok(())
 }
 
-async fn serve(config: &Path) -> Result<(), Error> {
-    let started = SystemTime::now();
+async fn run(config: Config, started: SystemTime) -> Result<(), Error> {
     tracing::info!(version = haysher::VERSION, "starting");
-    let config = Config::load(config)?;
     tracing::info!(network = config.network.chain(), "config loaded");
     let pools = config.pools.clone();
     let metrics = haysher::metrics::install(config.metrics.bind).await?;
@@ -663,7 +671,10 @@ async fn serve(config: &Path) -> Result<(), Error> {
     .map_err(|source| Error::Listen { bind, source })?;
     haysher::metrics::set_ready();
     tracing::info!("ready");
-    shutdown_signal().await?;
+    tokio::select! {
+        stopped = shutdown_signal() => stopped?,
+        name = task::died() => return Err(Error::TaskPanicked(name)),
+    }
     tracing::info!("shutting down");
     Ok(())
 }

@@ -63,6 +63,17 @@ def fleet_pool(pool_binary, regtest_fleet, tmp_path):
         handle.kill()
 
 
+@pytest.fixture(autouse=True)
+def no_secret_in_a_log():
+    """After each test, no log of its pools holds a token, a key, or the RPC credentials."""
+    pool_module.Pool.made.clear()
+    yield
+    for handle in pool_module.Pool.made:
+        logs = handle.logs()
+        for secret in handle.secrets():
+            assert secret not in logs, "a secret is in the log"
+
+
 @pytest.fixture(scope="session")
 def pool_binary():
     return pool_module.build()

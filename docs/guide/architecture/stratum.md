@@ -96,9 +96,15 @@ address, a worker name, nor a secret holds one, while a part such as `12.5` hold
   through.
 
 The secret is used to derive the fleet's handles and is kept nowhere else. Its `Debug` form prints
-`Secret(..)`. A V1 session never logs the raw `mining.authorize` line, and a V2 session never logs a
-channel open's raw user identity, at any level. A success logs the address and worker; a refusal logs the
-username through `redacted`, which blanks everything after the `#` up to the options.
+`Secret(..)`. No session logs a raw username, at any level: at `trace` a V1 session logs a request's method
+and id, and the parameters after the username for a submit alone, and a V2 session logs that a channel open
+came. A success logs the address and worker. A refusal logs the username through `redacted`, which blanks
+what follows a `#` and any option that is not a valid one, and the reason through `UsernameError::logged`,
+which leaves out the option at fault: a secret written after the options, or one holding a `+`, reads as one.
+The reply to a V1 miner names it.
+
+Text a client sends, such as its vendor name, is logged as a quoted string with its line breaks escaped, so
+no client can write a log line of its own.
 
 ## Stratum V1
 

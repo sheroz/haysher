@@ -12,6 +12,7 @@ pub mod backup;
 use std::{
     fs::File,
     io,
+    panic::AssertUnwindSafe,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -23,6 +24,8 @@ use std::{
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use tokio::sync::oneshot;
+
+use crate::task;
 
 /// The database file inside the data directory.
 pub const DATABASE: &str = "haysher.sqlite3";
@@ -273,7 +276,13 @@ impl Store {
         let (requests, queue) = mpsc::channel::<Request>();
         std::thread::Builder::new()
             .name("store".into())
-            .spawn(move || writer.serve(queue))
+            .spawn(move || {
+                // The writer is not used after a panic, so what it left half done does not matter.
+                let served = AssertUnwindSafe(|| writer.serve(queue));
+                if std::panic::catch_unwind(served).is_err() {
+                    task::panicked("store");
+                }
+            })
             .map_err(StoreError::Thread)?;
         Ok(Store { requests, status })
     }

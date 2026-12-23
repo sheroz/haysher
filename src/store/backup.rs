@@ -14,7 +14,7 @@ use std::{
 use rusqlite::{Connection, OpenFlags};
 use tokio::sync::Notify;
 
-use crate::{config::Backup, metrics};
+use crate::{config::Backup, metrics, task};
 
 /// A snapshot's name: `haysher-<Unix milliseconds>.sqlite3`, so names sort by when they were taken.
 const PREFIX: &str = "haysher-";
@@ -39,7 +39,7 @@ pub fn now() {
 /// Starts the snapshots of `database` that `settings` asks for. It runs for the life of the process, the
 /// first snapshot at once.
 pub fn spawn(database: PathBuf, settings: Backup) {
-    tokio::spawn(async move {
+    task::spawn("database snapshots", async move {
         let mut interval = tokio::time::interval(settings.interval);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {

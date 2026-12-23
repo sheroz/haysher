@@ -34,6 +34,7 @@ use crate::{
     mining::pool::PoolId,
     node::NodeError,
     store::{Store, StoreError, backup},
+    task,
     telemetry::unix,
     wallet::{Funded, SignError, Wallet},
 };
@@ -332,14 +333,15 @@ pub fn spawn(
     change: Address,
 ) -> watch::Receiver<Standing> {
     let (standing, receiver) = watch::channel(Standing::Starting);
-    tokio::spawn(run(Worker {
+    let worker = Worker {
         wallet,
         store,
         payouts,
         change,
         standing,
         locked: AtomicBool::new(false),
-    }));
+    };
+    task::spawn("payout worker", run(worker));
     receiver
 }
 

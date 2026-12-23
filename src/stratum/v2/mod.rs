@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 
 use self::authority::Authority;
 use super::{Context, Transport};
-use crate::mining::pool::Pool;
+use crate::{mining::pool::Pool, task};
 
 /// The transport every V2 session carries.
 pub const TRANSPORT: Transport = Transport::V2Native;
@@ -33,7 +33,7 @@ pub async fn listen(
     let listener = TcpListener::bind(bind).await?;
     let local = listener.local_addr()?;
     tracing::info!(bind = %local, pool = %pool.id, transport = %TRANSPORT, "V2 listening");
-    tokio::spawn(accept(listener, pool, context, authority));
+    task::spawn("V2 listener", accept(listener, pool, context, authority));
     Ok(local)
 }
 

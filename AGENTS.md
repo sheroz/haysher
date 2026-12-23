@@ -74,3 +74,37 @@ use judgment.
 - **No glob imports** (`use module::*;`), except a designated `prelude` module and `use super::*;` inside a
   `#[cfg(test)]` module. Clippy enforces this through `wildcard_imports` and `enum_glob_use` in `Cargo.toml`,
   but skips test modules entirely, so the `super::*`-only limit there is kept by hand.
+
+## Logging
+
+The engine logs through `tracing`; the default filter is `info,zeromq=error`.
+
+- **Never log a secret, at any level, `trace` included:** a fleet password, balance token, RPC credential, or
+  key. A raw username can hold a fleet password, so log it only through `username::redacted`, and never log a
+  raw Stratum line or an error text that repeats one. A test that sends a secret asserts it is not in the log.
+- **Client text is hostile.** Record it as a string field (`reason = reason.as_str()`), which quotes it and
+  escapes newlines. `%value`, or the text inside the message, lets a client forge a line of its own.
+- **Choose the level by what the operator must do.**
+
+  | Level | For |
+  | --- | --- |
+  | `error` | Money, records, or service at risk, or an operation that failed and needs the operator |
+  | `warn` | A fault the pool handles or retries, or a client refused |
+  | `info` | A start, a change of state, a recovery, a step of a block or payout, a miner's connection |
+  | `debug` | Per share, per job, per retry, or per request |
+  | `trace` | Protocol messages, without their secrets |
+
+  Start an `error` with `CRITICAL:` only when a block, a balance, or payouts need the operator at once. Tests
+  assert its presence and absence.
+- **Log a change, not a condition.** Log a failure when it starts and its recovery when it ends. If it lasts,
+  repeat it at intervals with a count, never on every retry. Bound the lines one connection can cause.
+- **Say what is needed to act.** Put identifiers in fields (`hash`, `batch`, `txid`, `node`, `pool`, `peer`,
+  `handle`), and name the step that failed and its cause. Keep the message itself fixed, so it can be
+  searched.
+- **Log success after it is true.** A line about a database change comes after its commit returns, not inside
+  the transaction.
+- **Log an error once,** where it is handled. Code that returns an error does not log it as well.
+- **A log line is not an alert.** A fault the operator must act on also sets a metric, with a rule in
+  `deploy/alerts.yaml`.
+- **Tests and the guide depend on log text.** Before rewording a line, search `tests/` and `docs/guide/`
+  for it.

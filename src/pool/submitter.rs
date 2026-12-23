@@ -23,6 +23,7 @@ use crate::{
         fleet::{Member, Standing, Status},
     },
     store::{Store, backup},
+    task,
     telemetry::round::Round,
 };
 
@@ -83,7 +84,7 @@ pub fn spawn<N: NodeClient>(
         round,
         pending: Vec::new(),
     };
-    tokio::spawn(submitter.run(receiver));
+    task::spawn("block submitter", submitter.run(receiver));
     sender
 }
 

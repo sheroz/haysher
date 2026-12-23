@@ -20,6 +20,7 @@ use crate::{
         template::Work,
     },
     store::Store,
+    task,
 };
 
 /// Blocks after a coinbase before its outputs may be spent (consensus's COINBASE_MATURITY). Like Bitcoin
@@ -52,7 +53,10 @@ pub fn spawn<N: NodeClient>(
     answered: Arc<Notify>,
     buffer: u32,
 ) {
-    tokio::spawn(run(nodes, status, store, work, answered, buffer));
+    task::spawn(
+        "block lifecycle",
+        run(nodes, status, store, work, answered, buffer),
+    );
 }
 
 /// The node the work comes from, or the primary while none is selected.

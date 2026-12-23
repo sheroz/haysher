@@ -210,3 +210,11 @@ maturity_buffer = 0
 # dir = "backups"
 # interval_secs = 900
 # keep = 96
+
+# Where the running pool logs: "stdout", the default, which is the journal under systemd, or "file", a file a
+# day, haysher-2026-01-31.log by the UTC date, in dir, relative to data_dir, `logs` by default. With keep, only
+# that many of the newest files stay; without it, every one does, and the disk may fill.
+# [log]
+# output = "file"
+# dir = "logs"
+# keep = 14

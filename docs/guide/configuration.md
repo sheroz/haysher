@@ -77,7 +77,7 @@ bind = "127.0.0.1:9100"              # keep on loopback
 A config must have `network`, `[node]`, at least one `[[pools]]` entry, `[stratum]`, `[metrics]`,
 `[portal]`, `[vardiff]`, `[telemetry]`, `[addresses]`, and `[accounting]`. Every other section is
 optional: `[[secondary_nodes]]`, `[public]`, `[api]`, `[coinbase]`, `[[fees]]`, `[payouts]`, `[group]`,
-`[geo]`, `[stats]`, `[backup]`, `[test_chain]`, `[admission]`, and `[retention]`.
+`[geo]`, `[stats]`, `[backup]`, `[log]`, `[test_chain]`, `[admission]`, and `[retention]`.
 
 Durations are in seconds and take any positive number, such as `10` or `0.5`; zero is refused. Where the
 tables below say "integer", a fraction is refused.
@@ -484,6 +484,20 @@ Snapshots of the database. Without `[backup]`, the pool takes none.
 The pool takes a snapshot when it starts, every `interval_secs`, and at once after a block with a pool
 output is allocated or a payout batch is broadcast, so the records that move money wait for no interval.
 [Operations](operations.md#snapshots) says how to copy them off the host and restore one.
+
+## `[log]`
+
+Where the running pool logs. Without `[log]`, it logs to standard output, which under systemd is the journal.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `output` | `"stdout"` or `"file"` | `"stdout"` | `"file"` writes a file for each UTC day, such as `haysher-2026-01-31.log`. |
+| `dir` | path | `logs` | Where the files go, relative to `data_dir`. Created if missing, for the pool's user alone. |
+| `keep` | integer | none | How many of the newest files are kept, the current one included; older ones are removed. At least 1. Without it, every file is kept. |
+
+`dir` and `keep` are refused without `output = "file"`. `RUST_LOG` sets the level for both outputs, and the
+other `haysher` commands log to standard error whatever this section says. [Operations](operations.md#logs)
+says how to read each and how to choose.
 
 ## `[test_chain]`
 

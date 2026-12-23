@@ -173,7 +173,7 @@ impl Channel {
     ) -> Result<(Channel, MiningOwned), Refusal> {
         let refuse = |error_code, reason: String| Refusal { error_code, reason };
         let username = username::parse(&open.user_identity, context.addresses)
-            .map_err(|e| refuse(ERROR_CODE_OPEN_MINING_CHANNEL_UNKNOWN_USER, e.to_string()))?;
+            .map_err(|e| refuse(ERROR_CODE_OPEN_MINING_CHANNEL_UNKNOWN_USER, e.logged()))?;
         if open.kind == Kind::Extended
             && usize::from(open.min_extranonce_size) > MINER_EXTRANONCE_LEN
         {

@@ -12,7 +12,7 @@ use std::{
 use tokio::net::TcpListener;
 
 use super::{Context, Transport};
-use crate::mining::pool::Pool;
+use crate::{mining::pool::Pool, task};
 
 /// The transport every V1 session carries.
 pub const TRANSPORT: Transport = Transport::V1;
@@ -27,7 +27,7 @@ pub async fn listen(
     let listener = TcpListener::bind(bind).await?;
     let local = listener.local_addr()?;
     tracing::info!(bind = %local, pool = %pool.id, transport = %TRANSPORT, "V1 listening");
-    tokio::spawn(accept(listener, pool, context));
+    task::spawn("V1 listener", accept(listener, pool, context));
     Ok(local)
 }
 
