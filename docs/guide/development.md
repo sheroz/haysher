@@ -113,6 +113,10 @@ pytest with two workers. `E2E_PYTHON` names the Python that makes `.venv` where 
 | `tests/e2e/run.sh -m load` | A marked group in place of the default run |
 | `E2E_JOBS=2 tests/e2e/run.sh` | The default run, with cargo and the fixed-target node building on 2 jobs, for a host that runs hot |
 
+A browser test may show `R` in the output and count as a `rerun`: Chrome drops a page's requests when a network
+interface of the host changes, as when any Docker container starts or stops, so a test that fails after that
+runs again, up to twice. Any other failure stands.
+
 Each run records itself, whether it passes, fails, or is stopped:
 
 | File | What it holds |

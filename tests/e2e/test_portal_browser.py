@@ -49,6 +49,16 @@ STATE_PHRASES = (
     "cannot reach", "cannot be reached", "no new work", "temporarily unavailable", "cannot be read",
     "Payouts are", "not enabled", "balances accrue", "testing",
 )
+# Chrome drops the requests still waiting for a connection, a page's scripts among them, whenever an interface
+# of the host comes or goes, as for each Docker container that starts or stops. No switch turns that off. A test
+# that fails after it runs again, on a pool of its own; any other failure stands.
+NETWORK_CHANGED = "net::ERR_NETWORK_CHANGED"
+pytestmark = pytest.mark.flaky(reruns=2, condition=lambda: Session.network_changed)
+
+
+@pytest.fixture(autouse=True)
+def network_unchanged():
+    Session.network_changed = False
 
 
 @pytest.fixture(scope="session")
@@ -67,6 +77,9 @@ class Session:
     """A fresh browser context on one pool, as a new visitor's: every request's URL, and every console error,
     uncaught error, and failed response, which `check` asserts on at the end of a test."""
 
+    # Whether Chrome dropped a request of the running test for NETWORK_CHANGED.
+    network_changed = False
+
     def __init__(self, browser, pool, **options):
         self.base = f"http://127.0.0.1:{pool.portal_port}"
         self.context = browser.new_context(viewport=PHONE, **options)
@@ -77,6 +90,11 @@ class Session:
             lambda response: response.status >= 400
             and self.failed.append((response.status, urlparse(response.url).path)),
         )
+        self.context.on("requestfailed", self._request_failed)
+
+    def _request_failed(self, request):
+        if request.failure == NETWORK_CHANGED:
+            Session.network_changed = True
 
     def open(self, path, clock=False):
         """The page at `path`; with `clock`, its timers run only as the test moves its clock on."""
