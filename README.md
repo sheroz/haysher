@@ -1,12 +1,26 @@
-# HAYSHER
+# Haysher Mining Pool Engine
+
+[![CI][ci-badge]][ci-workflow]
+[![MIT license](https://img.shields.io/github/license/sheroz/haysher)](LICENSE)
+
+[ci-badge]: https://github.com/sheroz/haysher/actions/workflows/ci.yml/badge.svg?branch=main
+[ci-workflow]: https://github.com/sheroz/haysher/actions/workflows/ci.yml
 
 **Status: beta.**
 
 ## Multi-Mode Mining
 
-Haysher is open-source Bitcoin mining pool software that can run any number of solo, pooled, and hybrid
-mining pools side by side, each on its own Stratum ports, allowing operators to select or switch between them
-according to their needs.
+Haysher Mining Pool Engine is open-source software that lets you run any number of solo, pooled, and hybrid
+mining pools side by side using a single binary and your own Bitcoin Core node.
+
+The engine currently supports Bitcoin only. Support for additional blockchains is planned.
+
+Each pool has its own Stratum ports, configurable fees, and reward distribution rules. Pools can support
+Stratum V1, V2, or both. Operators can also let miners choose how much of the reward they receive directly
+for finding a block.
+
+A customizable web portal, live fleet monitoring, share accounting, automated payouts, and a JSON API
+are all built into the binary.
 
 **One platform. Multiple ways to mine.**
 

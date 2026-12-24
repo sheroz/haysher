@@ -1,26 +1,28 @@
 # Haysher Guide
 
-Haysher is open-source Bitcoin mining pool software. It can run any number of solo, pooled, and hybrid
-pools side by side, each on its own Stratum ports, all from one binary and your own Bitcoin Core node. Miners
-connect over Stratum V1 or V2, and watch their devices live on the pool's own portal or on a site built on its
-API.
+Haysher Mining Pool Engine is open-source software for running Bitcoin mining pools. With one binary
+and your own Bitcoin Core node, you can run any number of solo, pooled, and hybrid pools side by side.
+Haysher supports Bitcoin mainnet and regtest.
 
-This guide is for operators who run a pool and for the miners who mine on one, and its development,
-contributing, and architecture pages are for developers and contributors. It follows the code: a change to a
-setting, an endpoint, a Stratum option, or a component updates its page in the same change.
+For each pool, you choose the Stratum ports, enable V1, V2, or both, and set the fees and reward split.
+You can also let miners choose how much of a block reward they receive directly when they find a block.
+
+Haysher tracks shares and balances and can send batched on-chain payouts once you configure a payout
+wallet and enable `[payouts]`. Miners can monitor their devices live in the built-in web portal.
+You can customize the portal or build your own dashboard with the JSON API.
 
 ## Pages
 
-1. [Quick Start](quick-start.md): from a synced node to a first miner.
-2. [Installation](installation.md): the host, the node, the build, the service, and the ports.
-3. [Configuration](configuration.md): every section and key of the config.
-4. [Pools and Modes](pools-and-modes.md): solo, pooled, and hybrid pools, finder parts, fees, and PPLNS.
-5. [Mining](mining.md): what a miner enters, over V1 and V2, and what the portal shows.
-6. [The Web Portal](frontend.md): the portal the pool serves, its brand, and a site of your own.
-7. [API Reference](api.md): every resource of `/api/v1`.
-8. [Operations](operations.md): deploying, health and metrics, upgrades, and what to keep safe.
-9. [Development](development.md): building, running a pool on regtest, the tests, and the project's rules.
-10. [Contributing](contributing.md): reporting a bug or a vulnerability, proposing a change, and review.
-11. [Architecture](architecture/README.md): how the code works, its parts, and why it is built this way.
+1. [Quick Start](quick-start.md) — Start a solo pool on mainnet and connect your first miner.
+2. [Installation](installation.md) — Set up Bitcoin Core, build Haysher, and run it as a service.
+3. [Configuration](configuration.md) — Look up TOML settings, defaults, and examples.
+4. [Pools and Modes](pools-and-modes.md) — Compare reward splits, fees, share accounting, and payouts.
+5. [Mining](mining.md) — Connect to a pool, set worker options, and monitor your fleet.
+6. [The Web Portal](frontend.md) — Customize the built-in portal or host it separately.
+7. [API Reference](api.md) — Read pool data and subscribe to live updates under `/api/v1`.
+8. [Operations](operations.md) — Deploy updates, monitor pool health, and manage backups and payouts.
+9. [Development](development.md) — Run a pool on regtest and test your changes.
+10. [Contributing](contributing.md) — Report a bug or vulnerability and propose changes.
+11. [Architecture](architecture/README.md) — Follow work from a block template to a miner's payout.
 
 Haysher is [MIT licensed](../../LICENSE).

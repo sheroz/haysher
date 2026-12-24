@@ -1,9 +1,9 @@
 # Architecture
 
-These pages describe how Haysher's code works, read from [src/](../../../src/): its parts, how work and
-money flow between them, and why the main choices were made. They are for developers, contributors, and
-operators who want to know what runs inside the pool. Like the rest of the guide, they follow the code: a
-change to a component updates its page in the same change.
+Haysher turns Bitcoin Core block templates into Stratum jobs, checks shares, and submits blocks.
+Each pool has its own listeners and reward rules. All pools share the same mining code, database,
+and portal. [How Work and Money Flow](#how-work-and-money-flow) traces a share through the engine,
+and [Modules](#modules) maps each component to its source.
 
 ## Pages
 
@@ -19,11 +19,13 @@ change to a component updates its page in the same change.
 
 ## One Process
 
-Haysher is one binary and, when it serves, one process: every pool, both Stratum versions, the
-accounting, the portal, and the metrics run in it, on one Tokio runtime. It needs nothing beside it but
-Bitcoin Core. Its state is one SQLite database, the found blocks' hex in `blocks/`, and a few key files in the
-data directory, and the web app it serves is compiled into the binary. One config file describes one network;
-a second network is a second process with its own config and data directory.
+`haysher serve` runs every configured pool in one process on a single Tokio runtime. The process
+handles Stratum V1 and V2, share accounting, optional payout batches, the JSON API, and metrics.
+The binary embeds the web app. The data directory holds a SQLite database and key files.
+Haysher saves each block it finds as hex in the `blocks/` subdirectory.
+
+Each process serves one Bitcoin network. To run mainnet and regtest side by side, give each process
+its own config file, data directory, and listener addresses.
 
 The binary's subcommands, from [main.rs](../../../src/main.rs):
 

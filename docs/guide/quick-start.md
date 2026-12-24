@@ -1,58 +1,55 @@
 # Quick Start
 
-This page is the shortest path from nothing to a miner on your own Haysher pool, on mainnet,
-mining solo. [Installation](installation.md) covers the full setup: the host, the service, and the
-firewall.
+Run a solo pool on Bitcoin mainnet, connect your first miner, and check its hashrate in the built-in
+portal. For a systemd service or firewall settings, see [Installation](installation.md).
 
 ## What You Need
 
-* A host with a fully synced Bitcoin Core node. The pool waits while the node is in initial block
+* A Linux host with a fully synced Bitcoin Core node. The pool waits while the node is in initial block
   download. A pruned node works too, and needs about 25 GB of disk with `prune=10000`.
-* A stable Rust toolchain, from [rustup](https://rustup.rs), and a C compiler: SQLite is built into
-  the binary.
-* A Bitcoin address of your own to be paid at, and a miner, such as a Bitaxe.
+* Git, a stable Rust toolchain from [rustup](https://rustup.rs), and a C compiler.
+* A Bitcoin payout address you control and a miner, such as a Bitaxe.
 
 ## Set Up the Node
 
-The pool asks the node for block templates over RPC and hears of new blocks over ZMQ. In
-`bitcoin.conf`:
+Haysher requests block templates over RPC and receives new block notifications over ZMQ.
+Enable both in `bitcoin.conf`.
 
 ```ini
 server=1
 zmqpubhashblock=tcp://127.0.0.1:28332
 ```
 
-Restart the node after the change. txindex is not needed. The pool reads the node's cookie file, or
-a user and password, so nothing else needs setting on the node.
+Restart Bitcoin Core after the change. Haysher can authenticate with the node's cookie file or an
+RPC username and password. You can leave `txindex` disabled.
 
 ## Build
+
+Clone the repository. The startup script builds `target/release/haysher` after you edit the config.
 
 ```sh
 git clone https://github.com/sheroz/haysher.git
 cd haysher
-cargo build --release --locked
 ```
-
-The binary is `target/release/haysher`.
 
 ## Configure
 
-Edit [config/mainnet.toml](../../config/mainnet.toml). The checked-in values are examples; set these
-to your own:
+Open [config/mainnet.toml](../../config/mainnet.toml). The example defines three pools and charges
+no fees. For a solo-only setup, keep the `[[pools]]` entry with `id = "solo"`. Remove the two
+`[[pools]]` entries for `pooled` and `hybrid`, stopping just before `[stratum]`.
 
-* `[node]`: `rpc_url`, `zmq_hashblock`, and `cookie_file`, the path of the node's `.cookie`. A node
-  that uses a user and password takes `rpc_user` and `rpc_password` in place of `cookie_file`.
-* `[addresses]`: `pool_wallet`, a `bc1…` address of yours, in place of BIP 173's example address, whose key
-  is public. A solo pool never pays it, but the config requires it.
-* `[public]`: `host`, the domain name or IP address miners connect to, which the portal shows them.
-  Without it the portal shows the host the browser used; behind a web proxy, set `domains` instead (see
-  [configuration](configuration.md)).
+* Under `[node]`, check `rpc_url` and `zmq_hashblock`. Set `cookie_file` to the path of the node's
+  `.cookie` file, or replace it with `rpc_user` and `rpc_password`.
+* Under `[addresses]`, **replace the example `pool_wallet` address with one you control**. The example's
+  private key is public. Haysher requires this setting even for a solo pool, which pays the miner's
+  address directly.
+* Under `[public]`, uncomment `host` and set it to the domain name or IP address miners use to
+  connect. By default the portal shows the host the browser used. For a web proxy, see
+  [public settings](configuration.md#public).
 
-The file defines three pools: `solo` on ports 3333 (V1) and 3334 (V2), `pooled` on 4333 and 4334,
-and `hybrid` on 5333 and 5334. It sets no fees, so a solo block pays its finder the whole reward.
-Pooled and hybrid pools pay out only with `[payouts]`, which this file leaves out, so mine on the solo
-pool, or remove the other two `[[pools]]` entries, until you configure it. [Configuration](configuration.md)
-describes every key, and [pools and modes](pools-and-modes.md) what each pool pays.
+**Before offering pooled or hybrid mining**, set up the [payout wallet](operations.md#the-payout-wallet)
+and configure [`[payouts]`](configuration.md#payouts). The mainnet example records shared balances
+but leaves automated payouts disabled. [Pools and Modes](pools-and-modes.md) explains how each mode pays.
 
 ## Start
 
@@ -97,9 +94,9 @@ expose the node's RPC (8332) or ZMQ (28332) port beyond loopback.
 
 ## Watch It Mine
 
-Open `http://<host>:8080` and enter the device's full username, `<address>.<worker>`. The portal
-opens the fleet page: every device mining to that address, each with its status, hashrate, and best
-share, live. Each device links to a page of its own, with its odds of a block. Bookmark the fleet
-page; an address alone opens nothing.
+Open `http://<host>:8080` and enter the device's full username, `<address>.<worker>`. If you set a
+fleet password, enter it in **Fleet password**. Select **Look up** to see all workers using that
+address and fleet password. The fleet page shows each worker's status, hashrate, and best share.
+Open a worker to see its odds of finding a block.
 
 Solo mining is a lottery: a small miner may never find a block, and nothing guarantees one.

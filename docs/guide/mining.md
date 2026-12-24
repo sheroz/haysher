@@ -1,13 +1,17 @@
 # Mining
 
-This page is for miners: what to enter in a miner to mine on a Haysher pool, over Stratum V1 or
-V2, and what the pool's portal shows about it. The operator's portal lists the same settings on its
-overview, for each pool it runs.
+To connect a miner, choose a pool on the operator's web portal and copy its Stratum URL.
+Use your Bitcoin payout address and a worker name as the username, for example
+`<address>.bitaxe1`. You can use the same username to [find your fleet](#finding-your-fleet).
 
 ## Connecting
 
-Each pool listens on ports of its own, and the port a miner connects to picks the pool. The default
-config runs three:
+Each pool's setup card shows its fees, reward split, and available protocols. If your miner asks
+for the host and port separately, copy them from the rows below the URL. The Stratum V2 URL already
+includes the pool's [authority key](#stratum-v2). A V2 miner with separate fields needs it entered too.
+
+The [mainnet example](../../config/mainnet.toml) uses these ports. Operators can change them and
+enable Stratum V1, V2, or both for each pool.
 
 | Pool | Stratum V1 | Stratum V2 |
 | --- | --- | --- |
@@ -15,38 +19,35 @@ config runs three:
 | Pooled | `stratum+tcp://<host>:4333` | `stratum2+tcp://<host>:4334/<authority key>` |
 | Hybrid | `stratum+tcp://<host>:5333` | `stratum2+tcp://<host>:5334/<authority key>` |
 
-An operator may run other pools on other ports, or a pool on one protocol only. The overview's setup
-card for each pool gives its URLs, with the operator's host and the authority key filled in, and its
-payout rule. [Pools and modes](pools-and-modes.md) explains the rules. A pooled or hybrid pool pays
-its miners where the operator has configured payouts; its overview's payouts card says whether it has.
+To switch pools, reconnect to the new pool's URL. Before joining a pooled or hybrid pool, check
+the portal's **Payouts** card. If payouts are disabled, Haysher tracks your shared balance until
+the operator enables payouts. Any direct payment for finding a block still goes to your address.
+See [Pools and Modes](pools-and-modes.md) for the reward rules.
 
-A Bitaxe's AxeOS reads each job's coinbase and warns when it pays less than the whole reward to the
-device's address: on a pooled pool, that you have no share in the mining reward, and on a hybrid or
-personal pool, that your share is only the finder's part. That is expected. The rest pays the pool
-wallet, which credits it by work over the [PPLNS window](pools-and-modes.md#the-pplns-window) and pays
-it out as [balances and payouts](pools-and-modes.md#balances-and-payouts) describes.
+On a Bitaxe, AxeOS may warn that your address receives only part of the reward or none at all.
+AxeOS checks how much the coinbase transaction pays your address directly. The shared portion
+goes to the pool wallet. Haysher credits your balance according to your recent work in the
+[PPLNS window](pools-and-modes.md#the-pplns-window).
 
 ## The Username
 
-A miner's username is its payout address, a dot, and a worker name:
+Give each device a distinct worker name so you can track it in the portal. The full username
+format includes an optional fleet password and worker options.
 
 ```text
-<address>.<worker>
+<address>[.<worker>][#<password>][+<option>]...
 ```
 
-such as `bc1q….bitaxe1`. The whole form is `<address>[.<worker>][#<password>][+<option>]...`.
+* **Address** — Use a standard Bitcoin address on the pool's network for direct payments and pooled
+  balances. A regtest chain with `mainnet_addresses` enabled also accepts a mainnet address.
+* **Worker name** — Use up to 64 letters, digits, dots, hyphens, or underscores. For example,
+  `rack.1` is one worker name. Mining accepts a bare address, but the portal requires a worker name
+  for lookups.
+* **Fleet password** — See [Private Fleets](#private-fleets) for where to enter it on each protocol.
+* **Options** — Prefix each option with `+`. You can combine a finder part and `+name` in either order.
 
-* **The address** is a Bitcoin address on the pool's network: a mainnet address on a mainnet pool, a
-  regtest one on regtest. On a test chain with `mainnet_addresses`, a mainnet address works too, so a
-  device keeps the username it mines with and changes only the pool URL. Any standard type parses. A
-  block a solo or hybrid device finds pays its finder's part to this address in the coinbase, and pooled
-  balances are credited to it.
-* **The worker name** is everything after the first dot, up to a `#` or the options: at most 64 letters,
-  digits, `.`, `-`, and `_`, so `rack.1` is one name. It may be left out, but give every device a
-  name of its own, and not the one it came with: the portal finds a fleet only by a full username,
-  never by an address alone.
-* **A fleet password** may follow, after a `#`: see [Private fleets](#private-fleets).
-* **Options** follow, each after a `+`, in any order, each at most once:
+The **finder part** is the amount paid directly to you when this worker finds a block. If the pool
+lets you choose it, the setup card shows the allowed range and the default.
 
 | Option | Example | Effect |
 | --- | --- | --- |
@@ -55,10 +56,12 @@ such as `bc1q….bitaxe1`. The whole form is `<address>[.<worker>][#<password>][
 | A finder part, in satoshis | `+50000000sats` | The same, in whole satoshis |
 | `name` | `+name` | On a pool that offers it, writes the worker name into the blocks this device finds |
 
-Options combine, as `<address>.<worker>+50+name`.
+For example, `<address>.bitaxe1+50+name` requests a 50% finder part and asks the pool to include
+`bitaxe1` in blocks this device finds.
 
-* A part outside the pool's range is paid at the nearer bound. On a pool without a personal range, a
-  part has no effect.
+* If you request a valid amount outside the pool's range, Haysher uses the nearest limit. For
+  example, if the maximum is 50%, `+75` gives you 50%. If the operator disables personal choices,
+  every worker uses the pool's default.
 * On a pool that writes no worker names, `+name` writes nothing, and the worker page says so. A name
   written to a block stays on the chain for good, beside the finder's address where the pool pays a
   finder.
@@ -67,10 +70,10 @@ Options combine, as `<address>.<worker>+50+name`.
 * The pool knows a device by its username without the options, so a device that changes them keeps
   its statistics, its page, and its fleet.
 
-The pool refuses a username it cannot read, with a reason the miner logs: an address that is not
-one, or is for another network; a worker name with other characters or over 64; a fleet password
-after a `#` of fewer than 8 characters; an empty option, an unknown one (options are lower case, and
-`+50%` or `+0.5BTC` is refused), a part out of range, or an option given twice.
+If the pool refuses your username, check the address and network, the worker name, and the length
+of any password after `#` (at least 8 characters). Use each option once. Empty or unknown options,
+invalid amounts, and excess decimal places cause a refusal. Write `+50` for 50% and `+0.5btc` for
+half a bitcoin. The parser rejects `+50%` and `+0.5BTC`.
 
 ## Private Fleets
 
@@ -140,8 +143,8 @@ to this pool, and no one on the path can read or alter what it sends.
 
 ## Difficulty
 
-The pool adjusts each V1 connection's, and each V2 channel's, share difficulty to aim at one share
-per `share_interval_secs`, 10 s in the default config:
+Haysher adjusts share difficulty for each V1 connection and each V2 channel. The
+`share_interval_secs` setting controls the target time between shares, 10 seconds in the examples.
 
 * It starts at the miner's hint, or at the floor without one, within `[vardiff]`'s `floor` and
   `ceiling`.

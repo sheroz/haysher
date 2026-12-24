@@ -1,8 +1,12 @@
 # API Reference
 
-The pool serves its data as JSON under `/api/v1`, on the same listener as its web portal, for a browser
-page or any other client to read. The API is versioned by its path: a breaking change gets a new version,
-and fields and endpoints are added without one. This page follows the API as it is.
+Haysher serves the JSON API under `/api/v1` on the same listener as the [web portal](frontend.md).
+Start with `GET /api/v1/pool` to list all configured pools, their Stratum URLs, fees, and reward
+rules. The response also includes the payout terms shared by the whole instance.
+
+To monitor a fleet, send a worker's username and any fleet password in the body of
+`POST /api/v1/lookup`. Use the returned handle with `GET /api/v1/fleets/{fleet}` for a snapshot
+and `GET /api/v1/fleets/{fleet}/events` for live updates over Server-Sent Events.
 
 ## 1. Conventions
 
@@ -322,7 +326,8 @@ refreshes.
   `+name` to its username; never both.
 * `finder` is what a block pays its finder, capped at the miner portion: `{ "ppm": n }` for a part of the
   reward, `{ "sats": n }` for a fixed amount. A fee's `portion` takes the same two forms.
-* A pool's `fees` are its own, or the global ones when it lists none. `reward` gives the global fees.
+* The `fees` array lists the fees that apply to each pool. A pool inherits the global fees in
+  `reward` when its configuration omits `fees`. An explicit `fees = []` disables fees for that pool.
 * `window` is the pool's PPLNS policy and its size W now, in difficulty-1 units of weighted work: each share
   counts its work times what its job leaves to the pool. It is `null` in a pool that pays its finder the whole
   miner portion, which has no window.
@@ -367,8 +372,9 @@ password given both in `password` and after a `#`; `400 worker_name_required`; `
 
 ### 2.3 `GET /api/v1/fleets/{fleet}`
 
-Every device that has mined to the fleet's address, with a summary per pool. A device offline for more than
-`keep_offline_days` drops off, as on the page.
+The fleet's devices and a summary for each pool they use. Devices belong to the same fleet when
+they share a payout address and use the same fleet password or all omit it. A device drops off
+the list after more than `keep_offline_days` offline.
 
 ```json
 {

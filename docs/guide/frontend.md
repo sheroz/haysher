@@ -1,25 +1,36 @@
 # The Web Portal
 
-A Haysher pool shows miners their devices on its web portal, [web/](../../web/): plain HTML, CSS,
-and JavaScript modules over the pool's JSON API, with uPlot vendored for the chart. The pool serves it
-itself, built into the binary with nothing else to install, and any static host can serve a build of
-it too. Either way, an operator shapes it to their needs: its name, colours, wording, and pages.
+The built-in portal lets miners find connection settings, monitor their workers live across pools,
+and check balances. Haysher serves the portal and its [JSON API](api.md) together. With the example
+config, open `http://<host>:8080` in a browser with JavaScript enabled.
+
+You can [customize the built-in portal](#its-brand) or [host the same app separately](#on-a-static-host).
+The [web app](../../web/) uses HTML, CSS, JavaScript modules, and a bundled copy of uPlot for charts.
 
 ## The Pool's Own Portal
 
-The pool serves the portal on the `[portal]` listener, plain HTTP, port 8080 in the default config,
-beside the JSON API, `/api/v1` ([API reference](api.md)). Each page reads everything it shows from the
-API in the browser, so the pages need JavaScript.
+The `[portal]` listener serves the pages and `/api/v1` over plain HTTP. Each page reads its data
+from the API in the browser.
 
 | Page | What it shows |
 | --- | --- |
-| `/` | The username lookup; a setup card per pool with its Stratum URLs, their host and ports apart, payout rule, and fees; the payout terms, the miner settings with the share difficulty floor and ceiling, and the V2 authority key |
-| `/fleet.html#<handle>` | Every device mining to one address, live, with a card per pool, a hash-rate chart, and the fleet's blocks; a selector for saved fleets; `/fleet.html` alone, with two or more fleets saved, lists them with each one's workers online, hashrate, 24-hour best and recorded best; the username lookup, to add a fleet |
-| `/worker.html#<handle>` | One device with live share readings, its chart, expandable connection and refusal details, block odds or window share, and its blocks |
-| `/stats.html` | The round: hashrate, connected workers and fleets, best share, and blocks found, the group's totals when the pool is in a group, with the chain, the round's start, and how many of the group's instances report; the top hashrates, the best shares this round and over the last 24 hours with the hashrate of the worker that reached each, miner types, and countries with a country database; in a group, every instance's together, each row with its region while the group names its instances, and a Regions card with each region's hashrate, connected workers, blocks found, and round start, which the Round card then leaves to it |
-| `/blocks.html` | The pool's blocks, each with its finder, by its address shortened where the pool shows addresses, its hashrate at the find, and the hash and network difficulty; in a group, every instance's, each with its region while the group names its instances |
-| `/block.html#<hash>` | One block the pool found, linked from each blocks table's hash: the node's answer, its confirmations, its header, and its coinbase's text and outputs, each named by role; for a block whose record has expired, a note that says so |
-| `/balance.html` | A miner's balances, opened with a token the operator issues; linked from the header only where the pool has payout terms, and kept out of search |
+| `/` | Worker lookup, each pool's Stratum URLs, host, ports, fees, and reward split, plus payout terms, difficulty limits, and the V2 authority key |
+| `/fleet.html` | Saved fleets and a worker lookup. With two or more saved fleets, compare online workers, hashrates, and best shares. |
+| `/fleet.html#<handle>` | One fleet's live workers, totals by pool, hashrate chart, and blocks |
+| `/worker.html#<handle>` | Live shares, connection and refusal details, hashrate chart, block odds, share of the PPLNS window where applicable, and blocks |
+| `/stats.html` | Round totals, connected workers and fleets, top hashrates, best shares this round and over 24 hours, miner types, and countries when configured |
+| `/blocks.html` | Blocks found, each finder's hashrate at the time, the block hash, network difficulty, and a shortened finder address when public |
+| `/block.html#<hash>` | The node's response, confirmations, block header, and coinbase text and outputs by role, or a notice if the record expired |
+| `/balance.html` | Balances for one address, accessible with a token issued by the operator |
+
+For a [group of instances](configuration.md#group), the stats and blocks pages combine results
+across instances. Unless the group names its members, the stats page shows how many instances
+reported. When the group names them, both pages identify regions, and the stats page's **Regions**
+card shows each region's hashrate, connected workers, blocks found, and round start, or that it is
+not reporting.
+
+The header links to the balance page when any pool shares rewards or `[payouts]` is configured. The
+page stays out of search results.
 
 A fleet or worker handle travels in the fragment, after the `#`, which a browser never sends to the
 server. A path that names no page gets the portal's 404 page. The fleet and worker pages update live
@@ -46,10 +57,10 @@ page and has a visible outline when focused with the keyboard.
 
 ### Its Brand
 
-Without `site` and `overlay`, the portal carries Haysher's own name and look. `site` names a
-`site.json`, and `overlay` a directory laid over `web/src/`: the files `build.py --site` and
-`--overlay` read ([Customize It](#customize-it)), so one site directory brands the pool's own portal
-and a static build alike.
+By default, the portal uses Haysher's name and design. To use your own branding, add these settings
+to the existing `[portal]` section. Point `site` at a `site.json` file with your name and description.
+Use `overlay` to add or replace files such as logos, stylesheets, and pages. The same files work for
+a [static build](#customize-it).
 
 ```toml
 [portal]

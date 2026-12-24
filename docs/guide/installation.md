@@ -1,9 +1,11 @@
 # Installation
 
-This page sets up a host to run a Haysher pool: the Bitcoin Core node it takes work from, the build
-of the `haysher` binary, the service that runs it, and the ports it listens on. The settings
-themselves are in [configuration](configuration.md), and keeping a running pool healthy is in
-[operations](operations.md).
+Install Haysher once to run multiple mining pools alongside Bitcoin Core. The binary includes the
+Stratum V1 and V2 servers, share accounting, automated payouts, a web portal, and a JSON API.
+Haysher stores its records in SQLite and serves the portal itself.
+
+For a first solo pool, follow [Quick Start](quick-start.md). To run a service, set up Bitcoin Core,
+build the binary, and [configure systemd](#running-as-a-systemd-service) as described below.
 
 ## What a Host Needs
 
@@ -20,10 +22,10 @@ themselves are in [configuration](configuration.md), and keeping a running pool 
 
 ### Version
 
-The pool checks no Bitcoin Core version. The test suite runs against Bitcoin Core 32.1, and the stock
-release is all it needs: there is no patched build and no separate Template Provider. The pool reads
-block templates over RPC with `getblocktemplate`, long-polled, and serves Stratum V2 itself, with its own
-authority key.
+The test suite uses the standard Bitcoin Core 32.1 release, except for the
+[`[test_chain]`](configuration.md#test_chain) tests, which need a patched build. Haysher accepts other
+versions without a version check. It long-polls `getblocktemplate` over RPC and serves Stratum V2 with
+its own authority key, so you can use stock Bitcoin Core without a separate Template Provider.
 
 ### bitcoin.conf
 
