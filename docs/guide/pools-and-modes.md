@@ -1,18 +1,28 @@
 # Pools and Modes
 
-One Haysher process serves any number of pools, side by side. Each pool is a `[[pools]]` entry
-in the config, with Stratum ports of its own, and every pool follows one rule: a block pays its
-finder the pool's finder part of the reward, in the block's coinbase, and pays the pool wallet the
-rest, which is shared by work among the pool's miners. Solo, pooled, and hybrid are not separate
-engines: they are what that one rule does at a finder part of 100%, 0%, or something in between.
+One Haysher instance can run solo, pooled, and hybrid pools side by side. Each pool has its own
+Stratum listeners, fees, and reward split. The **finder** is the miner who finds a block. The
+`finder` setting determines how much the block pays that miner directly in its coinbase transaction.
 
-Pooled and hybrid pools pay their miners' balances in batched on-chain payouts, which `[payouts]`
-configures; without it, balances accrue and nothing is paid. [Configuration](configuration.md) lists
-every key; this page explains what the pool keys mean.
+## Solo, Pooled, and Hybrid
+
+| Mode | `finder` | Who receives the reward after fees? |
+| --- | --- | --- |
+| Solo | `percent = 100` | The finder receives the entire amount directly. |
+| Pooled | `percent = 0` or a fixed zero | The pool shares the entire amount among miners according to their recent work. |
+| Hybrid | A percentage between 0 and 100 or a positive fixed amount | The finder receives a direct payment and can also earn a share of the remainder. |
+
+You can also let each worker choose its own finder part. The portal shows the allowed range and
+the default. The API reports `kind` as `personal` for these pools. See [Personal Parts](#personal-parts).
+
+**The operator holds the shared funds in the pool wallet** until Haysher pays miners in batches.
+Without [`[payouts]`](configuration.md#payouts), Haysher records balances but sends no payouts.
+The coinbase pays the finder at the address in the miner's username.
 
 ## Pools
 
-Each entry defines one pool. The portal lists pools in config order.
+Define at least one `[[pools]]` entry. The portal lists pools in configuration order. These are the
+three entries in [config/mainnet.toml](../../config/mainnet.toml).
 
 ```toml
 [[pools]]
@@ -37,8 +47,8 @@ v2 = "0.0.0.0:5334"
 finder = { percent = 33.33 }
 ```
 
-These three are the defaults of [config/mainnet.toml](../../config/mainnet.toml). Add, remove, or
-change pools freely; at least one is required.
+To switch from solo to hybrid in this example, change the Stratum V1 port from 3333 to 5333 and
+reconnect. For Stratum V2, change the port from 3334 to 5334.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
@@ -46,62 +56,52 @@ change pools freely; at least one is required.
 | `name` | no | What the portal calls the pool, up to 64 characters; the id when unset |
 | `v1`, `v2` | at least one | The Stratum V1 and V2 listen addresses; a protocol left out has no listener |
 | `public_v1`, `public_v2` | no | The port miners reach, when a proxy or port forward differs from the listener's; only beside its listener |
-| `finder` | yes | What a block pays its finder: a portion, below |
-| `personal` | no | A range each worker may choose its own finder part in |
+| `finder` | yes | The [finder part](#the-finder-part), paid directly to the miner who finds a block |
+| `personal` | no | The range of finder parts a worker can choose from |
 | `fees` | no | The pool's own fee outputs, in place of the global `[[fees]]`; `fees = []` for none |
-| `accounting` | no | The pool's own PPLNS window, `window_multiplier` and `window_min_work` |
+| `accounting` | no | The pool's own [PPLNS window](#the-pplns-window), set by `window_multiplier` and `window_min_work` |
 | `coinbase` | no | The pool's own `worker_names` and `worker_names_opt_in` |
 
-* The port a miner connects to picks the pool. Switching pools means reconnecting to the other port.
-* No two listeners share a port, so a pool serving both protocols takes two: V2 opens with a Noise
-  handshake, and V1 is line-delimited JSON.
-* Changing a pool's `id` starts a new pool, with new worker handles and an empty window. Removing a
-  pool, or changing its id, stops its mining only: its blocks and balances carry on, and the portal
-  names it by its id.
-* A change to a pool's finder part, fees, or window applies to jobs issued after the restart that
-  makes it. Shares already journaled keep what they were mined at.
+* Enable V1, V2, or both. Each listener on the same IP address needs a different port. See
+  [Configuration](configuration.md#pools) for details on wildcard addresses.
+* Changing a pool's `id` starts a new pool with new worker handles and an empty accounting window.
+  If you rename the ID or remove the pool, the portal still lists its blocks and balances under
+  the old ID. To change only the display name, edit `name`.
+* Changes to fees, the finder part, or the accounting window apply to new jobs after a restart.
+  Haysher keeps the original terms for shares it has already recorded.
 
 ## The Finder Part
 
-`finder`, a fee, and each `personal` bound are portions, written in one of three forms:
+The **finder part** is the amount paid directly to the finder. You can express `finder`, fees,
+and the bounds of `personal` in any of three forms.
 
 * `percent`: a percent of the block's whole reward, from 0 to 100, to four decimal places, as
   `{ percent = 33.33 }`.
 * `btc`: a fixed amount, to eight decimal places, as `{ btc = 0.5 }`.
 * `sats`: a fixed amount in whole satoshis, as `{ sats = 10_000_000 }`.
 
-A fixed amount does not halve with the subsidy, so it becomes a larger part of the reward after each
-halving. A fixed `finder` is 0 or at least 330 sats, the dust limit of a P2TR output. A `finder`
-percent is either 100, or it and the fees' percents total less than 100%, so the pool always pays a
-pool output or never does.
+A fixed amount stays the same when the block subsidy halves. A fixed `finder` must be 0 or at least
+330 sats, the dust limit of a P2TR output. For a percentage below 100%, the finder percentage and
+all percentage fees must add up to less than 100%.
 
 ### How a Block's Reward Is Split
 
-For a block whose reward is R, its subsidy plus its transaction fees:
+The block reward includes the block subsidy and transaction fees. Haysher calculates percentages
+from that **full reward**. For example, with a 1% pool fee and a 30% finder part, the finder receives
+30% directly and the pool shares the remaining 69% by work.
 
-1. Each fee takes its portion of R, in config order, each capped at what the fees before it leave.
-2. The miner portion M is what the fees leave.
-3. The finder takes its part of R, capped at M. The pool output is the rest of M.
-4. Only when both would be paid: a pool output below the pool wallet's dust limit goes to the
-   finder, or else a finder part below its own address's dust limit goes to the pool output.
+1. Apply each configured fee in order, up to the amount still available.
+2. The amount left after fees is the **miner portion**. Cap the configured finder part at that amount.
+3. Allocate the rest to the pool wallet as the **pool output**.
+4. If both outputs are positive, check the pool output first. If it falls below the wallet's dust
+   limit, add it to the finder's payment. Otherwise, if the finder's payment falls below its
+   address's dust limit, add it to the pool output.
 
-The coinbase pays the finder's part to the address in the finder's username, then the pool output to
-`[addresses] pool_wallet`, then each fee. A finder or pool output of 0 is left out, so a solo coinbase
-has no pool output and a pooled coinbase has no finder output; a fee output is written even at 0.
+The coinbase lists the finder's address first, then `[addresses] pool_wallet`, then the fee outputs.
+Haysher omits the finder or pool output when its amount is zero and always includes each fee output.
 
-### Solo, Pooled, and Hybrid
-
-The portal names each pool's kind from its `finder` and `personal`, to word its rule:
-
-| Kind | `finder` | What a block pays | Shares |
-| --- | --- | --- | --- |
-| Solo | `percent = 100` | The finder the whole miner portion, to its own address | Counted for statistics only |
-| Pooled | 0, in any form | The pool wallet the whole miner portion, shared by work | Journaled for the window |
-| Hybrid | A percent in between, or a fixed amount | The finder its part; the pool wallet the rest, shared by work | Journaled for the window |
-| Personal | Any, with `personal` set | The finder the part it chose; the pool wallet the rest | Journaled where the job pays a pool output |
-
-* On a solo pool, the pool never holds the reward: it sits in the finder's coinbase output,
-  spendable after 100 confirmations.
+* On a solo pool, the finder can spend the reward after 100 confirmations. Haysher counts solo
+  shares for statistics only.
 * On a pooled pool, every coinbase pays the pool wallet, so connections share one job, unless the
   pool writes worker names into its blocks.
 * On a hybrid pool, the finder's work stays in the window, so the finder also takes its share of the
@@ -112,7 +112,8 @@ The portal names each pool's kind from its `finder` and `personal`, to word its 
 
 ## Personal Parts
 
-A pool with `personal` lets each worker choose its own finder part:
+Set `personal` to let miners choose a finder part for each worker. This example allows 0% to 50%
+and defaults to 33.33%. A miner can request 50% by using `<address>.<worker>+50`.
 
 ```toml
 [[pools]]
@@ -127,7 +128,7 @@ personal = { min = { percent = 0 }, max = { percent = 50 } }
 * Each bound is a portion, as `finder` is; left out, `min` is 0% and `max` is 100%. The two bounds
   may be in different forms, such as `min = { sats = 100_000 }` beside `max = { percent = 25 }`.
 * A worker chooses its part after a `+` in its username, as `<address>.<worker>+50`, `+0.5btc`, or
-  `+50000000sats` ([mining](mining.md)). `finder` is the part of a worker that chooses none.
+  `+50000000sats` ([mining](mining.md#the-username)). Workers that omit this option use `finder`.
 * A part outside the range is paid at the nearer bound. The clamp runs per job, in satoshis of that
   job's reward: the part is raised to `min`, then lowered to `max`, so `max` wins where a percent
   bound and a fixed one cross.
@@ -164,9 +165,9 @@ The portal names each pool's fees by name and portion, never by address.
 
 ## The PPLNS Window
 
-A pooled or hybrid block's pool output is shared by difficulty-weighted PPLNS over a window of the
-pool's recent accepted work. Each pool keeps a window of its own, which no other pool's shares
-enter.
+Haysher uses **Pay Per Last N Shares (PPLNS)** to divide the pool output. Each pool tracks a window
+of recent accepted work. A miner's share of that work determines their share of the pool output.
+Haysher weights each share by its assigned difficulty and the fraction its job contributes to the pool.
 
 ```toml
 [accounting]
@@ -228,8 +229,8 @@ the tag:
 
 ## Balances and Payouts
 
-A pooled or hybrid block's pool output is allocated to the addresses in its window. The finder's own
-part is a coinbase output, which the pool only tracks and never holds.
+Haysher credits the pool output to the addresses in the PPLNS window. The finder's direct payment
+is already in the block's coinbase and stays separate from these balances.
 
 * An allocation is pending from the block onwards, and becomes an available balance once the block
   has more than 100 + `maturity_buffer` confirmations. The overview states the number.
@@ -239,8 +240,8 @@ part is a coinbase output, which the pool only tracks and never holds.
 * Without `[payouts]`, balances accrue and are kept, and nothing is paid. The overview says payouts
   are not enabled.
 
-With `[payouts]`, a batch runs every `interval_secs`. On regtest it pays a fixed fee rate; on mainnet,
-`confirmation_target` takes the place of `fee_rate`:
+With [`[payouts]`](configuration.md#payouts), Haysher checks for eligible balances every `interval_secs`.
+This **mainnet example** asks Bitcoin Core for a fee estimate targeting confirmation within six blocks.
 
 ```toml
 [payouts]
@@ -248,9 +249,11 @@ wallet = "payouts"
 threshold_sats = 100_000
 interval_secs = 60.0
 outputs_per_batch = 100
-fee_rate = 2.0
+confirmation_target = 6
 fee_rate_cap = 10.0
 ```
+
+On **regtest**, replace `confirmation_target = 6` with `fee_rate = 2.0` to specify a rate in sat/vB.
 
 * `wallet` is a Bitcoin Core wallet on the primary node, which holds the pool wallet's key and
   nothing else.
@@ -269,11 +272,7 @@ fee_rate_cap = 10.0
 * At startup the pool checks its books against the payout wallet before paying, and halts payouts if
   they disagree.
 
-A miner sees its balances on the portal's balance page, which opens with a token the operator
-issues: `haysher token issue <address> --config <file>` prints it once, and the pool keeps only
-its hash.
-
-Without `[payouts]`, a pooled or hybrid pool allocates its blocks to balances that nothing pays, so
-run one only with it. On mainnet a batch pays the node's fee estimate, and the payout wallet is best
-encrypted, so that nothing on the host can spend from it; [configuration](configuration.md) describes
-both. [Operations](operations.md) covers the payout wallet and the reserve.
+Miners can check their balances on the portal with a token from the operator.
+`haysher token issue <address> --config <file>` prints the token once. Haysher stores only its hash.
+For wallet setup, the fee reserve, and signing batches with an encrypted wallet, see
+[The Payout Wallet](operations.md#the-payout-wallet).

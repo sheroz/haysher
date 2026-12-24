@@ -1,8 +1,8 @@
 # Operations
 
-This page covers running a pool from day to day: deploying a release and rolling it back, watching the
-health check, metrics, and logs, upgrading, and the files to keep safe. It assumes the pool runs as the
-systemd service `haysher`, as [installation](installation.md) sets it up.
+These commands assume Haysher runs as a [systemd service](installation.md#running-as-a-systemd-service).
+Restarting the service affects every pool in the instance. Use the [health check](#the-health-check)
+to verify that miners are getting work and to check the status of share accounting and payouts.
 
 ## Starting and Stopping
 
@@ -299,12 +299,15 @@ halts payouts until they agree, so no batch is paid twice.
 
 ## The Payout Wallet
 
-With [`[payouts]`](configuration.md#payouts), the pool pays from a wallet on the node. If the wallet is
-encrypted, nothing on the host can spend from it while it is locked, and each batch waits for you to unlock
-it. Two scripts in the
-repository manage an encrypted payout wallet from your own machine. Each passes the passphrase to the node's
-`bitcoin-cli` over SSH on standard input, so it never reaches a command line, the process list, a file, or
-the shell history.
+**As the operator, you hold miners' shared rewards until payout.** Use a dedicated Bitcoin Core
+wallet on the primary node. Set `[addresses] pool_wallet` to a receiving address from that wallet
+and [`[payouts]`](configuration.md#payouts) `wallet` to its name. All pools in this instance share
+the wallet. The block pays the finder's direct portion to the miner's own address.
+
+Haysher batches payments automatically. If the wallet is encrypted and locked, each batch waits
+for you to unlock it for signing. The two scripts below manage the wallet from your own machine.
+They pass the passphrase to `bitcoin-cli` over SSH on standard input, keeping it out of command
+arguments, the process list, files, and shell history.
 
 [payout-wallet.sh](../../payout-wallet.sh) creates the wallet, once. It reads a new passphrase twice, of 12
 characters or more, creates an encrypted descriptor wallet that the node loads whenever it starts, and prints
@@ -334,6 +337,16 @@ Both read their settings from `deploy.env`, as `deploy.sh` does, with the enviro
 
 Keep the passphrase and the backup apart, and both off the host: together they spend the wallet, and without
 the passphrase the backup spends nothing.
+
+### Funding the Fee Reserve
+
+The operator pays each batch's transaction fee. Send your own funds to the payout wallet. Once
+they are spendable, run `haysher reserve credit <sats> --config <file>` with the amount to set aside
+in satoshis. The command records a credit in Haysher's ledger. It succeeds only if spendable funds
+cover all unpaid miner balances, the existing reserve, and the new credit.
+
+Monitor `haysher_fee_reserve_sats`. If the reserve cannot cover a batch's fee, Haysher defers the
+batch and tries again at the next payout interval.
 
 ## When Payouts Pause
 
@@ -415,7 +428,7 @@ says where it goes in its first lines; replace its example names and placeholder
 
 * Copies off the host. The pool snapshots its database with `[backup]`, but copying the snapshots and
   the keys elsewhere is up to you ([Snapshots](#snapshots)).
-* Monitoring and alerting of its own. The pool serves the health check and the metrics; watching them, and
-  telling you when something is wrong, is up to a monitor and a Prometheus of your own, such as the Grafana
-  Cloud templates [above](#templates-in-deploy).
+* **Service alerts.** The built-in portal shows miners their fleets live. For operator alerts, use an
+  external monitor to check pool health and collect Prometheus metrics. See the
+  [monitoring templates](#templates-in-deploy).
 * HTTPS for the portal, which serves plain HTTP; a reverse proxy in front of it provides TLS.

@@ -1,18 +1,21 @@
 # Configuration
 
-One TOML file configures a pool instance: `haysher serve --config <file>`. The pool reads it once at
-startup and validates every value before it binds a port. A refused value stops the pool with the key it
-names, such as `invalid config pool.toml: vardiff.floor: must be a positive number`. A change takes effect
-at the next restart.
+One TOML file configures all pools in a Haysher instance. Choose Bitcoin mainnet or regtest with
+`network`, then add a [`[[pools]]`](#pools) entry for each pool. Each entry sets its own Stratum
+listeners and reward split and can override the global fees and accounting window.
 
-Every table refuses keys it does not know, so a misspelt key, or a key from an older release, stops the
-pool rather than being ignored. The source of truth is [src/config.rs](../../src/config.rs). The
-repository's [config/mainnet.toml](../../config/mainnet.toml) and
-[config/regtest.toml](../../config/regtest.toml) are worked examples, each key commented.
+Run `haysher serve --config <file>` to start the instance. Haysher checks the file before opening any
+ports. Unknown keys and invalid values stop startup with an error such as
+`invalid config pool.toml: vardiff.floor: must be a positive number`. Restart Haysher to apply changes.
+
+See [config/mainnet.toml](../../config/mainnet.toml) and [config/regtest.toml](../../config/regtest.toml)
+for annotated examples and [src/config.rs](../../src/config.rs) for the validation rules.
 
 ## A Short Example
 
-A mainnet instance with a solo pool and a hybrid pool, one fee output, and the portal on the LAN:
+This mainnet example runs solo and hybrid pools with a shared 1% fee. Replace both placeholder
+addresses before use. The hybrid pool records balances but leaves payouts disabled. To enable them,
+see the [mainnet payout example](pools-and-modes.md#balances-and-payouts).
 
 ```toml
 network = "main"                     # "main" or "regtest"
@@ -151,8 +154,8 @@ modes](pools-and-modes.md) explains how the finder part, fees, and PPLNS window 
 | `v2` | address and port | none | The Stratum V2 listener, such as `0.0.0.0:3334`. |
 | `public_v1` | port | `v1`'s port | The V1 port miners reach, when a proxy or port forward differs from the listener. |
 | `public_v2` | port | `v2`'s port | The V2 port miners reach, likewise. |
-| `finder` | portion | required | What a block's finder is paid of its reward, capped at the miner portion. |
-| `personal` | table | none | A range each worker may choose its own finder part in. |
+| `finder` | portion | required | The direct payment to the miner who finds a block, capped at the reward left after fees. |
+| `personal` | table | none | The range of direct payments each worker can choose from. |
 | `fees` | list of fee tables | the global `[[fees]]` | The pool's own fee outputs, in place of the global ones; `fees = []` for none. |
 | `accounting` | table | the global `[accounting]` | The pool's own PPLNS window. |
 | `coinbase` | table | the global `[coinbase]` | The pool's own worker-name settings. |
@@ -181,11 +184,12 @@ reads `finder = { percent = 100 }`, `finder = { btc = 0.5 }`, or `finder = { sat
 
 ### `finder`
 
-What a pool's `finder` makes it:
+The `finder` setting determines the [mining mode](pools-and-modes.md#solo-pooled-and-hybrid).
 
-* `percent = 100`: solo. The finder is paid the whole miner portion in the block's coinbase.
-* `percent = 0`, or a fixed 0: pooled. The pool wallet takes the miner portion, shared by work.
-* anything between, or a fixed amount: hybrid. The finder is paid that part, and the rest is shared.
+* **Solo** — Set `percent = 100` to pay the finder the entire reward after fees.
+* **Pooled** — Set `percent = 0` or a fixed amount of zero to share the reward after fees by work.
+* **Hybrid** — Set a percentage between 0 and 100 or a positive fixed amount to pay the finder
+  directly and share the remainder by work.
 
 A `finder` of 0 is allowed. A percent below 100 must leave the pool output something beside the pool's
 fees: the finder's percent and the fees' percents together must stay below 100%. A fixed amount above 0
@@ -193,9 +197,9 @@ must be at least 330 sats, the P2TR dust limit, so it is never dust whatever add
 
 ### `personal`
 
-`personal = { min = { percent = 10 }, max = { percent = 90 } }` lets each worker choose its finder part
-within the range, by adding it to its username after a `+` (see [mining](mining.md)). `finder` is then the
-part of a worker that chooses none.
+`personal = { min = { percent = 10 }, max = { percent = 90 } }` lets each worker choose a finder
+part from 10% to 90%. A worker using `<address>.<worker>+50` requests 50%. A worker that omits the
+option uses the pool's `finder` setting. See [The Username](mining.md#the-username).
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
@@ -266,14 +270,15 @@ a fraction of one share, `window_min_work` sets the window.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `pool_wallet` | Bitcoin address | required | Takes the pool output of every block that has one: what finders leave, to share by work. |
+| `pool_wallet` | Bitcoin address | required | Receives the part of each block reward shared among miners. |
 
 It is required even when every pool is solo, and must be on the configured network.
 
 ## `[payouts]`
 
-Batched on-chain payouts of the balances that pooled and hybrid blocks credit. Without this section the
-payout worker does not run, and balances carry forward.
+This section enables automated, batched on-chain payouts across all pools in the instance. Without
+it, Haysher records shared balances but sends no payouts. Direct payments to block finders are
+independent of this setting.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
@@ -285,10 +290,8 @@ payout worker does not run, and balances carry forward.
 | `confirmation_target` | integer | mainnet: required | The blocks within which a mainnet batch should confirm: it pays the node's `estimatesmartfee` for them, or the node's minimum if that is higher, and is deferred while the node has no estimate. 1 to 1,008. Refused on regtest, which has no estimates. |
 | `fee_rate_cap` | number | required | A rate above it defers the batch. Positive. |
 
-Without this section a pooled or hybrid pool still allocates each block's pool output to its window, but
-nothing is paid out.
-
-Batch fees come from the fee reserve, which `haysher reserve credit <sats> --config <file>` credits.
+The operator's fee reserve covers the transaction fee for each batch. See
+[The Payout Wallet](operations.md#the-payout-wallet) for wallet setup and funding the reserve.
 
 The payout wallet may be encrypted, so that nothing on the host can spend from it while it is locked. A batch
 is then funded and reserved as usual, its inputs locked, and waits to be signed until the wallet is unlocked
