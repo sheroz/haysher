@@ -22,9 +22,10 @@ build the binary, and [configure systemd](#running-as-a-systemd-service) as desc
 
 ### Version
 
-The test suite uses the standard Bitcoin Core 32.1 release. Haysher accepts other versions without a
-version check. It long-polls `getblocktemplate` over RPC and serves Stratum V2 with its own authority
-key, so you can use stock Bitcoin Core without a separate Template Provider.
+The test suite uses the standard Bitcoin Core 32.1 release, except for the
+[`[test_chain]`](configuration.md#test_chain) tests, which need a patched build. Haysher accepts other
+versions without a version check. It long-polls `getblocktemplate` over RPC and serves Stratum V2 with
+its own authority key, so you can use stock Bitcoin Core without a separate Template Provider.
 
 ### bitcoin.conf
 

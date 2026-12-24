@@ -24,12 +24,13 @@ from the API in the browser.
 | `/balance.html` | Balances for one address, accessible with a token issued by the operator |
 
 For a [group of instances](configuration.md#group), the stats and blocks pages combine results
-across instances. The stats page shows how many instances reported. When the group names its
-members, both pages identify regions and the **Regions** card shows each region's hashrate,
-connected workers, blocks found, and round start.
+across instances. Unless the group names its members, the stats page shows how many instances
+reported. When the group names them, both pages identify regions, and the stats page's **Regions**
+card shows each region's hashrate, connected workers, blocks found, and round start, or that it is
+not reporting.
 
-The header links to the balance page when the pool publishes payout terms. The page stays out of
-search results.
+The header links to the balance page when any pool shares rewards or `[payouts]` is configured. The
+page stays out of search results.
 
 A fleet or worker handle travels in the fragment, after the `#`, which a browser never sends to the
 server. A path that names no page gets the portal's 404 page. The fleet and worker pages update live

@@ -304,6 +304,7 @@ wallet on the primary node. Set `[addresses] pool_wallet` to a receiving address
 and [`[payouts]`](configuration.md#payouts) `wallet` to its name. All pools in this instance share
 the wallet. The block pays the finder's direct portion to the miner's own address.
 
+On mainnet, encrypt the wallet so that nothing on the host can spend from it while it is locked.
 Haysher batches payments automatically. If the wallet is encrypted and locked, each batch waits
 for you to unlock it for signing. The two scripts below manage the wallet from your own machine.
 They pass the passphrase to `bitcoin-cli` over SSH on standard input, keeping it out of command

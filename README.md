@@ -20,7 +20,7 @@ Stratum V1, V2, or both. Operators can also let miners choose how much of the re
 for finding a block.
 
 A customizable web portal, live fleet monitoring, share accounting, automated payouts, and a JSON API
-are all built in, eliminating the need to deploy or maintain additional services.
+are all built into the binary.
 
 **One platform. Multiple ways to mine.**
 

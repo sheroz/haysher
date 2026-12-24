@@ -7,8 +7,8 @@ Use your Bitcoin payout address and a worker name as the username, for example
 ## Connecting
 
 Each pool's setup card shows its fees, reward split, and available protocols. If your miner asks
-for the host and port separately, copy them from the rows below the URL. Stratum V2 also requires
-the pool's [authority key](#stratum-v2).
+for the host and port separately, copy them from the rows below the URL. The Stratum V2 URL already
+includes the pool's [authority key](#stratum-v2). A V2 miner with separate fields needs it entered too.
 
 The [mainnet example](../../config/mainnet.toml) uses these ports. Operators can change them and
 enable Stratum V1, V2, or both for each pool.
