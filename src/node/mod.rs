@@ -67,7 +67,7 @@ impl Bitcoind {
     pub fn start(node: &config::Node) -> Self {
         Bitcoind {
             rpc: RpcClient::new(node),
-            tips: zmq::spawn(node.name.clone(), node.zmq_hashblock.clone()),
+            tips: zmq::spawn(node.id.clone(), node.zmq_hashblock.clone()),
         }
     }
 }

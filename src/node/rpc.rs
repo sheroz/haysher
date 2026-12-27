@@ -255,7 +255,7 @@ mod tests {
 
     fn client(url: String, auth: RpcAuth, timeout: Duration) -> RpcClient {
         RpcClient::new(&config::Node {
-            name: config::PRIMARY.into(),
+            id: config::PRIMARY.into(),
             rpc_url: url,
             auth,
             zmq_hashblock: String::new(),
@@ -378,7 +378,7 @@ mod tests {
     fn a_wallet_client_calls_its_own_endpoint() {
         for url in ["http://127.0.0.1:18443", "http://127.0.0.1:18443/"] {
             let node = config::Node {
-                name: config::PRIMARY.into(),
+                id: config::PRIMARY.into(),
                 rpc_url: url.into(),
                 auth: RpcAuth::CookieFile(PathBuf::new()),
                 zmq_hashblock: String::new(),

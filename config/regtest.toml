@@ -138,20 +138,19 @@ fee_rate_cap = 10.0
 
 # The group this instance belongs to: other instances on hosts and domains of their own,
 # each a [[group.members]] entry. Every refresh_secs (30 by default) each member's GET /api/v1/pool is read,
-# and the overview and GET /api/v1/group add their figures to this instance's, as totals alone. `name` heads
-# the overview's card. A member's `name`, 1 to 32 lower-case letters, digits, and '-', labels its logs and
-# metric, never a page; its `url` is an origin, with no path. Without [group], the overview shows no group.
-# With show_members (false by default), the card lists each instance by its `label`, 1 to 32 characters of
-# public text required on [group], for this instance, and on every member; a member's optional `link`, an
-# origin, makes its label a link to that portal. A member's `name` and `url` are never shown.
+# and the stats page and GET /api/v1/group add their figures to this instance's, as totals alone. A
+# member's `id`, 1 to 32 lower-case letters, digits, and '-', labels its logs and metric; its `url` is an
+# origin, with no path. Neither is ever shown. Without [group], the portal shows this instance alone. With
+# show_members (false by default), the stats page's Regions card lists each instance by its `label`, 1 to 32
+# characters of public text required on [group], for this instance, and on every member; a member's optional
+# `link`, an origin, makes its label a link to that portal.
 #
 # [group]
-# name = "Haysher Group"
 # label = "Home"
 # show_members = true
 #
 # [[group.members]]
-# name = "west"
+# id = "west"
 # url = "https://west.example.com"
 # label = "West"
 # link = "https://west.example.com"

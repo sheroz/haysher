@@ -390,7 +390,7 @@ async fn run(config: Config, started: SystemTime) -> Result<(), Error> {
     // The primary first.
     let nodes = std::iter::once(&config.node)
         .chain(&config.secondary_nodes)
-        .map(|node| (node.name.clone(), Arc::new(Bitcoind::start(node))))
+        .map(|node| (node.id.clone(), Arc::new(Bitcoind::start(node))))
         .collect();
     let fleet = fleet::spawn(nodes, config.network, config.node_checks);
     if !config.secondary_nodes.is_empty() {
@@ -583,13 +583,9 @@ async fn run(config: Config, started: SystemTime) -> Result<(), Error> {
         ports = %ports.join(" "),
         "public Stratum endpoint"
     );
-    // Without [group], the overview shows this instance alone.
+    // Without [group], the portal shows this instance alone.
     let group = config.group.as_ref().map(|group| {
-        tracing::info!(
-            group = group.name,
-            members = group.members.len(),
-            "group polling started"
-        );
+        tracing::info!(members = group.members.len(), "group polling started");
         haysher::group::spawn(group, config.network)
     });
     let test_chain = config.test_chain.map(|chain| {

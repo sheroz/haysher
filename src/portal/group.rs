@@ -1,6 +1,6 @@
 //! The group's totals: this instance's figures plus each counted member's, for the stats page's Round and
 //! Regions cards and `GET /api/v1/group` (API reference section 2.11), both from one model. Without
-//! `show_members` it names no member; with it, it lists each instance by its label, never by a member's name
+//! `show_members` it names no member; with it, it lists each instance by its label, never by a member's id
 //! or URL.
 //!
 //! The group's blocks and stats, `GET /api/v1/group/blocks` and `GET /api/v1/group/stats` (sections 2.13 and
@@ -29,7 +29,6 @@ use crate::{
 /// The group resource.
 #[derive(Debug, Serialize)]
 pub struct GroupTotals {
-    pub name: String,
     /// This instance and its members.
     pub instances: usize,
     /// Those whose figures are in the totals, this instance always among them.
@@ -90,7 +89,6 @@ impl GroupTotals {
         let (configured, counted) = members.counted();
         let total = counted.iter().fold(own, |sum, figures| sum + *figures);
         GroupTotals {
-            name: members.name.clone(),
             instances: configured + 1,
             reporting: counted.len() + 1,
             hash_rate: total.hash_rate,
@@ -544,7 +542,6 @@ mod tests {
         let refresh = Duration::from_secs(30);
         let now = Instant::now();
         let members = Members::holding(
-            "Haysher Group",
             refresh,
             vec![
                 Some((figures(2e12, 3, 4), now - refresh)),
@@ -555,7 +552,6 @@ mod tests {
             ],
         );
         let totals = GroupTotals::of(&members, figures(1e12, 1, 2), RoundStart::default());
-        assert_eq!(totals.name, "Haysher Group");
         assert_eq!((totals.instances, totals.reporting), (4, 2));
         assert_eq!(
             (totals.hash_rate, totals.devices, totals.blocks_found),
@@ -569,7 +565,7 @@ mod tests {
         let now = Instant::now();
         let answers = vec![Some((figures(2e12, 3, 4), now - refresh)), None];
         let plain = GroupTotals::of(
-            &Members::holding("Group", refresh, answers.clone()),
+            &Members::holding(refresh, answers.clone()),
             figures(1e12, 1, 2),
             RoundStart::default(),
         );
@@ -586,7 +582,7 @@ mod tests {
             started_at: Some(at),
             since_block: block,
         };
-        let members = Members::holding("Group", refresh, answers)
+        let members = Members::holding(refresh, answers)
             .labelled(Labels {
                 own: "US East".into(),
                 members: vec![
@@ -634,7 +630,7 @@ mod tests {
 
     #[test]
     fn with_no_member_counted_the_totals_are_the_instances_own() {
-        let members = Members::holding("Group", Duration::from_secs(30), vec![None]);
+        let members = Members::holding(Duration::from_secs(30), vec![None]);
         let totals = GroupTotals::of(&members, figures(1e12, 1, 2), RoundStart::default());
         assert_eq!((totals.instances, totals.reporting), (2, 1));
         assert_eq!(
@@ -746,7 +742,7 @@ mod tests {
     fn a_members_stats_count_as_its_figures_do_and_its_blocks_stay() {
         let refresh = Duration::from_secs(30);
         let now = Instant::now();
-        let members = Members::holding("Group", refresh, vec![None, None])
+        let members = Members::holding(refresh, vec![None, None])
             .read(
                 0,
                 vec![block(5)],
@@ -770,11 +766,7 @@ mod tests {
     fn lists_merge_highest_first_with_ties_in_instance_order_and_stop_at_the_limit() {
         let names = HashMap::from([("solo".to_owned(), "Solo".to_owned())]);
         let none = HashMap::new();
-        let members = labelled(Members::holding(
-            "Group",
-            Duration::from_secs(30),
-            vec![None],
-        ));
+        let members = labelled(Members::holding(Duration::from_secs(30), vec![None]));
         let instances = named(&members);
         let own = Part {
             instance: instances[0].clone(),
@@ -822,7 +814,7 @@ mod tests {
         );
         assert!(rows[0].instance.this && !rows[1].instance.this);
 
-        let plain = Members::holding("Group", Duration::from_secs(30), vec![None]);
+        let plain = Members::holding(Duration::from_secs(30), vec![None]);
         let unlabelled = |this| Named {
             label: None,
             link: None,
@@ -897,11 +889,7 @@ mod tests {
     #[test]
     fn the_group_stats_merge_each_counted_instances() {
         let names = HashMap::from([("solo".to_owned(), "Solo".to_owned())]);
-        let members = labelled(Members::holding(
-            "Group",
-            Duration::from_secs(30),
-            vec![None],
-        ));
+        let members = labelled(Members::holding(Duration::from_secs(30), vec![None]));
         let instances = named(&members);
         let stats = |best: Vec<ShareRow>, workers, source: Option<&str>| StatsRows {
             round: RoundStart {

@@ -165,7 +165,7 @@ class RegtestFleet:
             nodes.append(("wrong", self.wrong))
         return [
             {
-                "name": name,
+                "id": name,
                 "rpc_url": f"http://127.0.0.1:{node.rpc_port}",
                 "rpc_user": "haysher",
                 "rpc_password": "haysher",

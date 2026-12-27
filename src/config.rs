@@ -48,7 +48,7 @@ pub struct Config {
     /// Pooled and hybrid payouts, when configured. Without them the payout worker does not run, and balances
     /// carry forward.
     pub payouts: Option<Payouts>,
-    /// The other instances whose figures the overview adds to its own; None without `[group]`.
+    /// The other instances whose figures the portal adds to its own; None without `[group]`.
     pub group: Option<Group>,
     /// The IP-to-country database the stats page's countries come from; None without `[geo]`.
     pub geo: Option<Geo>,
@@ -196,23 +196,21 @@ fn default_min_workers() -> usize {
 /// A group of instances on hosts of their own, each listing the others.
 #[derive(Debug)]
 pub struct Group {
-    /// The overview card's heading.
-    pub name: String,
     /// How often each member is read.
     pub refresh: Duration,
     /// The other instances, in config order; this one is implicit.
     pub members: Vec<Member>,
     /// This instance's label, public text the card shows with `show_members`.
     pub label: Option<String>,
-    /// Whether the overview's card and the group resource list each instance by its label.
+    /// Whether the stats page and the group resource list each instance by its label.
     pub show_members: bool,
 }
 
 /// Another instance of the group.
 #[derive(Debug)]
 pub struct Member {
-    /// Its name in logs and metric labels, never on a page or in the API.
-    pub name: String,
+    /// Its id in logs and metric labels, never on a page or in the API.
+    pub id: String,
     /// Its origin, such as https://east.example.com, read at `<url>/api/v1/pool`. Never shown: it can be a
     /// tunnel.
     pub url: String,
@@ -371,13 +369,13 @@ impl Network {
     }
 }
 
-/// The primary node's name in logs and metric labels.
+/// The primary node's id in logs and metric labels.
 pub const PRIMARY: &str = "primary";
 
 #[derive(Debug)]
 pub struct Node {
-    /// The node's name in logs and metric labels: [`PRIMARY`] for `[node]`.
-    pub name: String,
+    /// The node's id in logs and metric labels: [`PRIMARY`] for `[node]`.
+    pub id: String,
     pub rpc_url: String,
     pub auth: RpcAuth,
     /// ZMQ endpoint publishing hashblock.
@@ -632,7 +630,7 @@ impl Config {
         for node in std::iter::once(&config.node).chain(&config.secondary_nodes) {
             if let RpcAuth::PasswordFile { path, .. } = &node.auth {
                 check_password_file(path).map_err(|reason| ConfigError::PasswordFile {
-                    node: node.name.clone(),
+                    node: node.id.clone(),
                     file: path.clone(),
                     reason,
                 })?;
@@ -836,7 +834,7 @@ impl FromStr for Config {
             bits: test_chain.map(|chain| chain.bits),
         };
         let primary = Node {
-            name: PRIMARY.to_owned(),
+            id: PRIMARY.to_owned(),
             auth: auth(
                 Section::Primary,
                 raw.node.cookie_file,
@@ -1205,7 +1203,6 @@ struct RawConfig {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawGroup {
-    name: String,
     #[serde(default = "default_refresh_secs")]
     refresh_secs: f64,
     #[serde(default)]
@@ -1223,7 +1220,7 @@ fn default_refresh_secs() -> f64 {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawMember {
-    name: String,
+    id: String,
     url: String,
     label: Option<String>,
     link: Option<String>,
@@ -1257,15 +1254,8 @@ fn label(
     Ok(Some(label))
 }
 
-/// The group: a heading, a refresh, and at least one member, each named and placed uniquely.
+/// The group: a refresh and at least one member, each with an id and an origin of its own.
 fn group(raw: RawGroup) -> Result<Group, InvalidConfig> {
-    let name = raw.name.trim().to_owned();
-    if name.is_empty() || name.chars().count() > MAX_POOL_NAME {
-        return Err(invalid(
-            "group.name",
-            format!("takes 1 to {MAX_POOL_NAME} characters"),
-        ));
-    }
     if raw.members.is_empty() {
         return Err(invalid(
             "group.members",
@@ -1275,13 +1265,13 @@ fn group(raw: RawGroup) -> Result<Group, InvalidConfig> {
     let show_members = raw.show_members;
     let mut members: Vec<Member> = Vec::with_capacity(raw.members.len());
     for (i, raw) in raw.members.into_iter().enumerate() {
-        if !is_label(&raw.name) {
+        if !is_id(&raw.id) {
             return Err(invalid(
-                "group.members.name",
+                "group.members.id",
                 format!(
-                    "entry {}: {:?} takes 1 to {MAX_NODE_NAME} lower-case letters, digits, and '-'",
+                    "entry {}: {:?} takes 1 to {MAX_ID} lower-case letters, digits, and '-'",
                     i + 1,
-                    raw.name
+                    raw.id
                 ),
             ));
         }
@@ -1290,20 +1280,20 @@ fn group(raw: RawGroup) -> Result<Group, InvalidConfig> {
                 "group.members.url",
                 format!(
                     "member {}: {:?} is not an exact origin, such as https://east.example.com",
-                    raw.name, raw.url
+                    raw.id, raw.url
                 ),
             ));
         }
-        if members.iter().any(|member| member.name == raw.name) {
+        if members.iter().any(|member| member.id == raw.id) {
             return Err(invalid(
-                "group.members.name",
-                format!("member {}: the name is used twice", raw.name),
+                "group.members.id",
+                format!("member {}: the id is used twice", raw.id),
             ));
         }
         if members.iter().any(|member| member.url == raw.url) {
             return Err(invalid(
                 "group.members.url",
-                format!("member {}: the url is used twice", raw.name),
+                format!("member {}: the url is used twice", raw.id),
             ));
         }
         if let Some(link) = &raw.link
@@ -1313,25 +1303,24 @@ fn group(raw: RawGroup) -> Result<Group, InvalidConfig> {
                 "group.members.link",
                 format!(
                     "member {}: {link:?} is not an exact origin, such as https://east.example.com",
-                    raw.name
+                    raw.id
                 ),
             ));
         }
         let label = label(
             "group.members.label",
-            &format!("member {}", raw.name),
+            &format!("member {}", raw.id),
             raw.label,
             show_members,
         )?;
         members.push(Member {
-            name: raw.name,
+            id: raw.id,
             url: raw.url,
             label,
             link: raw.link,
         });
     }
     Ok(Group {
-        name,
         refresh: seconds("group.refresh_secs", raw.refresh_secs)?,
         members,
         label: label("group.label", "this instance", raw.label, show_members)?,
@@ -1520,7 +1509,7 @@ fn default_recovery_secs() -> f64 {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSecondaryNode {
-    name: String,
+    id: String,
     rpc_url: String,
     cookie_file: Option<PathBuf>,
     rpc_user: Option<String>,
@@ -1578,26 +1567,26 @@ fn auth(
     }
 }
 
-/// The secondary nodes, each named uniquely and never [`PRIMARY`], with `primary`'s timeouts unless set.
+/// The secondary nodes, each with an id of its own, never [`PRIMARY`], with `primary`'s timeouts unless set.
 fn secondary_nodes(raw: Vec<RawSecondaryNode>, primary: &Node) -> Result<Vec<Node>, InvalidConfig> {
     let mut nodes: Vec<Node> = Vec::with_capacity(raw.len());
     for (i, raw) in raw.into_iter().enumerate() {
-        if !is_label(&raw.name) {
+        if !is_id(&raw.id) {
             return Err(invalid(
-                "secondary_nodes.name",
+                "secondary_nodes.id",
                 format!(
-                    "entry {}: {:?} takes 1 to {MAX_NODE_NAME} lower-case letters, digits, and '-'",
+                    "entry {}: {:?} takes 1 to {MAX_ID} lower-case letters, digits, and '-'",
                     i + 1,
-                    raw.name
+                    raw.id
                 ),
             ));
         }
-        let name = raw.name;
-        let refuse = |key, reason: &str| invalid(key, format!("node {name}: {reason}"));
-        if name == PRIMARY || nodes.iter().any(|node| node.name == name) {
+        let id = raw.id;
+        let refuse = |key, reason: &str| invalid(key, format!("node {id}: {reason}"));
+        if id == PRIMARY || nodes.iter().any(|node| node.id == id) {
             return Err(refuse(
-                "secondary_nodes.name",
-                "the name is taken; `primary` is [node]'s",
+                "secondary_nodes.id",
+                "the id is taken; `primary` is [node]'s",
             ));
         }
         let auth = auth(
@@ -1628,20 +1617,20 @@ fn secondary_nodes(raw: Vec<RawSecondaryNode>, primary: &Node) -> Result<Vec<Nod
                 raw.longpoll_timeout_secs,
                 primary.longpoll_timeout,
             )?,
-            name,
+            id,
         });
     }
     Ok(nodes)
 }
 
-/// The longest node name, as a pool id's.
-const MAX_NODE_NAME: usize = 32;
+/// The longest id of a node or a group member, as a pool id's.
+const MAX_ID: usize = 32;
 
-/// Whether `name` fits a node's or a group member's name, a metric label: 1 to [`MAX_NODE_NAME`] lower-case
-/// letters, digits, and '-'.
-fn is_label(name: &str) -> bool {
-    (1..=MAX_NODE_NAME).contains(&name.len())
-        && name
+/// Whether `id` fits a node or a group member, as a metric label: 1 to [`MAX_ID`] lower-case letters, digits,
+/// and '-'.
+fn is_id(id: &str) -> bool {
+    (1..=MAX_ID).contains(&id.len())
+        && id
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
@@ -3659,10 +3648,10 @@ mod tests {
         ));
     }
 
-    /// A secondary node named `name`, with a password file, as `[[secondary_nodes]]` takes it.
-    fn secondary(name: &str) -> toml::Table {
+    /// The secondary node `id`, with a password file, as `[[secondary_nodes]]` takes it.
+    fn secondary(id: &str) -> toml::Table {
         toml::Table::from_iter([
-            ("name".to_owned(), name.into()),
+            ("id".to_owned(), id.into()),
             ("rpc_url".to_owned(), "http://198.51.100.2:8332".into()),
             ("rpc_user".to_owned(), "haysher".into()),
             ("rpc_password_file".to_owned(), "/tmp/password".into()),
@@ -3685,7 +3674,7 @@ mod tests {
     #[test]
     fn a_config_without_secondaries_is_a_fleet_of_one() {
         let config = parse(&table("regtest.toml")).unwrap();
-        assert_eq!(config.node.name, PRIMARY);
+        assert_eq!(config.node.id, PRIMARY);
         assert!(config.secondary_nodes.is_empty());
         assert_eq!(
             config.node_checks,
@@ -3702,12 +3691,12 @@ mod tests {
         let mut fast = secondary("fast");
         fast.insert("rpc_timeout_secs".into(), 2.5.into());
         let config = parse(&with_secondaries(vec![secondary("eu"), fast])).unwrap();
-        let names: Vec<_> = config
+        let ids: Vec<_> = config
             .secondary_nodes
             .iter()
-            .map(|n| n.name.as_str())
+            .map(|n| n.id.as_str())
             .collect();
-        assert_eq!(names, ["eu", "fast"]);
+        assert_eq!(ids, ["eu", "fast"]);
         let eu = &config.secondary_nodes[0];
         assert_eq!(eu.rpc_timeout, config.node.rpc_timeout);
         assert_eq!(eu.longpoll_timeout, config.node.longpoll_timeout);
@@ -3719,16 +3708,22 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_bad_or_taken_node_name() {
-        for name in ["", "EU", "eu_1", "primary", &"a".repeat(33)] {
+    fn refuses_a_bad_or_taken_node_id() {
+        for id in ["", "EU", "eu_1", "primary", &"a".repeat(33)] {
             assert_eq!(
-                rejected_key(parse(&with_secondaries(vec![secondary(name)]))),
-                "secondary_nodes.name",
-                "{name:?}"
+                rejected_key(parse(&with_secondaries(vec![secondary(id)]))),
+                "secondary_nodes.id",
+                "{id:?}"
             );
         }
         let twice = with_secondaries(vec![secondary("eu"), secondary("eu")]);
-        assert_eq!(rejected_key(parse(&twice)), "secondary_nodes.name");
+        assert_eq!(rejected_key(parse(&twice)), "secondary_nodes.id");
+        let mut old = secondary("eu");
+        old.insert("name".into(), "eu".into());
+        assert!(matches!(
+            parse(&with_secondaries(vec![old])),
+            Err(InvalidConfig::Toml(_))
+        ));
     }
 
     #[test]
@@ -3801,10 +3796,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A member named `name` at `url`, as `[[group.members]]` takes it.
-    fn member(name: &str, url: &str) -> toml::Value {
+    /// The member `id` at `url`, as `[[group.members]]` takes it.
+    fn member(id: &str, url: &str) -> toml::Value {
         toml::Value::Table(toml::Table::from_iter([
-            ("name".to_owned(), name.into()),
+            ("id".to_owned(), id.into()),
             ("url".to_owned(), url.into()),
         ]))
     }
@@ -3813,10 +3808,10 @@ mod tests {
         let mut config = table("regtest.toml");
         config.insert(
             "group".into(),
-            toml::Value::Table(toml::Table::from_iter([
-                ("name".to_owned(), " Haysher Group ".into()),
-                ("members".to_owned(), toml::Value::Array(members)),
-            ])),
+            toml::Value::Table(toml::Table::from_iter([(
+                "members".to_owned(),
+                toml::Value::Array(members),
+            )])),
         );
         config
     }
@@ -3833,13 +3828,12 @@ mod tests {
             member("dev-host", "http://127.0.0.1:18080"),
         ]);
         let group = parse(&config).unwrap().group.unwrap();
-        assert_eq!(group.name, "Haysher Group");
         assert_eq!(group.refresh, Duration::from_secs(30));
         assert_eq!(
             group
                 .members
                 .iter()
-                .map(|member| (member.name.as_str(), member.url.as_str()))
+                .map(|member| (member.id.as_str(), member.url.as_str()))
                 .collect::<Vec<_>>(),
             [
                 ("east", "https://east.example.com"),
@@ -3857,23 +3851,14 @@ mod tests {
     fn refuses_a_bad_group() {
         let east = || member("east", "https://east.example.com");
         assert_eq!(rejected_key(parse(&with_group(vec![]))), "group.members");
-        for bad in ["", "  ", &"n".repeat(65)] {
-            let mut config = with_group(vec![east()]);
-            section(&mut config, "group").insert("name".into(), bad.into());
-            assert_eq!(rejected_key(parse(&config)), "group.name", "{bad:?}");
-        }
         for secs in [0.0, -1.0] {
             let mut config = with_group(vec![east()]);
             section(&mut config, "group").insert("refresh_secs".into(), secs.into());
             assert_eq!(rejected_key(parse(&config)), "group.refresh_secs");
         }
-        for name in ["", "East", "east pool", &"n".repeat(33)] {
-            let config = with_group(vec![member(name, "https://east.example.com")]);
-            assert_eq!(
-                rejected_key(parse(&config)),
-                "group.members.name",
-                "{name:?}"
-            );
+        for id in ["", "East", "east pool", &"n".repeat(33)] {
+            let config = with_group(vec![member(id, "https://east.example.com")]);
+            assert_eq!(rejected_key(parse(&config)), "group.members.id", "{id:?}");
         }
         for url in [
             "east.example.com",
@@ -3887,12 +3872,17 @@ mod tests {
             assert_eq!(rejected_key(parse(&config)), "group.members.url", "{url:?}");
         }
         let twice = with_group(vec![east(), member("east", "https://west.example.com")]);
-        assert_eq!(rejected_key(parse(&twice)), "group.members.name");
+        assert_eq!(rejected_key(parse(&twice)), "group.members.id");
         let same = with_group(vec![east(), member("west", "https://east.example.com")]);
         assert_eq!(rejected_key(parse(&same)), "group.members.url");
-        let mut unknown = with_group(vec![east()]);
-        section(&mut unknown, "group").insert("members_url".into(), "x".into());
-        assert!(matches!(parse(&unknown), Err(InvalidConfig::Toml(_))));
+        for key in ["members_url", "name"] {
+            let mut unknown = with_group(vec![east()]);
+            section(&mut unknown, "group").insert(key.into(), "x".into());
+            assert!(
+                matches!(parse(&unknown), Err(InvalidConfig::Toml(_))),
+                "{key}"
+            );
+        }
     }
 
     /// `member` with `key` set to `value`.

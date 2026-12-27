@@ -53,6 +53,7 @@ The [guide](docs/guide/README.md), also published at <https://haysher.com/docs/>
 * [Configuration](docs/guide/configuration.md): every section and key of the config.
 * [Pools and Modes](docs/guide/pools-and-modes.md) and [Mining](docs/guide/mining.md): what each pool pays,
   and what miners enter over Stratum V1 and V2.
+* [Groups and Regions](docs/guide/groups-and-regions.md): instances in several regions, in one public view.
 * [The Web Portal](docs/guide/frontend.md): [web/](web/), the static web app the pool serves as its portal.
   The config sets its brand, and any static host can serve it as a site of your own.
 * [API Reference](docs/guide/api.md): every resource of `/api/v1`.

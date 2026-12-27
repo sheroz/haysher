@@ -128,7 +128,7 @@ quarantined.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `name` | string | required | The node's name in logs and metric labels: 1 to 32 lower-case letters, digits, and `-`. |
+| `id` | string | required | The node's id in logs and metric labels: 1 to 32 lower-case letters, digits, and `-`. |
 | `rpc_url` | string | required | As in `[node]`. |
 | `cookie_file` | path | none | As in `[node]`. |
 | `rpc_user` | string | none | As in `[node]`. |
@@ -138,7 +138,7 @@ quarantined.
 | `rpc_timeout_secs` | seconds | `[node]`'s | As in `[node]`. |
 | `longpoll_timeout_secs` | seconds | `[node]`'s | As in `[node]`. |
 
-Each name must be unique and never `primary`, which is `[node]`'s. Credentials take the same three forms
+Each `id` must be unique and never `primary`, which is `[node]`'s. Credentials take the same three forms
 as `[node]`'s. [Installation](installation.md) says how to reach a node on another host safely.
 
 ## `[[pools]]`
@@ -423,28 +423,27 @@ and refuses to start when it does not.
 Other Haysher instances, each on its own host. The stats page's Round card adds their figures to this
 instance's, as totals only, and the blocks and stats pages list their blocks and stats beside this
 instance's. With `show_members`, the stats page's Regions card lists each instance. Without `[group]`, the
-portal shows this instance alone.
+portal shows this instance alone. [Groups and Regions](groups-and-regions.md) gives a three-region example.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `name` | string | required | The group's name in `GET /api/v1/group`: 1 to 64 characters. |
 | `refresh_secs` | seconds | 30 | How often each member is read. |
 | `label` | string | none | This instance's public label, shown with `show_members`. |
 | `show_members` | boolean | false | List each instance on the stats page, its rows on the blocks and stats pages, and in the API by its label. |
 
 At least one `[[group.members]]` entry is required. With `show_members`, `[group]` and every member need a
-`label`: 1 to 32 printable characters.
+`label`: 1 to 32 printable characters. A label is checked even without `show_members`.
 
 ### `[[group.members]]`
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `name` | string | required | The member's name in logs and metric labels, never shown: 1 to 32 lower-case letters, digits, and `-`. |
+| `id` | string | required | The member's id in logs and metric labels, never shown: 1 to 32 lower-case letters, digits, and `-`. |
 | `url` | origin | required | The member's origin, such as `https://pool.example.com`, read at `<url>/api/v1/pool`, `/api/v1/stats`, and `/api/v1/blocks`. Never shown. |
 | `label` | string | none | Public text the pages show with `show_members`. |
 | `link` | origin | none | The origin of the member's portal, which its label links to, and its finders on the blocks page. |
 
-Each member's `name` and `url` must be unique, and `url` and `link` exact origins, as `[api]` takes them.
+Each member's `id` and `url` must be unique, and `url` and `link` exact origins, as `[api]` takes them.
 
 ## `[geo]`
 
