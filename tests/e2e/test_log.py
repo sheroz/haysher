@@ -39,6 +39,8 @@ def serve(pool):
 def test_an_ordinary_run_logs_no_warning(pool, miner_username, solution_forcer):
     v1 = Sv1Miner(pool.solo_v1_port, miner_username)
     _, block_hash = solution_forcer(v1)
+    # The V2 miner opens on the new tip's job, so its share is not stale.
+    v1.clean_job()
     v2 = Sv2Miner(pool, pool.solo_v2_port, miner_username)
     assert v2.submit()["errors"] == []
     wait_until(lambda: pool.block(block_hash), 10, "the block recorded")

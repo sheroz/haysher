@@ -4,6 +4,7 @@
 
 ## [0.4.0] 2026-12-27
 
+* fix: an e2e log test no longer fails at random when a new block arrives.
 * docs: guide and readme updated
 * **breaking:** `[[secondary_nodes]]` and `[[group.members]]` take `id` in place of `name`.
 * **breaking:** `[group]` no longer takes `name`, and `GET /api/v1/group` no longer gives it.
