@@ -263,13 +263,12 @@ def labelled(pool_binary, regtest_cluster, tmp_path):
     ]
     for i, pool in enumerate(pools):
         pool.config["group"] = {
-            "name": "E2E Group",
             "refresh_secs": REFRESH,
             "label": LABELS[i],
             "show_members": True,
             "members": [
                 {
-                    "name": NAMES[j],
+                    "id": NAMES[j],
                     "url": f"http://127.0.0.1:{other.portal_port}",
                     "label": LABELS[j],
                     **({"link": LINK} if j == 0 else {}),

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.4.0] 2026-12-27
+
+* **breaking:** `[[secondary_nodes]]` and `[[group.members]]` take `id` in place of `name`.
+* **breaking:** `[group]` no longer takes `name`, and `GET /api/v1/group` no longer gives it.
 * docs: guide and readme updated
 * feat: safer, clearer logging, with optional daily files through the new `[log]` config section.
 * test: `tests/e2e/run.sh` keeps each run's log and records its verdict, failed tests, and performance figures.

@@ -808,7 +808,6 @@ whose last good answer is fresh. Poll it every 30 s, as the stats page refreshes
 
 ```json
 {
-  "name": "Haysher Group",
   "instances": 3,
   "reporting": 2,
   "hash_rate": 4.2e12,
@@ -833,7 +832,7 @@ whose last good answer is fresh. Poll it every 30 s, as the stats page refreshes
   config order, by its `label`, with its portal's origin as `link` when one is set. `reporting` says whether
   its figures count now, and `hash_rate`, `devices`, `blocks_found`, and `round` are its own while they do
   and `null` while they do not. `round` is where its round starts, as its `GET /api/v1/pool` gives it
-  (section 2.1); it is `null` too for a member on a version without it. A member's name and URL are never
+  (section 2.1); it is `null` too for a member on a version without it. A member's id and URL are never
   given.
 
   ```json

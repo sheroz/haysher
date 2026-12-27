@@ -51,11 +51,10 @@ def own_figures(pool):
 
 
 def grouped(pool, members, refresh=REFRESH):
-    """Gives `pool` a [group] of `members`, (name, origin) pairs, before it starts."""
+    """Gives `pool` a [group] of `members`, (id, origin) pairs, before it starts."""
     pool.config["group"] = {
-        "name": "E2E Group",
         "refresh_secs": refresh,
-        "members": [{"name": name, "url": url} for name, url in members],
+        "members": [{"id": id_, "url": url} for id_, url in members],
     }
 
 
@@ -83,8 +82,8 @@ def test_every_instance_shows_the_groups_totals(three, miner_username, solution_
     for pool in three:
         wait_until(lambda: group_of(pool)["reporting"] == 3, GONE_WITHIN, "all three counted")
     body = group_of(three[1])
-    assert set(body) == {"name", "instances", "reporting", "hash_rate", "devices", "blocks_found", "round_best_share"}
-    assert (body["name"], body["instances"]) == ("E2E Group", 3)
+    assert set(body) == {"instances", "reporting", "hash_rate", "devices", "blocks_found", "round_best_share"}
+    assert body["instances"] == 3
     for key in ("instances", "reporting", "devices", "blocks_found"):
         assert isinstance(body[key], int), key
 
@@ -105,9 +104,7 @@ def test_every_instance_shows_the_groups_totals(three, miner_username, solution_
 
     # Another instance says the same, and names no member.
     body = group_of(three[2])
-    assert (body["name"], body["devices"], body["blocks_found"], body["instances"], body["reporting"]) == (
-        "E2E Group", 1, 1, 3, 3,
-    )
+    assert (body["devices"], body["blocks_found"], body["instances"], body["reporting"]) == (1, 1, 3, 3)
     # It lists the block as another instance's, naming none, and counts the miner among the group's workers.
     blocks = wait_until(
         lambda: (b := group_resource(three[2], "blocks")["blocks"]) and b, GONE_WITHIN, "the block listed"

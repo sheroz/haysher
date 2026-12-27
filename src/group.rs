@@ -217,11 +217,9 @@ struct Held {
 /// A member's last good answer and the start of the poll that asked for it; None before its first.
 type Answer = Option<(Figures, Instant)>;
 
-/// The group's name and its members' last good answers, shared by the pollers and the portal.
+/// The group's members' last good answers, shared by the pollers and the portal.
 #[derive(Clone)]
 pub struct Members {
-    /// The overview card's heading.
-    pub name: String,
     /// With `show_members`, the labels the card lists the instances by; None without it.
     pub labels: Option<Arc<Labels>>,
     refresh: Duration,
@@ -232,7 +230,7 @@ pub struct Members {
 }
 
 /// The instances' labels, public text: this instance's, then each member's with its portal's origin, in
-/// config order. A member's name and URL are never among them.
+/// config order. A member's id and URL are never among them.
 #[derive(Debug, PartialEq)]
 pub struct Labels {
     pub own: String,
@@ -318,9 +316,8 @@ impl Members {
 
     /// Members holding `answers`, in config order, polled by no one.
     #[cfg(test)]
-    pub(crate) fn holding(name: &str, refresh: Duration, answers: Vec<Answer>) -> Self {
+    pub(crate) fn holding(refresh: Duration, answers: Vec<Answer>) -> Self {
         Members {
-            name: name.to_owned(),
             labels: None,
             refresh,
             held: Arc::new(Mutex::new(vec![Held::default(); answers.len()])),
@@ -376,7 +373,6 @@ impl Members {
 /// Polls each of `group`'s members in the background, counting answers on `network`.
 pub fn spawn(group: &config::Group, network: config::Network) -> Members {
     let members = Members {
-        name: group.name.clone(),
         labels: group.show_members.then(|| {
             Arc::new(Labels {
                 own: group.label.clone().unwrap_or_default(),
@@ -398,10 +394,10 @@ pub fn spawn(group: &config::Group, network: config::Network) -> Members {
     };
     let client = client(FETCH_TIMEOUT);
     for (slot, member) in group.members.iter().enumerate() {
-        metrics::set_group_member_up(&member.name, false);
+        metrics::set_group_member_up(&member.id, false);
         tokio::spawn(poll(
             client.clone(),
-            member.name.clone(),
+            member.id.clone(),
             member.url.clone(),
             network.chain(),
             members.clone(),
@@ -906,10 +902,9 @@ mod tests {
         .await;
         let refresh = Duration::from_millis(100);
         let group = config::Group {
-            name: "Group".into(),
             refresh,
             members: vec![config::Member {
-                name: "stub".into(),
+                id: "stub".into(),
                 url: origin,
                 label: None,
                 link: None,
@@ -1002,10 +997,9 @@ mod tests {
         .await;
         let refresh = Duration::from_millis(100);
         let group = config::Group {
-            name: "Group".into(),
             refresh,
             members: vec![config::Member {
-                name: "stub".into(),
+                id: "stub".into(),
                 url: origin,
                 label: None,
                 link: None,

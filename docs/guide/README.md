@@ -17,12 +17,13 @@ You can customize the portal or build your own dashboard with the JSON API.
 2. [Installation](installation.md) — Set up Bitcoin Core, build Haysher, and run it as a service.
 3. [Configuration](configuration.md) — Look up TOML settings, defaults, and examples.
 4. [Pools and Modes](pools-and-modes.md) — Compare reward splits, fees, share accounting, and payouts.
-5. [Mining](mining.md) — Connect to a pool, set worker options, and monitor your fleet.
-6. [The Web Portal](frontend.md) — Customize the built-in portal or host it separately.
-7. [API Reference](api.md) — Read pool data and subscribe to live updates under `/api/v1`.
-8. [Operations](operations.md) — Deploy updates, monitor pool health, and manage backups and payouts.
-9. [Development](development.md) — Run a pool on regtest and test your changes.
-10. [Contributing](contributing.md) — Report a bug or vulnerability and propose changes.
-11. [Architecture](architecture/README.md) — Follow work from a block template to a miner's payout.
+5. [Connect a Miner](mining.md) — Connect to a pool, set worker options, and monitor your fleet.
+6. [Groups and Regions](groups-and-regions.md) — Combine instances in several regions into one public view.
+7. [Web Portal](frontend.md) — Customize the built-in portal or host it separately.
+8. [API Reference](api.md) — Read pool data and subscribe to live updates under `/api/v1`.
+9. [Operations](operations.md) — Deploy updates, monitor pool health, and manage backups and payouts.
+10. [Development](development.md) — Run a pool on regtest and test your changes.
+11. [Contributing](contributing.md) — Report a bug or vulnerability and propose changes.
+12. [Architecture](architecture/README.md) — Follow work from a block template to a miner's payout.
 
 Haysher is [MIT licensed](../../LICENSE).

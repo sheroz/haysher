@@ -276,7 +276,7 @@ each logged once.
 
 [portal/group.rs](../../../src/portal/group.rs) builds `GroupTotals` from this instance's own overview
 plus each member counted now. Without `show_members` it names no member; with it, it lists each instance
-by its configured label and optional portal link, never by the member's name or API URL. `GroupBlocks` and
+by its configured label and optional portal link, never by the member's id or API URL. `GroupBlocks` and
 `GroupStats` merge this instance's lists with each member's last read. This instance's lists are read
 through the same shapes as a member's, so the two merge alike. Each row says whether it is this instance's,
 so a page links only its own rows to its own pages, and with `show_members` names its instance by label.
